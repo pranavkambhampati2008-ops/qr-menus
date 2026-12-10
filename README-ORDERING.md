@@ -14,7 +14,7 @@
 - Online payment is deliberately disabled in this workflow; Razorpay must not be enabled until the revised flow has passed acceptance testing.
 
 ## Important deployment boundary
-The code is implemented, but it will not accept real orders until the configuration below is completed. No Firebase or Razorpay secrets belong in GitHub. The public Firebase Web API key is not a server secret; the service-account JSON and Razorpay secret are.
+This branch is still under implementation and has not passed end-to-end testing. Do not use it for real customer orders or payments. No production deployment is authorised. No Firebase or Razorpay secrets belong in GitHub. The public Firebase Web API key is not a server secret; the service-account JSON and Razorpay secret are.
 
 ## 1. Firebase project setup
 1. Open Firebase Console for project `qr-menus-02kmp`.
@@ -64,6 +64,8 @@ The Firestore rules separate restaurant data by membership. Public users can rea
 
 ## Data model
 Orders are stored in the top-level Firestore collection `orders`. Each document contains a server-calculated item snapshot, table ID, table-session ID, INR total, unpaid payment status, order status, and timestamps. Customer browsers cannot read or write order documents directly. Server endpoints use Firebase Admin; staff access is controlled by the `staff: true` custom claim and exact `restaurantId`.
+
+Registered tables are stored at `restaurants/{restaurantId}/tables/{tableId}`. The current visit for each table is stored at `restaurants/{restaurantId}/tableSessions/{tableId}`; each order in that visit shares its `tableSessionId`. Waiter, water and bill requests are stored in the top-level `serviceRequests` collection. A final-bill request aggregates unpaid, non-cancelled orders for that restaurant and table visit, then locks the session against new orders. Staff must verify that settlement occurred before closing the session. Taxes, discounts and service charges are not yet calculated.
 
 ## Current scope and limitations
 - Dine-in only; no delivery or takeaway.
