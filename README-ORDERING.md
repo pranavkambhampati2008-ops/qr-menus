@@ -78,6 +78,6 @@ Orders are stored in the top-level Firestore collection `orders`. Each document 
 ## Current scope and limitations
 - Dine-in only; no delivery or takeaway.
 - One configured restaurant ID (`aurum-demo`) and the existing sample AURUM menu/prices. Replace these with the restaurant's approved live menu before launch.
-- GST, service charge, discounts, inventory deductions, kitchen printer integration, customer phone collection, cancellation/refund workflows and webhook reconciliation are not included yet.
+- GST, service charge, discounts, inventory deductions, kitchen printer integration, customer phone collection and refund workflows are not included yet. The signed payment-capture webhook is implemented but must still be configured and tested.
 - The current static QR can show the menu, but it must be replaced with table-specific QR codes to enable ordering.
 - Do not accept real customer payments until the Firebase and Razorpay setup and end-to-end test checklist are complete.
