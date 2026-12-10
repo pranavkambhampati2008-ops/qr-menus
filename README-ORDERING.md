@@ -1,7 +1,7 @@
 # QR Menus — dine-in ordering setup
 
 ## What is included
-- Self-service restaurant signup and login at `/restaurant-portal.html`.
+- Self-service restaurant signup and login at `/restaurant-portal.html`; new restaurant profiles are created in `pending` status.
 - Tenant-separated restaurant profiles, owner memberships and menu item collections.
 - Restaurant managers can edit dish names, categories, descriptions, INR prices, image URLs and availability.
 - Live customer menu at `/restaurant-menu.html?restaurant=RESTAURANT_ID&table=01`; Firestore listeners publish menu/profile edits to open customer menus in real time.
@@ -21,7 +21,7 @@ The code is implemented, but it will not accept real orders until the configurat
 ## 1. Firebase project setup
 1. Open Firebase Console for project `qr-menus-02kmp`.
 2. In Project settings, create/register a Web app if one does not already exist. Copy its Web config into `firebase-config.js` (replace the placeholder `apiKey` and `appId`; confirm the auth domain and project ID).
-3. Enable **Authentication → Email/Password**.
+3. Enable **Authentication → Email/Password** (Google sign-in may also remain enabled; the current portal login uses Email/Password).
 4. Create a Firestore database if one does not exist.
 5. From the repository root, run `npx firebase-tools login` and then `npx firebase-tools deploy --only firestore:rules` (the `.firebaserc` and `firebase.json` files target `qr-menus-02kmp`).
 6. In Google Cloud/Firebase service accounts, create a service-account key and store the complete JSON as the Vercel environment variable `FIREBASE_SERVICE_ACCOUNT` for Production and Preview. Never commit this JSON.
@@ -64,11 +64,11 @@ After adding or changing environment variables, redeploy the project. The reposi
 5. Table QRs point to `/restaurant-menu.html?restaurant={restaurantId}&table={tableId}`.
 6. Order creation reads the current Firestore item prices on the server and saves an immutable price/name snapshot in `orders`.
 
-The Firestore rules separate restaurant data by membership. Public users can read only active restaurant profiles and menu items; authenticated restaurant members can access their own workspace and orders. Menu writes are restricted to owner/manager roles. Order status updates are restricted to restaurant members. Admin SDK operations bypass Firestore rules and must remain server-side.
+The Firestore rules separate restaurant data by membership. Public users can read only active restaurant profiles and menu items; authenticated restaurant members can access their own workspace and orders. New signups are created with `status: pending`; owners cannot change a pending profile to active. An operator must verify the business and change the restaurant document's `status` to `active` using a trusted Firebase Admin/Console workflow. The owner can then pause or resume an already-approved listing. Menu writes are restricted to owner/manager roles. Order status updates are restricted to restaurant members. Admin SDK operations bypass Firestore rules and must remain server-side.
 
 ## Current commercial-product boundaries
 - This is an MVP partner portal, not yet a hotel-chain enterprise console.
-- Signup does not verify legal business ownership or star classification; manually vet pilot hotels before enabling real customer orders.
+- Signup does not verify legal business ownership or star classification. All new restaurants remain hidden in `pending` until an operator manually verifies the business and approves it; do not approve pilot hotels without checking ownership and business details.
 - Multi-outlet groups, manager invitations, approval workflows, audit history, POS/PMS integrations, custom domains, GST/service-charge configuration and SLA monitoring remain later releases.
 - Keep a manual onboarding path for 4- and 5-star hotel procurement teams; they often require vendor registration, security review and operational sign-off.
 
