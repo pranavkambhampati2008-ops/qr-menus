@@ -3,9 +3,13 @@ const admin = require("firebase-admin");
 
 function db() {
   if (!admin.apps.length) {
-    const raw = process.env.FIREBASE_SERVICE_ACCOUNT;
-    if (!raw) throw new Error("FIREBASE_SERVICE_ACCOUNT is not configured");
-    admin.initializeApp({ credential: admin.credential.cert(JSON.parse(raw)) });
+    if (process.env.FIRESTORE_EMULATOR_HOST) {
+      admin.initializeApp({ projectId: process.env.GCLOUD_PROJECT || "demo-qr-menus-rules" });
+    } else {
+      const raw = process.env.FIREBASE_SERVICE_ACCOUNT;
+      if (!raw) throw new Error("FIREBASE_SERVICE_ACCOUNT is not configured");
+      admin.initializeApp({ credential: admin.credential.cert(JSON.parse(raw)) });
+    }
   }
   return admin.firestore();
 }
@@ -79,7 +83,7 @@ module.exports = async (req, res) => {
     const now = admin.firestore.FieldValue.serverTimestamp();
     let orderId, sessionId, existingOrder;
     await store.runTransaction(async tx => {
-      const [table, session] = await Promise.all([tx.get(tableRef), tx.get(sessionRef)]);
+      const [restaurantInTx, table, session] = await Promise.all([tx.get(restaurantRef), tx.get(tableRef), tx.get(sessionRef)]);\n      if (!restaurantInTx.exists || restaurantInTx.data().status !== "active") throw new Error("RESTAURANT_UNAVAILABLE");
       if (!table.exists || table.data().active !== true) throw new Error("TABLE_INACTIVE");
       let sessionData = session.exists ? session.data() : null;
       if (!sessionData || sessionData.status === "closed") {
@@ -102,7 +106,7 @@ module.exports = async (req, res) => {
         return;
       }
       tx.create(orderRef, {
-        restaurantId, restaurantName: restaurantSnap.data().name || "Restaurant",
+        restaurantId, restaurantName: restaurantInTx.data().name || "Restaurant",
         tableId, tableSessionId: sessionId, items: normalized,
         subtotal: total, total, currency: "INR",
         paymentMethod: "unselected", paymentStatus: "unpaid",
@@ -116,7 +120,7 @@ module.exports = async (req, res) => {
       alreadySubmitted: !!existingOrder
     });
   } catch (error) {
-    if (error.message === "TABLE_INACTIVE") return json(res, 404, { error: "This table QR is inactive." });
+    if (error.message === "TABLE_INACTIVE") return json(res, 404, { error: "This table QR is inactive." });\n    if (error.message === "RESTAURANT_UNAVAILABLE") return json(res, 404, { error: "This restaurant menu is unavailable." });
     if (error.message === "BILL_ALREADY_REQUESTED") return json(res, 409, { error: "The bill has already been requested for this table. Please ask staff before adding another order." });
     if (error.message === "IDEMPOTENCY_CONFLICT") return json(res, 409, { error: "This order request key was already used for a different cart." });
     console.error("order_create_failed", error);
