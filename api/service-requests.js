@@ -3,9 +3,13 @@ const admin = require("firebase-admin");
 const { buildBill } = require("../lib/billing");
 function db() {
   if (!admin.apps.length) {
-    const raw = process.env.FIREBASE_SERVICE_ACCOUNT;
-    if (!raw) throw new Error("FIREBASE_SERVICE_ACCOUNT is not configured");
-    admin.initializeApp({ credential: admin.credential.cert(JSON.parse(raw)) });
+    if (process.env.FIRESTORE_EMULATOR_HOST) {
+      admin.initializeApp({ projectId: process.env.GCLOUD_PROJECT || "demo-qr-menus-rules" });
+    } else {
+      const raw = process.env.FIREBASE_SERVICE_ACCOUNT;
+      if (!raw) throw new Error("FIREBASE_SERVICE_ACCOUNT is not configured");
+      admin.initializeApp({ credential: admin.credential.cert(JSON.parse(raw)) });
+    }
   }
   return admin.firestore();
 }
@@ -45,7 +49,8 @@ module.exports=async(req,res)=>{
    billId=digest(restaurantId+"|"+sessionId+"|final-bill");
    const billRef=store.collection("bills").doc(billId);
    await store.runTransaction(async tx=>{
-    const fresh=await tx.get(sessionRef);
+    const [freshRestaurant,freshTable,fresh]=await Promise.all([tx.get(restaurantRef),tx.get(tableRef),tx.get(sessionRef)]);
+    if(!freshRestaurant.exists||freshRestaurant.data().status!=="active"||!freshTable.exists||freshTable.data().active!==true)throw new Error("TABLE_UNAVAILABLE");
     if(!fresh.exists||fresh.data().sessionId!==sessionId||fresh.data().status!=="open")throw new Error("BILL_ALREADY_REQUESTED");
     const orderQuery=store.collection("orders").where("tableSessionId","==",sessionId);
     const orderSnapshot=await tx.get(orderQuery);
@@ -62,11 +67,16 @@ module.exports=async(req,res)=>{
     tx.create(requestRef,{restaurantId,tableId,tableSessionId:sessionId,type,status:"open",billId,billTotal,orderCount:bill.orderCount,createdAt:timestamp});
    });
   }else{
-   await requestRef.create({restaurantId,tableId,tableSessionId:sessionId,type,status:"open",createdAt:admin.firestore.FieldValue.serverTimestamp()});
+   await store.runTransaction(async tx=>{
+    const [freshRestaurant,freshTable,fresh]=await Promise.all([tx.get(restaurantRef),tx.get(tableRef),tx.get(sessionRef)]);
+    if(!freshRestaurant.exists||freshRestaurant.data().status!=="active"||!freshTable.exists||freshTable.data().active!==true)throw new Error("TABLE_UNAVAILABLE");
+    if(!fresh.exists||fresh.data().sessionId!==sessionId||fresh.data().status!=="open")throw new Error("BILL_ALREADY_REQUESTED");
+    tx.create(requestRef,{restaurantId,tableId,tableSessionId:sessionId,type,status:"open",createdAt:admin.firestore.FieldValue.serverTimestamp()});
+   });
   }
   return json(res,201,{requestId,sessionId,type,billTotal,billId});
  }catch(error){
-  if(error.message==="BILL_ALREADY_REQUESTED")return json(res,409,{error:"A bill has already been requested for this table."});
+  if(error.message==="BILL_ALREADY_REQUESTED")return json(res,409,{error:"A bill has already been requested for this table."});\n  if(error.message==="TABLE_UNAVAILABLE")return json(res,404,{error:"This restaurant table is unavailable."});
   if(error.message==="NO_UNPAID_ORDERS")return json(res,409,{error:"There are no unpaid orders in this table visit."});
   if(error.message==="This table visit is too large for one bill. Ask staff to review it."||error.message==="An order has no valid item snapshot."||error.message==="An order contains an invalid item snapshot."||error.message==="An order total does not match its item snapshot."||error.message==="The consolidated bill total is outside the permitted range.")return json(res,409,{error:error.message});
   console.error("service_request_failed",error);return json(res,500,{error:"We could not send the request. Please ask staff for help."});
