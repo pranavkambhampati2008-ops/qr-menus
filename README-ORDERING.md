@@ -16,6 +16,9 @@
 ## Important deployment boundary
 This branch is still under implementation and has not passed end-to-end testing. Do not use it for real customer orders or payments. No production deployment is authorised. No Firebase or Razorpay secrets belong in GitHub. The public Firebase Web API key is not a server secret; the service-account JSON and Razorpay secret are.
 
+## Automated checks
+Run `npm install`, `npm test`, `npm run test:rules` and `npm run test:api`. The two emulator commands start a local Firestore Emulator and test security rules plus the order → multi-order table session → consolidated bill flow. GitHub Actions runs these checks on pushes to `work/functional-mvp-hardening`. Emulator tests do not replace a controlled acceptance test against the configured Firebase project.
+
 ## 1. Firebase project setup
 1. Open Firebase Console for project `qr-menus-02kmp`.
 2. In Project settings, create/register a Web app if one does not already exist. Copy its Web config into `firebase-config.js` (replace the placeholder `apiKey` and `appId`; confirm the auth domain and project ID).
@@ -65,7 +68,7 @@ The Firestore rules separate restaurant data by membership. Public users can rea
 ## Data model
 Orders are stored in the top-level Firestore collection `orders`. Each document contains a server-calculated item snapshot, table ID, table-session ID, INR total, unpaid payment status, order status, and timestamps. Customer browsers cannot read or write order documents directly. Server endpoints use Firebase Admin; staff access is controlled by the `staff: true` custom claim and exact `restaurantId`.
 
-Registered tables are stored at `restaurants/{restaurantId}/tables/{tableId}`. The current visit for each table is stored at `restaurants/{restaurantId}/tableSessions/{tableId}`; each order in that visit shares its `tableSessionId`. Waiter, water and bill requests are stored in the top-level `serviceRequests` collection. A final-bill request aggregates unpaid, non-cancelled orders for that restaurant and table visit, then locks the session against new orders. Staff must verify that settlement occurred before closing the session. Taxes, discounts and service charges are not yet calculated.
+Registered tables are stored at `restaurants/{restaurantId}/tables/{tableId}`. The current visit for each table is stored at `restaurants/{restaurantId}/tableSessions/{tableId}`; each order in that visit shares its `tableSessionId`. Waiter, water and bill requests are stored in the top-level `serviceRequests` collection. A final-bill request aggregates unpaid, non-cancelled orders for that restaurant and table visit, then locks the session against new orders. Staff must verify that settlement occurred before closing the session. Taxes, discounts and service charges are not yet calculated. The consolidated bill header is stored at `bills/{billId}` and immutable per-order item snapshots are stored under `bills/{billId}/orders/{orderId}`. The staff dashboard can inspect the itemisation; its settlement action atomically marks the bill settled and closes the table session. Firestore rules reject client-created/edited bill snapshots and reject session closure unless the bill is settled. This is a manual settlement confirmation, not an online payment.
 
 ## Current scope and limitations
 - Dine-in only; no delivery or takeaway.
