@@ -148,7 +148,9 @@ module.exports = async (req, res) => {
         if (paymentMethod === "counter" || existing.razorpayOrderId) {
           return { existing: true, data: existing };
         }
-        if (existing.creationState === "creating_payment_order") {
+        const updatedAtMs = existing.updatedAt?.toMillis?.() || 0;
+        if (existing.creationState === "creating_payment_order" &&
+            updatedAtMs && Date.now() - updatedAtMs < 90000) {
           return { processing: true };
         }
         tx.update(orderRef, {
