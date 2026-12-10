@@ -11,7 +11,7 @@
 - Table-aware ordering via `?table=04` (optionally `&restaurant=aurum-demo`).
 - Server-side item/price validation, Firestore order persistence and idempotency keys for duplicate submissions.
 - Pay-at-counter orders.
-- Razorpay Checkout with server-side HMAC signature verification and transactional duplicate-callback handling.
+- Razorpay Checkout with server-side HMAC signature verification, transactional duplicate-callback handling and a signed `payment.captured` webhook (`/api/razorpay-webhook`).
 - Staff order desk at `/staff.html` with live Firestore updates.
 - Firestore rules with tenant-scoped staff access and enforced order-state transitions; a script to assign staff to one restaurant.
 
@@ -31,7 +31,7 @@ The code is implemented, but it will not accept real orders until the configurat
 2. Obtain test keys first.
 3. Add `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` as Vercel environment variables. Keep the secret server-side only.
 4. Test successful, failed, cancelled and delayed payments before switching to live keys.
-5. Configure a Razorpay webhook for payment events as a production hardening step; this version verifies the Checkout signature synchronously before marking an order paid.
+5. Configure a Razorpay webhook at `https://YOUR-DOMAIN/api/razorpay-webhook` and subscribe to `payment.captured`. Set the webhook signing secret as `RAZORPAY_WEBHOOK_SECRET` in the Vercel environment. This endpoint verifies the raw-body HMAC signature and reconciles the captured amount, currency and Razorpay order ID transactionally. Keep Checkout signature verification enabled as a second confirmation path.
 
 ## 3. Create staff access
 1. Create the staff user's Email/Password account in Firebase Authentication.
@@ -51,7 +51,7 @@ The existing generic menu QR (without `table`) still displays the menu, but chec
 |---|---|---|
 | `FIREBASE_SERVICE_ACCOUNT` | Yes | Firebase Admin server credential JSON |
 | `RAZORPAY_KEY_ID` | Online payments | Razorpay public checkout key ID |
-| `RAZORPAY_KEY_SECRET` | Online payments | Server-side order creation and signature verification |
+| `RAZORPAY_KEY_SECRET` | Online payments | Server-side order creation and signature verification |\n| `RAZORPAY_WEBHOOK_SECRET` | Online payments | Verifies Razorpay webhook signatures; use the secret configured for the webhook endpoint |
 
 After adding or changing environment variables, redeploy the project. The repository's Git integration should deploy the connected branch automatically.
 
