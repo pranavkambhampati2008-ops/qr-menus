@@ -9,11 +9,11 @@
 - Restaurant-specific order dashboard with membership-scoped order access.
 - Customer cart and checkout on the existing AURUM menu.
 - Table-aware ordering via `?table=04` (optionally `&restaurant=aurum-demo`).
-- Server-side item/price validation and Firestore order persistence.
+- Server-side item/price validation, Firestore order persistence and idempotency keys for duplicate submissions.
 - Pay-at-counter orders.
-- Razorpay Checkout with server-side HMAC signature verification.
+- Razorpay Checkout with server-side HMAC signature verification and transactional duplicate-callback handling.
 - Staff order desk at `/staff.html` with live Firestore updates.
-- Firestore rules and a script to grant staff access.
+- Firestore rules with tenant-scoped staff access and enforced order-state transitions; a script to assign staff to one restaurant.
 
 ## Important deployment boundary
 The code is implemented, but it will not accept real orders until the configuration below is completed. No Firebase or Razorpay secrets belong in GitHub. The public Firebase Web API key is not a server secret; the service-account JSON and Razorpay secret are.
@@ -36,8 +36,8 @@ The code is implemented, but it will not accept real orders until the configurat
 ## 3. Create staff access
 1. Create the staff user's Email/Password account in Firebase Authentication.
 2. Run the following locally with the service-account JSON in your shell environment:
-   `FIREBASE_SERVICE_ACCOUNT='(service-account JSON)' node scripts/set-staff-claim.js staff@example.com`
-3. Staff signs in at `https://YOUR-DOMAIN/staff.html`. The staff claim is required to read orders and update order status.
+   `FIREBASE_SERVICE_ACCOUNT='(service-account JSON)' node scripts/set-staff-claim.js staff@example.com RESTAURANT_ID`
+3. Staff signs in at `https://YOUR-DOMAIN/staff.html`. The staff claim must include the exact restaurant ID. Staff can only read and update orders for that assigned restaurant. Re-run the script to change a staff member's assignment.
 
 ## 4. Table QR format
 Open `/qr-codes.html` on the deployed site to generate and download printable table QR codes in batches of up to 50. Each dine-in table must have a distinct QR URL, for example:
