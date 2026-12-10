@@ -60,6 +60,18 @@ service cloud.firestore {
         );
       allow delete: if false;
 
+      match /greetingSettings/{settingId} {
+        allow read: if settingId == 'public' && (get(/databases/$(database)/documents/restaurants/$(rid)).data.status == 'active' || isMember(rid));
+        allow create, update: if settingId == 'public' && canManage(rid)
+          && request.resource.data.keys().hasOnly(['enabled','stateCode','region','timezone','timeMessages','festivals','updatedAt'])
+          && request.resource.data.enabled is bool
+          && request.resource.data.stateCode is string && request.resource.data.stateCode.size() <= 3
+          && request.resource.data.region is string && request.resource.data.region.size() <= 80
+          && request.resource.data.timezone is string && request.resource.data.timezone.size() <= 80
+          && request.resource.data.timeMessages is map
+          && request.resource.data.festivals is list && request.resource.data.festivals.size() <= 100;
+        allow delete: if settingId == 'public' && canManage(rid);
+      }
       match /members/{uid} {
         allow read: if signedIn() && (request.auth.uid == uid || canManage(rid));
         allow create: if signedIn() && (
