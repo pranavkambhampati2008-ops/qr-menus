@@ -1,8 +1,6 @@
 const crypto = require("node:crypto");
 const admin = require("firebase-admin");
 
-module.exports.config = { api: { bodyParser: false } };
-
 function db() {
   if (!admin.apps.length) {
     const raw = process.env.FIREBASE_SERVICE_ACCOUNT;
@@ -83,3 +81,5 @@ module.exports = async (req, res) => {
     return json(res, 500, { error: "Webhook processing failed." });
   }
 };
+
+module.exports.config = { api: { bodyParser: false } };
