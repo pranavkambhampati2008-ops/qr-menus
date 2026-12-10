@@ -36,21 +36,23 @@ module.exports=async(req,res)=>{
   if(existing.exists)return json(res,200,{requestId,sessionId,type,alreadyRequested:true,billTotal:existing.data().billTotal||null});
   let billTotal=null;
   if(type==="bill"){
-   const orders=await store.collection("orders").where("tableSessionId","==",sessionId).get();
-   billTotal=orders.docs.reduce((sum,d)=>d.data().paymentStatus==="paid"?sum:sum+Number(d.data().total||0),0);
-   if(!orders.size)return json(res,409,{error:"There are no orders in this table visit yet."});
    await store.runTransaction(async tx=>{
     const fresh=await tx.get(sessionRef);
     if(!fresh.exists||fresh.data().sessionId!==sessionId||fresh.data().status!=="open")throw new Error("BILL_ALREADY_REQUESTED");
+    const orderQuery=store.collection("orders").where("restaurantId","==",restaurantId).where("tableSessionId","==",sessionId);
+    const orders=await tx.get(orderQuery);
+    const unpaid=orders.docs.filter(d=>d.data().paymentStatus!=="paid");
+    if(!unpaid.length)throw new Error("NO_UNPAID_ORDERS");
+    billTotal=unpaid.reduce((sum,d)=>sum+Number(d.data().total||0),0);
     tx.update(sessionRef,{status:"bill_requested",billRequestedAt:admin.firestore.FieldValue.serverTimestamp(),billTotal,updatedAt:admin.firestore.FieldValue.serverTimestamp()});
-    tx.create(requestRef,{restaurantId,tableId,tableSessionId:sessionId,type,status:"open",billTotal,orderCount:orders.size,createdAt:admin.firestore.FieldValue.serverTimestamp()});
+    tx.create(requestRef,{restaurantId,tableId,tableSessionId:sessionId,type,status:"open",billTotal,orderCount:unpaid.length,createdAt:admin.firestore.FieldValue.serverTimestamp()});
    });
   }else{
    await requestRef.create({restaurantId,tableId,tableSessionId:sessionId,type,status:"open",createdAt:admin.firestore.FieldValue.serverTimestamp()});
   }
   return json(res,201,{requestId,sessionId,type,billTotal});
  }catch(error){
-  if(error.message==="BILL_ALREADY_REQUESTED")return json(res,409,{error:"A bill has already been requested for this table."});
+  if(error.message==="BILL_ALREADY_REQUESTED")return json(res,409,{error:"A bill has already been requested for this table."});\n  if(error.message==="NO_UNPAID_ORDERS")return json(res,409,{error:"There are no unpaid orders in this table visit."});
   console.error("service_request_failed",error);return json(res,500,{error:"We could not send the request. Please ask staff for help."});
  }
 };
