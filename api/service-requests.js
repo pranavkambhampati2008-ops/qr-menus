@@ -29,6 +29,11 @@ module.exports=async(req,res)=>{
   if(!session.exists||!session.data().sessionId||session.data().status==="closed")
    return json(res,409,{error:"Place an order before requesting table service."});
   const sessionId=session.data().sessionId;
+  if(session.data().status==="bill_requested"&&type==="bill"){
+   const existingBillId=digest(restaurantId+"|"+sessionId+"|final-bill");
+   const existingBill=await store.collection("bills").doc(existingBillId).get();
+   if(existingBill.exists)return json(res,200,{sessionId,type,billId:existingBillId,billTotal:existingBill.data().total,alreadyRequested:true});
+  }
   if(session.data().status!=="open"&&type!=="bill")
    return json(res,409,{error:"The bill has already been requested. Please ask staff for help."});
   const requestId=digest(restaurantId+"|"+sessionId+"|"+type+"|"+idempotencyKey);
