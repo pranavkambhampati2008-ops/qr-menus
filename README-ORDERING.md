@@ -62,7 +62,7 @@ After adding or changing environment variables, redeploy the project. The reposi
 3. Owner membership is stored at `restaurants/{restaurantId}/members/{uid}`; the signed-in user's restaurant mapping is stored at `userProfiles/{uid}`.
 4. Menu items live at `restaurants/{restaurantId}/menuItems/{itemId}`. The public menu subscribes to Firestore snapshots, so profile and menu edits appear without changing the QR destination.
 5. Table QRs point to `/restaurant-menu.html?restaurant={restaurantId}&table={tableId}`.
-6. Order creation reads the current Firestore item prices on the server and saves an immutable price/name snapshot in `orders`.
+6. Registered tables live at `restaurants/{restaurantId}/tables/{tableId}`. The active visit is tracked at `restaurants/{restaurantId}/tableSessions/{tableId}`. Each order stores that visit's `tableSessionId`, plus a server-calculated item price/name snapshot in `orders`.\n7. Waiter, water and bill requests are stored in the top-level `serviceRequests` collection with `restaurantId`, `tableId` and `tableSessionId`. A bill request locks the visit against further orders and aggregates its unpaid orders. Staff must confirm settlement before closing the visit.
 
 The Firestore rules separate restaurant data by membership. Public users can read only active restaurant profiles and menu items; authenticated restaurant members can access their own workspace and orders. New signups are created with `status: pending`; owners cannot change a pending profile to active. An operator must verify the business and change the restaurant document's `status` to `active` using a trusted Firebase Admin/Console workflow. The owner can then pause or resume an already-approved listing. Menu writes are restricted to owner/manager roles. Order status updates are restricted to restaurant members. Admin SDK operations bypass Firestore rules and must remain server-side.
 
@@ -73,11 +73,11 @@ The Firestore rules separate restaurant data by membership. Public users can rea
 - Keep a manual onboarding path for 4- and 5-star hotel procurement teams; they often require vendor registration, security review and operational sign-off.
 
 ## Data model
-Orders are stored in the top-level Firestore collection `orders`. Each document contains a server-calculated item snapshot, table ID, INR total, payment method/status, order status, and timestamps. Customer browsers cannot read or write order documents directly. Server endpoints use Firebase Admin; staff access is controlled by the `staff: true` custom claim.
+Orders are stored in the top-level Firestore collection `orders`. Each document contains a server-calculated item snapshot, table ID, table-session ID, INR total, unpaid payment status, order status, and timestamps. Customer browsers cannot read or write order documents directly. Server endpoints use Firebase Admin; staff access is controlled by the `staff: true` custom claim and exact `restaurantId`.
 
 ## Current scope and limitations
 - Dine-in only; no delivery or takeaway.
 - One configured restaurant ID (`aurum-demo`) and the existing sample AURUM menu/prices. Replace these with the restaurant's approved live menu before launch.
 - GST, service charge, discounts, inventory deductions, kitchen printer integration, customer phone collection and refund workflows are not included yet. The signed payment-capture webhook is implemented but must still be configured and tested.
-- The current static QR can show the menu, but it must be replaced with table-specific QR codes to enable ordering.
+- Table-specific QRs must be generated from the restaurant portal so the corresponding table registry records exist. Directly hand-constructed QR URLs for unregistered tables are rejected.
 - Do not accept real customer payments until the Firebase and Razorpay setup and end-to-end test checklist are complete.
