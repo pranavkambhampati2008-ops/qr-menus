@@ -41,7 +41,7 @@ module.exports=async(req,res)=>{
     if(!fresh.exists||fresh.data().sessionId!==sessionId||fresh.data().status!=="open")throw new Error("BILL_ALREADY_REQUESTED");
     const orderQuery=store.collection("orders").where("tableSessionId","==",sessionId);
     const orders=await tx.get(orderQuery);
-    const unpaid=orders.docs.filter(d=>d.data().restaurantId===restaurantId&&d.data().paymentStatus!=="paid");
+    const unpaid=orders.docs.filter(d=>d.data().restaurantId===restaurantId&&d.data().paymentStatus!=="paid"&&d.data().status!=="cancelled");
     if(!unpaid.length)throw new Error("NO_UNPAID_ORDERS");
     billTotal=unpaid.reduce((sum,d)=>sum+Number(d.data().total||0),0);
     tx.update(sessionRef,{status:"bill_requested",billRequestedAt:admin.firestore.FieldValue.serverTimestamp(),billTotal,updatedAt:admin.firestore.FieldValue.serverTimestamp()});
