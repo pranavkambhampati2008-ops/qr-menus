@@ -107,9 +107,9 @@ These are code changes, not verified production controls. The branch has not bee
 
 ## Known current release limitations
 - Firebase Web configuration is still placeholder in the repository.
-- Vercel currently has no configured environment variables for this project.
+- Vercel environment-variable configuration has not been re-verified during this branch review; verify all required variables in the target project and deployment scopes before testing.
 - Firebase service-account and Razorpay credentials are therefore not configured in the inspected Vercel project.
-- No Razorpay webhook endpoint is present.
+- Razorpay webhook endpoint code exists, but webhook delivery and its signing secret are not configured until the provider dashboard and Vercel environment are updated.
 - Signup currently creates an active restaurant immediately; legal business / hotel ownership is not verified.
 - No staff invitation UI, multi-outlet support, POS/PMS integration, GST/service-charge engine, refunds, inventory, audit log or SLA operations.
 - Do not merge this branch into production or accept live orders until the P0 gates pass.
