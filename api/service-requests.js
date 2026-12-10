@@ -52,7 +52,8 @@ module.exports=async(req,res)=>{
   }
   return json(res,201,{requestId,sessionId,type,billTotal});
  }catch(error){
-  if(error.message==="BILL_ALREADY_REQUESTED")return json(res,409,{error:"A bill has already been requested for this table."});\n  if(error.message==="NO_UNPAID_ORDERS")return json(res,409,{error:"There are no unpaid orders in this table visit."});
+  if(error.message==="BILL_ALREADY_REQUESTED")return json(res,409,{error:"A bill has already been requested for this table."});
+  if(error.message==="NO_UNPAID_ORDERS")return json(res,409,{error:"There are no unpaid orders in this table visit."});
   console.error("service_request_failed",error);return json(res,500,{error:"We could not send the request. Please ask staff for help."});
  }
 };
