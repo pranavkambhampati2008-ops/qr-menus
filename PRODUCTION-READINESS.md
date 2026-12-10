@@ -27,17 +27,17 @@ This release is a controlled pilot for a small number of independently verified 
 - [ ] Add owner-only staff invitations and immediate access revocation before multi-user pilots.
 
 ### Order integrity
-- [ ] Add server-side idempotency to order creation; browser button disabling alone does not prevent duplicate orders.
+- [x] Add server-side idempotency to order creation; browser button disabling alone does not prevent duplicate orders. (Code implemented; acceptance tests pending.)
 - [ ] Add API rate limiting / abuse controls.
-- [ ] Validate restaurant, table, item availability, quantity, price and order total on the server.
-- [ ] Define order state transitions and prevent invalid state jumps.
+- [x] Validate restaurant, table, item availability, quantity, price and order total on the server. (Code implemented; acceptance tests pending.)
+- [x] Define order state transitions and prevent invalid state jumps. (Firestore rules and portal controls updated; emulator tests pending.)
 - [ ] Add a guest order confirmation / order lookup path that does not expose other guests' data.
 - [ ] Test simultaneous submissions, stale carts, sold-out items and network timeouts.
 
 ### Payments
 - [ ] Test Razorpay test-mode success, failure, cancellation, delayed callback and duplicate callback.
 - [ ] Configure the signed Razorpay webhook endpoint at `/api/razorpay-webhook`, set `RAZORPAY_WEBHOOK_SECRET`, subscribe to `payment.captured`, and verify duplicate delivery / retry behaviour in test mode.
-- [ ] Verify amount, currency, Razorpay order ID and captured payment against the stored order.
+- [x] Verify amount, currency, Razorpay order ID and captured payment against the stored order. (Code implemented in Checkout verification and webhook; test-mode acceptance pending.)
 - [ ] Add refund / cancellation states and reconciliation procedures before taking real payments.
 - [ ] Keep counter payment as the fallback when online payment is unavailable.
 - [ ] Never ask a guest to pay again until staff can confirm the previous payment state.
