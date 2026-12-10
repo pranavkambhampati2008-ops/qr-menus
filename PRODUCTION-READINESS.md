@@ -36,7 +36,7 @@ This release is a controlled pilot for a small number of independently verified 
 
 ### Payments
 - [ ] Test Razorpay test-mode success, failure, cancellation, delayed callback and duplicate callback.
-- [ ] Add a signed Razorpay webhook endpoint and idempotent reconciliation; browser Checkout callback alone is not sufficient for production reconciliation.
+- [ ] Configure the signed Razorpay webhook endpoint at `/api/razorpay-webhook`, set `RAZORPAY_WEBHOOK_SECRET`, subscribe to `payment.captured`, and verify duplicate delivery / retry behaviour in test mode.
 - [ ] Verify amount, currency, Razorpay order ID and captured payment against the stored order.
 - [ ] Add refund / cancellation states and reconciliation procedures before taking real payments.
 - [ ] Keep counter payment as the fallback when online payment is unavailable.
@@ -99,6 +99,7 @@ These are code changes, not verified production controls. The branch has not bee
 ## Remaining release blockers
 - Firebase Web App configuration is still placeholder in the repository; Firebase Authentication and Firestore setup must be confirmed.
 - Firebase rules must be deployed and tested with two independent restaurant accounts and assigned staff accounts.
+- Razorpay webhook URL and `RAZORPAY_WEBHOOK_SECRET` still need to be configured in the provider dashboard / Vercel; the endpoint code alone does not activate webhook delivery.
 - Vercel must receive the Firebase service account and Razorpay test credentials in the correct environment scopes; configure `RAZORPAY_WEBHOOK_SECRET` and the webhook subscription before payment tests.
 - Signup still activates a restaurant immediately. Manual business verification / approval is an operational requirement before accepting a pilot restaurant; do not interpret account creation as verified ownership.
 - API rate limiting / abuse controls, customer-safe order status lookup, backup/restore evidence, monitoring, privacy/terms/refund policies and a full service simulation remain outstanding.
