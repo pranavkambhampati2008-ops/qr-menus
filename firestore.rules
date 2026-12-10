@@ -17,6 +17,23 @@ service cloud.firestore {
     function isOwner(rid) {
       return isMember(rid) && memberRole(rid) == 'owner';
     }
+    function isAssignedStaff(rid) {
+      return signedIn() && request.auth.token.staff == true
+        && request.auth.token.restaurantId == rid;
+    }
+    function canOperateOrders(rid) {
+      return isMember(rid) || isAssignedStaff(rid);
+    }
+    function validOrderTransition() {
+      return (resource.data.status == 'new'
+          && request.resource.data.status in ['accepted', 'cancelled'])
+        || (resource.data.status == 'accepted'
+          && request.resource.data.status in ['preparing', 'cancelled'])
+        || (resource.data.status == 'preparing'
+          && request.resource.data.status in ['ready', 'cancelled'])
+        || (resource.data.status == 'ready'
+          && request.resource.data.status in ['completed', 'cancelled']);
+    }
 
     match /restaurants/{rid} {
       allow create: if signedIn()
@@ -93,12 +110,12 @@ service cloud.firestore {
     }
 
     match /orders/{orderId} {
-      allow read: if resource.data.restaurantId is string && isMember(resource.data.restaurantId);
+      allow read: if resource.data.restaurantId is string && canOperateOrders(resource.data.restaurantId);
       allow create, delete: if false;
       allow update: if resource.data.restaurantId is string
-        && isMember(resource.data.restaurantId)
+        && canOperateOrders(resource.data.restaurantId)
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])
-        && request.resource.data.status in ['new', 'accepted', 'preparing', 'ready', 'completed', 'cancelled'];
+        && validOrderTransition();
     }
   }
 }
