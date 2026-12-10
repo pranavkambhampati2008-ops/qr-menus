@@ -56,3 +56,7 @@ test("rejects excessive order count or item count", () => {
   const manyOrders = Array.from({ length: 101 }, (_, i) => order({ id: "order-" + i }));
   assert.throws(() => buildBill(manyOrders, "restaurant-a"), /too large/);
 });
+
+test("rejects an empty restaurant identifier", () => {
+  assert.throws(() => buildBill([], ""), /restaurant and order list/);
+});
