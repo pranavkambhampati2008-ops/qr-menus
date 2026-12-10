@@ -1,5 +1,5 @@
 const admin = require('firebase-admin');
-// Usage: FIREBASE_SERVICE_ACCOUNT='{"type":...}' node scripts/set-staff-claim.js staff@example.com
+// Usage: FIREBASE_SERVICE_ACCOUNT='{"type":...}' node scripts/set-staff-claim.js staff@example.com RESTAURANT_ID
 const raw = process.env.FIREBASE_SERVICE_ACCOUNT;
 const email = process.argv[2];
 const restaurantId = process.argv[3];
