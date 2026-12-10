@@ -1,0 +1,42 @@
+name: QR Menus tests
+
+on:
+  push:
+    branches:
+      - work/functional-mvp-hardening
+  pull_request:
+    branches:
+      - work/functional-mvp-hardening
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out branch
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - name: Set up Java for Firebase Emulator
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: Check server JavaScript syntax
+        run: |
+          node --check api/orders.js
+          node --check api/service-requests.js
+          node --check api/verify-payment.js
+          node --check api/razorpay-webhook.js
+          node --check lib/billing.js
+      - name: Run billing unit tests
+        run: node --test test/billing.test.js
+      - name: Run Firestore security rules tests
+        run: npm run test:rules
