@@ -15,6 +15,7 @@ before(async () => {
   });
   await env.withSecurityRulesDisabled(async context => {
     const db = context.firestore();
+    await setDoc(doc(db, "restaurants/r1"), { name: "Test Restaurant", status: "active", ownerUid: "owner1" });
     await setDoc(doc(db, "restaurants/r1/members/owner1"), { uid: "owner1", role: "owner" });
     await setDoc(doc(db, "restaurants/r1/tables/01"), { tableId: "01", tableNumber: 1, active: true });
     await setDoc(doc(db, "serviceRequests/request1"), { restaurantId: "r1", tableId: "01", type: "water", status: "open" });
@@ -85,4 +86,15 @@ test("staff cannot close a table session without settling its bill", async () =>
   await assertFails(updateDoc(doc(staffDb(), "restaurants/r1/tableSessions/02"), {
     status: "closed", closedAt: new Date(), updatedAt: new Date()
   }));
+});
+
+test("restaurant owner can manage greeting settings; guests can only read the public settings", async () => {
+  const settings = {
+    enabled: true, stateCode: "TS", region: "Hyderabad", timezone: "Asia/Kolkata",
+    timeMessages: { morning: "Good morning", afternoon: "Good afternoon", evening: "Good evening" },
+    festivals: [{ date: "2026-12-25", scope: "national", name: "Christmas", message: "Merry Christmas" }]
+  };
+  await assertSucceeds(setDoc(doc(ownerDb(), "restaurants/r1/greetingSettings/public"), settings));
+  await assertSucceeds(getDoc(doc(guestDb(), "restaurants/r1/greetingSettings/public")));
+  await assertFails(setDoc(doc(guestDb(), "restaurants/r1/greetingSettings/public"), settings));
 });
