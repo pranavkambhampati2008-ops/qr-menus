@@ -772,8 +772,19 @@ window.addEventListener('load',()=>{
 });
 </script>
 
-<!-- Dine-in ordering layer -->
-<script src="/ordering.js" defer></script>
+<!-- Dine-in ordering is served by the restaurant-specific table QR page. The demo homepage has no restaurant/table identity. -->
+<script>
+(function(){
+ const p=new URLSearchParams(location.search);
+ const restaurant=p.get('restaurant'), table=p.get('table');
+ if(restaurant && table){
+   location.replace('/restaurant-menu.html?restaurant='+encodeURIComponent(restaurant)+'&table='+encodeURIComponent(table));
+ }
+})();
+</script>
+<div id="qrOrderNotice" style="position:fixed;bottom:18px;left:50%;transform:translateX(-50%);z-index:5000;max-width:calc(100% - 28px);padding:12px 16px;border:1px solid rgba(201,168,76,.45);border-radius:10px;background:#100e0beF;color:#e8c97a;font:12px system-ui;text-align:center;box-shadow:0 8px 30px #0009">
+  Dine-in ordering is available by scanning the QR code on your table.
+</div>
 <a href="/restaurant-portal.html" style="position:fixed;top:18px;left:50%;transform:translateX(-50%);z-index:300;color:#c9a84c;border:1px solid rgba(201,168,76,.35);padding:8px 12px;text-decoration:none;font:8px 'Space Mono',monospace;letter-spacing:.18em;background:#060503aa">RESTAURANT PARTNER LOGIN</a>
 </body>
 </html>
