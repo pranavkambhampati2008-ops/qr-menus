@@ -76,7 +76,8 @@ module.exports=async(req,res)=>{
   }
   return json(res,201,{requestId,sessionId,type,billTotal,billId});
  }catch(error){
-  if(error.message==="BILL_ALREADY_REQUESTED")return json(res,409,{error:"A bill has already been requested for this table."});\n  if(error.message==="TABLE_UNAVAILABLE")return json(res,404,{error:"This restaurant table is unavailable."});
+  if(error.message==="BILL_ALREADY_REQUESTED")return json(res,409,{error:"A bill has already been requested for this table."});
+  if(error.message==="TABLE_UNAVAILABLE")return json(res,404,{error:"This restaurant table is unavailable."});
   if(error.message==="NO_UNPAID_ORDERS")return json(res,409,{error:"There are no unpaid orders in this table visit."});
   if(error.message==="This table visit is too large for one bill. Ask staff to review it."||error.message==="An order has no valid item snapshot."||error.message==="An order contains an invalid item snapshot."||error.message==="An order total does not match its item snapshot."||error.message==="The consolidated bill total is outside the permitted range.")return json(res,409,{error:error.message});
   console.error("service_request_failed",error);return json(res,500,{error:"We could not send the request. Please ask staff for help."});
