@@ -22,6 +22,9 @@ function hash(value) {
   return crypto.createHash("sha256").update(value).digest("hex");
 }
 function orderResponse(orderId, data) {
+  if (data.paymentStatus === "paid") {
+    return { orderId, status: data.status, paymentStatus: "paid", alreadyPaid: true };
+  }
   if (data.paymentMethod === "counter") {
     return { orderId, status: data.status, paymentStatus: data.paymentStatus };
   }
