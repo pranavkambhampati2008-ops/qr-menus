@@ -39,3 +39,5 @@ jobs:
         run: node --test test/billing.test.js
       - name: Run Firestore security rules tests
         run: npm run test:rules
+      - name: Run order and table-session API integration tests
+        run: npm run test:api
