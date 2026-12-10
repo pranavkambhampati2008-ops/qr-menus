@@ -83,6 +83,27 @@ This release is a controlled pilot for a small number of independently verified 
 9. Mobile Safari/Chrome, Android Chrome, poor network, reload and back-button flows are checked.
 10. Backup restore, monitoring alert and manual restaurant fallback procedure are demonstrated.
 
+## Engineering hardening update — 2026-12-10
+
+Work completed on branch `work/functional-mvp-hardening` (not deployed):
+- Order API now requires a client idempotency key, reserves a deterministic order document, rejects key reuse with a different cart and reuses an existing Razorpay order where available.
+- Customer ordering clients retain the same idempotency key across retries and rotate it only after a confirmed order.
+- Payment verification now checks a captured payment against the stored amount, currency and Razorpay order ID, then reconciles the order in a Firestore transaction.
+- Added a signed Razorpay `payment.captured` webhook endpoint at `/api/razorpay-webhook`; it requires a separately configured `RAZORPAY_WEBHOOK_SECRET`.
+- Staff custom claims now include a restaurant ID; staff order queries and Firestore permissions are scoped to that restaurant.
+- Firestore order status updates now follow the allowed sequence: new → accepted → preparing → ready → completed, with cancellation permitted before completion.
+- Restaurant portal and staff controls now expose only the next valid order actions.
+
+These are code changes, not verified production controls. The branch has not been deployed, Firebase rules have not been deployed, and no payment or end-to-end tests have been run against the live Firebase/Razorpay projects.
+
+## Remaining release blockers
+- Firebase Web App configuration is still placeholder in the repository; Firebase Authentication and Firestore setup must be confirmed.
+- Firebase rules must be deployed and tested with two independent restaurant accounts and assigned staff accounts.
+- Vercel must receive the Firebase service account and Razorpay test credentials in the correct environment scopes; configure `RAZORPAY_WEBHOOK_SECRET` and the webhook subscription before payment tests.
+- Signup still activates a restaurant immediately. Manual business verification / approval is an operational requirement before accepting a pilot restaurant; do not interpret account creation as verified ownership.
+- API rate limiting / abuse controls, customer-safe order status lookup, backup/restore evidence, monitoring, privacy/terms/refund policies and a full service simulation remain outstanding.
+- Do not merge, deploy or accept real customer orders until the acceptance matrix below passes.
+
 ## Known current release limitations
 - Firebase Web configuration is still placeholder in the repository.
 - Vercel currently has no configured environment variables for this project.
