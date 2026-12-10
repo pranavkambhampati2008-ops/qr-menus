@@ -5,15 +5,13 @@
 - Tenant-separated restaurant profiles, owner memberships and menu item collections.
 - Restaurant managers can edit dish names, categories, descriptions, INR prices, image URLs and availability.
 - Live customer menu at `/restaurant-menu.html?restaurant=RESTAURANT_ID&table=01`; Firestore listeners publish menu/profile edits to open customer menus in real time.
-- Restaurant-specific table QR generator inside the portal.
-- Restaurant-specific order dashboard with membership-scoped order access.
-- Customer cart and checkout on the existing AURUM menu.
-- Table-aware ordering via `?table=04` (optionally `&restaurant=aurum-demo`).
+- Restaurant-specific table QR generator in the restaurant portal; each QR is registered as an active table before the code is shown.
+- Customer flow is order-first: no payment choice at order submission. Multiple orders during one table visit are grouped into one table session.
+- Customers can request a waiter, request water, and request one consolidated final bill after ordering.
 - Server-side item/price validation, Firestore order persistence and idempotency keys for duplicate submissions.
-- Pay-at-counter orders.
-- Razorpay Checkout with server-side HMAC signature verification, transactional duplicate-callback handling and a signed `payment.captured` webhook (`/api/razorpay-webhook`).
-- Staff order desk at `/staff.html` with live Firestore updates.
-- Firestore rules with tenant-scoped staff access and enforced order-state transitions; a script to assign staff to one restaurant.
+- Staff order desk at `/staff.html` with live orders, waiter/water/bill requests, and a manual table-session close action after staff confirms settlement.
+- Firestore rules with tenant-scoped access to registered tables, table sessions and service requests.
+- Online payment is deliberately disabled in this workflow; Razorpay must not be enabled until the revised flow has passed acceptance testing.
 
 ## Important deployment boundary
 The code is implemented, but it will not accept real orders until the configuration below is completed. No Firebase or Razorpay secrets belong in GitHub. The public Firebase Web API key is not a server secret; the service-account JSON and Razorpay secret are.
@@ -26,12 +24,8 @@ The code is implemented, but it will not accept real orders until the configurat
 5. From the repository root, run `npx firebase-tools login` and then `npx firebase-tools deploy --only firestore:rules` (the `.firebaserc` and `firebase.json` files target `qr-menus-02kmp`).
 6. In Google Cloud/Firebase service accounts, create a service-account key and store the complete JSON as the Vercel environment variable `FIREBASE_SERVICE_ACCOUNT` for Production and Preview. Never commit this JSON.
 
-## 2. Razorpay setup
-1. Create/activate a Razorpay account and enable the required payment methods (including UPI, subject to account approval).
-2. Obtain test keys first.
-3. Add `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` as Vercel environment variables. Keep the secret server-side only.
-4. Test successful, failed, cancelled and delayed payments before switching to live keys.
-5. Configure a Razorpay webhook at `https://YOUR-DOMAIN/api/razorpay-webhook` and subscribe to `payment.captured`. Set the webhook signing secret as `RAZORPAY_WEBHOOK_SECRET` in the Vercel environment. This endpoint verifies the raw-body HMAC signature and reconciles the captured amount, currency and Razorpay order ID transactionally. Keep Checkout signature verification enabled as a second confirmation path.
+## 2. Payments — intentionally deferred
+The revised customer workflow does not offer payment at order submission and does not initiate Razorpay Checkout. Customers request one consolidated bill; staff confirms settlement and closes the table session. Keep Razorpay credentials and payment endpoints inactive until the complete order → service request → final bill flow has passed emulator and end-to-end acceptance tests.
 
 ## 3. Create staff access
 1. Create the staff user's Email/Password account in Firebase Authentication.
@@ -40,11 +34,7 @@ The code is implemented, but it will not accept real orders until the configurat
 3. Staff signs in at `https://YOUR-DOMAIN/staff.html`. The staff claim must include the exact restaurant ID. Staff can only read and update orders for that assigned restaurant. Re-run the script to change a staff member's assignment.
 
 ## 4. Table QR format
-Open `/qr-codes.html` on the deployed site to generate and download printable table QR codes in batches of up to 50. Each dine-in table must have a distinct QR URL, for example:
-- `https://YOUR-DOMAIN/?table=01&restaurant=aurum-demo`
-- `https://YOUR-DOMAIN/?table=02&restaurant=aurum-demo`
-
-The existing generic menu QR (without `table`) still displays the menu, but checkout is disabled until the guest scans a table-specific QR. Print and place one unique QR at each table.
+After signing in to `/restaurant-portal.html`, use the table QR generator. It registers each table at `restaurants/{restaurantId}/tables/{tableId}` before generating its QR. Batches are limited to 50 tables. Each QR opens `/restaurant-menu.html?restaurant={restaurantId}&table={tableId}`. Print and place one unique QR at each table. The API rejects unknown or inactive table IDs.
 
 ## 5. Vercel environment variables
 | Variable | Required | Purpose |
