@@ -1,0 +1,88 @@
+"use strict";
+const { after, before, test } = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const { initializeTestEnvironment, assertSucceeds, assertFails } = require("@firebase/rules-unit-testing");
+const { doc, getDoc, setDoc, updateDoc, writeBatch } = require("firebase/firestore");
+
+let env;
+const projectId = "demo-qr-menus-rules";
+
+before(async () => {
+  env = await initializeTestEnvironment({
+    projectId,
+    firestore: { rules: fs.readFileSync("firestore.rules", "utf8") }
+  });
+  await env.withSecurityRulesDisabled(async context => {
+    const db = context.firestore();
+    await setDoc(doc(db, "restaurants/r1/members/owner1"), { uid: "owner1", role: "owner" });
+    await setDoc(doc(db, "restaurants/r1/tables/01"), { tableId: "01", tableNumber: 1, active: true });
+    await setDoc(doc(db, "serviceRequests/request1"), { restaurantId: "r1", tableId: "01", type: "water", status: "open" });
+    await setDoc(doc(db, "serviceRequests/request2"), { restaurantId: "r2", tableId: "09", type: "waiter", status: "open" });
+    await setDoc(doc(db, "bills/bill1"), { restaurantId: "r1", tableId: "01", tableSessionId: "01-1", status: "outstanding", total: 250 });
+    await setDoc(doc(db, "bills/bill1/orders/order1"), { orderId: "order1", total: 250, items: [] });
+    await setDoc(doc(db, "restaurants/r1/tableSessions/01"), { restaurantId: "r1", tableId: "01", sessionId: "01-1", billId: "bill1", status: "bill_requested", billTotal: 250 });
+  });
+});
+
+after(async () => { if (env) await env.cleanup(); });
+
+const staffDb = () => env.authenticatedContext("staff1", { staff: true, restaurantId: "r1" }).firestore();
+const otherStaffDb = () => env.authenticatedContext("staff2", { staff: true, restaurantId: "r2" }).firestore();
+const ownerDb = () => env.authenticatedContext("owner1").firestore();
+const guestDb = () => env.unauthenticatedContext().firestore();
+
+test("restaurant manager can register a table; anonymous guest cannot", async () => {
+  await assertSucceeds(setDoc(doc(ownerDb(), "restaurants/r1/tables/02"), {
+    tableId: "02", tableNumber: 2, active: true
+  }));
+  await assertFails(setDoc(doc(guestDb(), "restaurants/r1/tables/03"), {
+    tableId: "03", tableNumber: 3, active: true
+  }));
+});
+
+test("assigned staff can read only their restaurant service requests", async () => {
+  await assertSucceeds(getDoc(doc(staffDb(), "serviceRequests/request1")));
+  await assertFails(getDoc(doc(staffDb(), "serviceRequests/request2")));
+  await assertFails(getDoc(doc(otherStaffDb(), "serviceRequests/request1")));
+});
+
+test("assigned staff can mark a request handled; guests cannot", async () => {
+  await assertSucceeds(updateDoc(doc(staffDb(), "serviceRequests/request1"), {
+    status: "handled", handledAt: new Date()
+  }));
+  await assertFails(updateDoc(doc(guestDb(), "serviceRequests/request2"), {
+    status: "handled", handledAt: new Date()
+  }));
+});
+
+test("bill snapshot is readable by assigned staff but cannot be created or edited by clients", async () => {
+  await assertSucceeds(getDoc(doc(staffDb(), "bills/bill1")));
+  await assertSucceeds(getDoc(doc(staffDb(), "bills/bill1/orders/order1")));
+  await assertFails(setDoc(doc(staffDb(), "bills/fake"), { restaurantId: "r1", total: 1 }));
+  await assertFails(updateDoc(doc(staffDb(), "bills/bill1"), { total: 1 }));
+});
+
+test("staff can settle a bill and close its table session atomically", async () => {
+  const db = staffDb();
+  const batch = writeBatch(db);
+  batch.update(doc(db, "bills/bill1"), { status: "settled", settledAt: new Date() });
+  batch.update(doc(db, "restaurants/r1/tableSessions/01"), {
+    status: "closed", closedAt: new Date(), updatedAt: new Date()
+  });
+  await assertSucceeds(batch.commit());
+});
+
+test("staff cannot close a table session without settling its bill", async () => {
+  await env.withSecurityRulesDisabled(async context => {
+    await setDoc(doc(context.firestore(), "bills/bill2"), {
+      restaurantId: "r1", tableId: "02", tableSessionId: "02-1", status: "outstanding", total: 100
+    });
+    await setDoc(doc(context.firestore(), "restaurants/r1/tableSessions/02"), {
+      restaurantId: "r1", tableId: "02", sessionId: "02-1", billId: "bill2", status: "bill_requested"
+    });
+  });
+  await assertFails(updateDoc(doc(staffDb(), "restaurants/r1/tableSessions/02"), {
+    status: "closed", closedAt: new Date(), updatedAt: new Date()
+  }));
+});
