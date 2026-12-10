@@ -87,13 +87,12 @@ module.exports = async (req, res) => {
       if (!restaurantInTx.exists || restaurantInTx.data().status !== "active") throw new Error("RESTAURANT_UNAVAILABLE");
       if (!table.exists || table.data().active !== true) throw new Error("TABLE_INACTIVE");
       let sessionData = session.exists ? session.data() : null;
+      let createSession = false;
+      let sessionSequence = sessionData?.sequence || 0;
       if (!sessionData || sessionData.status === "closed") {
-        const sequence = (sessionData?.sequence || 0) + 1;
-        sessionId = tableId + "-" + sequence;
-        tx.set(sessionRef, {
-          restaurantId, tableId, sessionId, sequence, status: "open",
-          createdAt: now, updatedAt: now
-        });
+        sessionSequence += 1;
+        sessionId = tableId + "-" + sessionSequence;
+        createSession = true;
       } else {
         if (sessionData.status !== "open") throw new Error("BILL_ALREADY_REQUESTED");
         sessionId = sessionData.sessionId;
@@ -105,6 +104,12 @@ module.exports = async (req, res) => {
         if (snap.data().requestFingerprint !== requestFingerprint) throw new Error("IDEMPOTENCY_CONFLICT");
         existingOrder = true;
         return;
+      }
+      if (createSession) {
+        tx.set(sessionRef, {
+          restaurantId, tableId, sessionId, sequence: sessionSequence, status: "open",
+          createdAt: now, updatedAt: now
+        });
       }
       tx.create(orderRef, {
         restaurantId, restaurantName: restaurantInTx.data().name || "Restaurant",
