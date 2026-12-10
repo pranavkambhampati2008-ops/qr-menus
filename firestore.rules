@@ -96,6 +96,8 @@ service cloud.firestore {
         allow update: if canOperateOrders(rid)
           && resource.data.status == 'bill_requested'
           && request.resource.data.status == 'closed'
+          && resource.data.billId is string
+          && getAfter(/databases/$(database)/documents/bills/$(resource.data.billId)).data.status == 'settled'
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'closedAt', 'updatedAt']);
         allow create, delete: if false;
       }
@@ -132,6 +134,22 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(['restaurantId', 'createdAt'])
         && request.resource.data.restaurantId is string;
       allow update, delete: if false;
+    }
+
+    match /bills/{billId} {
+      allow read: if resource.data.restaurantId is string
+        && canOperateOrders(resource.data.restaurantId);
+      allow create, delete: if false;
+      allow update: if resource.data.restaurantId is string
+        && canOperateOrders(resource.data.restaurantId)
+        && resource.data.status == 'outstanding'
+        && request.resource.data.status == 'settled'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'settledAt']);
+      match /orders/{orderId} {
+        allow read: if get(/databases/$(database)/documents/bills/$(billId)).data.restaurantId is string
+          && canOperateOrders(get(/databases/$(database)/documents/bills/$(billId)).data.restaurantId);
+        allow create, update, delete: if false;
+      }
     }
 
     match /serviceRequests/{requestId} {
