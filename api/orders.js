@@ -1,6 +1,5 @@
 const crypto = require("node:crypto");
 const admin = require("firebase-admin");
-const catalog = require("../lib/catalog");
 
 function db() {
   if (!admin.apps.length) {
@@ -21,40 +20,13 @@ function safeId(value) {
 function hash(value) {
   return crypto.createHash("sha256").update(value).digest("hex");
 }
-function orderResponse(orderId, data) {
-  if (data.paymentStatus === "paid") {
-    return { orderId, status: data.status, paymentStatus: "paid", alreadyPaid: true };
-  }
-  if (data.paymentMethod === "counter") {
-    return { orderId, status: data.status, paymentStatus: data.paymentStatus };
-  }
-  return {
-    orderId,
-    razorpayOrderId: data.razorpayOrderId,
-    amount: data.total * 100,
-    currency: "INR",
-    keyId: process.env.RAZORPAY_KEY_ID,
-    restaurantName: data.restaurantName
-  };
-}
 
 module.exports = async (req, res) => {
   if (req.method !== "POST") return json(res, 405, { error: "Method not allowed" });
   try {
-    const {
-      restaurantId: requestedRestaurantId,
-      tableId,
-      items,
-      paymentMethod,
-      idempotencyKey
-    } = req.body || {};
-    const restaurantId = requestedRestaurantId || "aurum-demo";
-
+    const { restaurantId, tableId, items, idempotencyKey } = req.body || {};
     if (!safeId(restaurantId) || !safeId(tableId)) {
-      return json(res, 400, { error: "A valid restaurant and table QR are required." });
-    }
-    if (!["counter", "online"].includes(paymentMethod)) {
-      return json(res, 400, { error: "Choose counter or online payment." });
+      return json(res, 400, { error: "Scan the restaurant's table QR code to place an order." });
     }
     if (typeof idempotencyKey !== "string" || !/^[A-Za-z0-9_-]{16,100}$/.test(idempotencyKey)) {
       return json(res, 400, { error: "A valid order request key is required. Refresh the menu and try again." });
@@ -64,160 +36,90 @@ module.exports = async (req, res) => {
     }
 
     const store = db();
-    let restaurantName = "AURUM";
-    const normalized = [];
-
-    if (restaurantId === "aurum-demo" && !requestedRestaurantId) {
-      for (const item of items) {
-        const product = catalog[item.id];
-        const quantity = Number(item.quantity);
-        if (!product || !Number.isInteger(quantity) || quantity < 1 || quantity > 20) {
-          return json(res, 400, { error: "Invalid cart item or quantity." });
-        }
-        normalized.push({
-          id: item.id,
-          name: product.name,
-          unitPrice: product.price,
-          quantity,
-          lineTotal: product.price * quantity
-        });
-      }
-    } else {
-      const restaurantSnap = await store.collection("restaurants").doc(restaurantId).get();
-      if (!restaurantSnap.exists || restaurantSnap.data().status !== "active") {
-        return json(res, 404, { error: "This restaurant menu is unavailable." });
-      }
-      restaurantName = restaurantSnap.data().name || "Restaurant";
-      for (const item of items) {
-        if (!safeId(item.id)) return json(res, 400, { error: "Invalid menu item." });
-        const quantity = Number(item.quantity);
-        const snap = await store.collection("restaurants").doc(restaurantId)
-          .collection("menuItems").doc(item.id).get();
-        if (!snap.exists || snap.data().available === false) {
-          return json(res, 409, { error: "An item in your cart is no longer available. Refresh the menu and try again." });
-        }
-        const product = snap.data();
-        if (!Number.isInteger(quantity) || quantity < 1 || quantity > 20 ||
-            !Number.isInteger(product.price) || product.price < 1) {
-          return json(res, 400, { error: "Invalid item quantity or price." });
-        }
-        normalized.push({
-          id: item.id,
-          name: product.name,
-          unitPrice: product.price,
-          quantity,
-          lineTotal: product.price * quantity
-        });
-      }
+    const restaurantRef = store.collection("restaurants").doc(restaurantId);
+    const tableRef = restaurantRef.collection("tables").doc(tableId);
+    const sessionRef = restaurantRef.collection("tableSessions").doc(tableId);
+    const restaurantSnap = await restaurantRef.get();
+    if (!restaurantSnap.exists || restaurantSnap.data().status !== "active") {
+      return json(res, 404, { error: "This restaurant menu is unavailable." });
+    }
+    const tableSnap = await tableRef.get();
+    if (!tableSnap.exists || tableSnap.data().active !== true) {
+      return json(res, 404, { error: "This table QR is not registered or is inactive. Please ask staff for help." });
     }
 
+    const normalized = [];
+    for (const item of items) {
+      if (!safeId(item.id)) return json(res, 400, { error: "Invalid menu item." });
+      const quantity = Number(item.quantity);
+      const snap = await restaurantRef.collection("menuItems").doc(item.id).get();
+      if (!snap.exists || snap.data().available === false) {
+        return json(res, 409, { error: "An item in your cart is no longer available. Refresh the menu and try again." });
+      }
+      const product = snap.data();
+      if (!Number.isInteger(quantity) || quantity < 1 || quantity > 20 ||
+          !Number.isInteger(product.price) || product.price < 1) {
+        return json(res, 400, { error: "Invalid item quantity or price." });
+      }
+      normalized.push({
+        id: item.id, name: product.name, unitPrice: product.price,
+        quantity, lineTotal: product.price * quantity
+      });
+    }
     const total = normalized.reduce((sum, item) => sum + item.lineTotal, 0);
     if (!Number.isSafeInteger(total) || total < 1 || total > 200000) {
       return json(res, 400, { error: "Order total is outside the permitted range." });
     }
-    if (paymentMethod === "online" &&
-        (!process.env.RAZORPAY_KEY_ID || !process.env.RAZORPAY_KEY_SECRET)) {
-      return json(res, 503, { error: "Online payments are not configured yet. Please choose pay at counter." });
-    }
 
     const requestFingerprint = hash(JSON.stringify({
-      restaurantId, tableId, paymentMethod,
+      restaurantId, tableId,
       items: normalized.map(({ id, quantity }) => ({ id, quantity }))
         .sort((a, b) => a.id.localeCompare(b.id))
     }));
-    const orderId = hash(restaurantId + "|" + tableId + "|" + idempotencyKey);
-    const orderRef = store.collection("orders").doc(orderId);
     const now = admin.firestore.FieldValue.serverTimestamp();
-    const base = {
-      restaurantId, restaurantName, tableId, items: normalized,
-      subtotal: total, total, currency: "INR", paymentMethod,
-      paymentStatus: paymentMethod === "counter" ? "unpaid" : "pending",
-      status: paymentMethod === "counter" ? "new" : "awaiting_payment",
-      requestFingerprint,
-      creationState: paymentMethod === "counter" ? "complete" : "creating_payment_order",
-      createdAt: now, updatedAt: now
-    };
-
-    const reservation = await store.runTransaction(async tx => {
+    let orderId, sessionId, existingOrder;
+    await store.runTransaction(async tx => {
+      const [table, session] = await Promise.all([tx.get(tableRef), tx.get(sessionRef)]);
+      if (!table.exists || table.data().active !== true) throw new Error("TABLE_INACTIVE");
+      let sessionData = session.exists ? session.data() : null;
+      if (!sessionData || sessionData.status === "closed") {
+        const sequence = (sessionData?.sequence || 0) + 1;
+        sessionId = tableId + "-" + sequence;
+        tx.set(sessionRef, {
+          restaurantId, tableId, sessionId, sequence, status: "open",
+          createdAt: now, updatedAt: now
+        });
+      } else {
+        if (sessionData.status !== "open") throw new Error("BILL_ALREADY_REQUESTED");
+        sessionId = sessionData.sessionId;
+      }
+      orderId = hash(restaurantId + "|" + sessionId + "|" + idempotencyKey);
+      const orderRef = store.collection("orders").doc(orderId);
       const snap = await tx.get(orderRef);
       if (snap.exists) {
-        const existing = snap.data();
-        if (existing.requestFingerprint !== requestFingerprint) {
-          return { conflict: true };
-        }
-        if (paymentMethod === "counter" || existing.razorpayOrderId) {
-          return { existing: true, data: existing };
-        }
-        const updatedAtMs = existing.updatedAt?.toMillis?.() || 0;
-        if (existing.creationState === "creating_payment_order" &&
-            updatedAtMs && Date.now() - updatedAtMs < 90000) {
-          return { processing: true };
-        }
-        tx.update(orderRef, {
-          creationState: "creating_payment_order",
-          updatedAt: now
-        });
-        return { retry: true };
+        if (snap.data().requestFingerprint !== requestFingerprint) throw new Error("IDEMPOTENCY_CONFLICT");
+        existingOrder = true;
+        return;
       }
-      tx.create(orderRef, base);
-      return { created: true };
+      tx.create(orderRef, {
+        restaurantId, restaurantName: restaurantSnap.data().name || "Restaurant",
+        tableId, tableSessionId: sessionId, items: normalized,
+        subtotal: total, total, currency: "INR",
+        paymentMethod: "unselected", paymentStatus: "unpaid",
+        status: "new", requestFingerprint,
+        createdAt: now, updatedAt: now
+      });
     });
 
-    if (reservation.conflict) {
-      return json(res, 409, { error: "This order request key was already used for a different cart." });
-    }
-    if (reservation.processing) {
-      return json(res, 409, { error: "Your order is still being processed. Wait a moment and check again; do not submit a second order." });
-    }
-    if (reservation.existing) {
-      return json(res, 200, orderResponse(orderId, reservation.data));
-    }
-    if (paymentMethod === "counter") {
-      return json(res, reservation.created ? 201 : 200, {
-        orderId, status: "new", paymentStatus: "unpaid"
-      });
-    }
-
-    try {
-      const auth = Buffer.from(
-        process.env.RAZORPAY_KEY_ID + ":" + process.env.RAZORPAY_KEY_SECRET
-      ).toString("base64");
-      const response = await fetch("https://api.razorpay.com/v1/orders", {
-        method: "POST",
-        headers: {
-          Authorization: "Basic " + auth,
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({
-          amount: total * 100,
-          currency: "INR",
-          receipt: orderId.slice(0, 40),
-          notes: { restaurantId, tableId, orderId }
-        })
-      });
-      const paymentOrder = await response.json();
-      if (!response.ok || !paymentOrder.id) {
-        throw new Error(paymentOrder.error?.description || "Payment provider could not create an order.");
-      }
-      await orderRef.update({
-        razorpayOrderId: paymentOrder.id,
-        creationState: "complete",
-        updatedAt: admin.firestore.FieldValue.serverTimestamp()
-      });
-      return json(res, 201, {
-        orderId, razorpayOrderId: paymentOrder.id,
-        amount: paymentOrder.amount, currency: paymentOrder.currency,
-        keyId: process.env.RAZORPAY_KEY_ID, restaurantName
-      });
-    } catch (error) {
-      await orderRef.update({
-        creationState: "payment_order_failed",
-        updatedAt: admin.firestore.FieldValue.serverTimestamp()
-      });
-      throw error;
-    }
+    return json(res, existingOrder ? 200 : 201, {
+      orderId, sessionId, tableId, status: "new", paymentStatus: "unpaid",
+      alreadySubmitted: !!existingOrder
+    });
   } catch (error) {
+    if (error.message === "TABLE_INACTIVE") return json(res, 404, { error: "This table QR is inactive." });
+    if (error.message === "BILL_ALREADY_REQUESTED") return json(res, 409, { error: "The bill has already been requested for this table. Please ask staff before adding another order." });
+    if (error.message === "IDEMPOTENCY_CONFLICT") return json(res, 409, { error: "This order request key was already used for a different cart." });
     console.error("order_create_failed", error);
-    return json(res, 500, { error: "We could not place your order. Please try again or pay at the counter." });
+    return json(res, 500, { error: "We could not place your order. Please try again or ask staff for help." });
   }
 };
