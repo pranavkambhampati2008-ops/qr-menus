@@ -42,15 +42,17 @@ module.exports = async (req, res) => {
     if (event.event !== "payment.captured") return json(res, 200, { received: true });
 
     const payment = event.payload?.payment?.entity;
-    const orderId = payment?.notes?.orderId;
     if (!payment || payment.status !== "captured" ||
-        typeof orderId !== "string" || !/^[a-f0-9]{64}$/.test(orderId) ||
-        typeof payment.order_id !== "string") {
+        typeof payment.order_id !== "string" || typeof payment.id !== "string") {
       return json(res, 400, { error: "Captured payment payload is incomplete." });
     }
 
     const store = db();
-    const ref = store.collection("orders").doc(orderId);
+    const matches = await store.collection("orders")
+      .where("razorpayOrderId", "==", payment.order_id).limit(1).get();
+    if (matches.empty) return json(res, 409, { received: true, reconciled: false });
+    const ref = matches.docs[0].ref;
+    const orderId = ref.id;
     const result = await store.runTransaction(async tx => {
       const snap = await tx.get(ref);
       if (!snap.exists) return "missing";
