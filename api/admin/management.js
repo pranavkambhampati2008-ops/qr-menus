@@ -86,7 +86,7 @@ module.exports = async (req, res) => {
         if (!restaurantSnap.exists || !tableSnap.exists) throw Object.assign(new Error("Restaurant or registered QR table not found."), { status: 404 });
         const restaurant = restaurantSnap.data(), sub = subSnap.exists ? subSnap.data() : {};
         if (active) {
-          if ((restaurant.subscriptionStatus || "inactive") !== "active" || (sub.status && sub.status !== "active")) {
+          if ((restaurant.subscriptionStatus || "active") !== "active" || (sub.status && sub.status !== "active")) {
             throw Object.assign(new Error("A paid active subscription is required before reactivating QR tables."), { status: 409 });
           }
           const planId = sub.planId || restaurant.planId || "starter";
