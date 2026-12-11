@@ -114,7 +114,7 @@ The WhatsApp template must be approved by Meta and configured with a **document 
 ### Delivery and retries
 
 - Email uses the same PDF as an attachment. Resend receives a stable idempotency key derived from the invoice ID.
-- WhatsApp uses a short, unguessable Firebase Storage download token URL in the approved document-header template.
+- WhatsApp uses a seven-day V4 signed URL to a private Firebase Storage PDF in the approved document-header template. The object itself is not made public; the signed URL expires automatically.
 - Delivery states are tracked independently for email and WhatsApp in `invoiceDeliveryOutbox/{invoiceId}`.
 - Staff can retry failed or unconfigured channels from the staff desk. A sent channel is not resent when retrying the other channel.
 - A network timeout with an ambiguous provider outcome is marked `delivery_unknown` and is deliberately not retried automatically; check provider logs before manually resolving it. This avoids blindly sending duplicate customer messages.
