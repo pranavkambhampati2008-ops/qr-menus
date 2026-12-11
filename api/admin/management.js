@@ -131,10 +131,11 @@ module.exports = async (req, res) => {
           }
           const planId = sub.planId || restaurant.planId || "starter";
           const plan = planCatalog.find(item => item.id === planId) || PLANS.starter;
-          if (plan.qrLimit !== null) {
+          const effectiveQrLimit = sub.qrLimit !== undefined ? sub.qrLimit : plan.qrLimit;
+          if (effectiveQrLimit !== null) {
             const activeSnap = await tx.get(restaurantRef.collection("tables").where("active", "==", true));
-            if (!tableSnap.data().active && activeSnap.size >= plan.qrLimit) {
-              throw Object.assign(new Error(plan.name + " allows " + plan.qrLimit + " active QR tables. Deactivate another table or upgrade the plan."), { status: 409 });
+            if (!tableSnap.data().active && activeSnap.size >= effectiveQrLimit) {
+              throw Object.assign(new Error(plan.name + " allows " + effectiveQrLimit + " active QR tables. Deactivate another table or upgrade the plan."), { status: 409 });
             }
           }
         }
