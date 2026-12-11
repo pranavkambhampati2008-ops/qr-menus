@@ -41,5 +41,5 @@ test("large paid bills paginate instead of truncating line items", () => {
   }).toString("ascii");
   assert.ok(pdf.includes("Dish 0"));
   assert.ok(pdf.includes("Dish 119"));
-  assert.ok((pdf.match(/\\/Type \\/Page /g) || []).length >= 2);
+  assert.ok(pdf.split("/Type /Page ").length - 1 >= 2);
 });
