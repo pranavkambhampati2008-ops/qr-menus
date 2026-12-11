@@ -5,9 +5,11 @@ on:
     branches:
       - work/functional-mvp-hardening
       - feature/super-admin-portal
+      - work/production-readiness
   pull_request:
     branches:
       - work/functional-mvp-hardening
+      - work/production-readiness
 
 permissions:
   contents: read
@@ -32,8 +34,14 @@ jobs:
       - name: Check server JavaScript syntax
         run: |
           node --check api/admin.js
+          node --check api/admin/management.js
+          node --check api/bills/settle.js
+          node --check api/bills/retry-delivery.js
+          node --check lib/invoice-delivery.js
+          node --check lib/invoice-pdf.js
           node --check lib/admin-auth.js
           node --check admin.js
+          node --check restaurant-portal.js
           node --check api/orders.js
           node --check api/service-requests.js
           node --check api/verify-payment.js
@@ -43,6 +51,8 @@ jobs:
         run: node --test test/admin-auth.test.js
       - name: Run billing unit tests
         run: node --test test/billing.test.js
+      - name: Run invoice PDF tests
+        run: node --test test/invoice-pdf.test.js
       - name: Run Firestore security rules tests
         run: npm run test:rules
       - name: Run order and table-session API integration tests
