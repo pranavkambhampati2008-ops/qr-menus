@@ -28,7 +28,7 @@ module.exports=async(req,res)=>{
   const tableRef=restaurantRef.collection("tables").doc(tableId);
   const sessionRef=restaurantRef.collection("tableSessions").doc(tableId);
   const [restaurant,table,session]=await Promise.all([restaurantRef.get(),tableRef.get(),sessionRef.get()]);
-  if(!restaurant.exists||restaurant.data().status!=="active"||!table.exists||table.data().active!==true)
+  if(!restaurant.exists||restaurant.data().status!=="active"||(restaurant.data().subscriptionStatus&&restaurant.data().subscriptionStatus!=="active")||!table.exists||table.data().active!==true)
    return json(res,404,{error:"This restaurant table is unavailable."});
   if(!session.exists||!session.data().sessionId||session.data().status==="closed")
    return json(res,409,{error:"Place an order before requesting table service."});
@@ -50,7 +50,7 @@ module.exports=async(req,res)=>{
    const billRef=store.collection("bills").doc(billId);
    await store.runTransaction(async tx=>{
     const [freshRestaurant,freshTable,fresh]=await Promise.all([tx.get(restaurantRef),tx.get(tableRef),tx.get(sessionRef)]);
-    if(!freshRestaurant.exists||freshRestaurant.data().status!=="active"||!freshTable.exists||freshTable.data().active!==true)throw new Error("TABLE_UNAVAILABLE");
+    if(!freshRestaurant.exists||freshRestaurant.data().status!=="active"||(freshRestaurant.data().subscriptionStatus&&freshRestaurant.data().subscriptionStatus!=="active")||!freshTable.exists||freshTable.data().active!==true)throw new Error("TABLE_UNAVAILABLE");
     if(!fresh.exists||fresh.data().sessionId!==sessionId||fresh.data().status!=="open")throw new Error("BILL_ALREADY_REQUESTED");
     const orderQuery=store.collection("orders").where("tableSessionId","==",sessionId);
     const orderSnapshot=await tx.get(orderQuery);
