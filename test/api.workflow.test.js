@@ -125,6 +125,22 @@ test("final bill snapshots every unpaid order once and locks further ordering", 
   assert.equal(retryAfterRefresh.body.billTotal, 300);
 });
 
+test("bill request requires explicit WhatsApp consent and a valid destination", async () => {
+  await invoke(createOrder, orderBody("order_key_00000010"));
+  const missingConsent = await invoke(createServiceRequest, {
+    restaurantId: "r1", tableId: "01", type: "bill", idempotencyKey: "bill_key_000000010"
+  });
+  assert.equal(missingConsent.status, 400);
+  const invalidPhone = await invoke(createServiceRequest, {
+    restaurantId: "r1", tableId: "01", type: "bill", customerPhone: "12345",
+    whatsappConsent: true, idempotencyKey: "bill_key_000000011"
+  });
+  assert.equal(invalidPhone.status, 400);
+  assert.equal((await db.collection("bills").get()).size, 0);
+  const session = await db.doc("restaurants/r1/tableSessions/01").get();
+  assert.equal(session.data().status, "open");
+});
+
 test("waiter request is idempotent and cannot be added after bill request", async () => {
   await invoke(createOrder, orderBody("order_key_00000008"));
   const requestBody = { restaurantId: "r1", tableId: "01", type: "waiter", idempotencyKey: "waiter_key_0000001" };
