@@ -2,7 +2,7 @@
 "use strict";
 const $ = id => document.getElementById(id);
 const ADMIN_EMAIL = "pranavkambhampati2008@gmail.com";
-let auth, user, adminSecret = "", latestData;
+let auth, user, adminSecret = "", latestData, managementData;
 
 if (!window.FIREBASE_CONFIG) {
   $("loginMsg").textContent = "Firebase configuration is missing.";
@@ -145,6 +145,7 @@ async function loadDashboard() {
   renderSubscriptions();
   renderOrders();
   msg("restaurantMsg", "");
+  try { await loadManagement(); } catch (error) { msg("subscriptionMsg", "Core dashboard loaded. Billing/QR data: " + error.message); }
 }
 function renderStats(stats) {
   const items = [
@@ -240,6 +241,130 @@ function renderSubscriptions() {
     $("subscriptionRows").append(tr);
   }
 }
+async function managementApi(body) {
+  const token = await auth.currentUser.getIdToken();
+  const response = await fetch("/api/admin/management", {
+    method: body ? "POST" : "GET",
+    headers: { Authorization: "Bearer " + token, "Content-Type": "application/json", "X-Admin-Secret": adminSecret },
+    body: body ? JSON.stringify(body) : undefined,
+    cache: "no-store"
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || "Management request failed.");
+  return data;
+}
+async function loadManagement() {
+  managementData = await managementApi();
+  renderManagedSubscriptions();
+  renderInvoices();
+  renderQrCodes();
+}
+function renderManagedSubscriptions() {
+  const root = $("managedSubscriptionRows");
+  root.innerHTML = "";
+  managementData.subscriptions.forEach(sub => {
+    const tr = document.createElement("tr");
+    cell(tr, sub.restaurantName + "\\n" + sub.id + (sub.restaurantEmail ? "\\n" + sub.restaurantEmail : ""));
+    cell(tr, sub.planName);
+    cell(tr, money(sub.baseAmount) + " + GST");
+    cell(tr, badge(sub.status));
+    cell(tr, date(sub.currentPeriodEnd));
+    cell(tr, sub.razorpayStatus || (sub.razorpaySubscriptionId ? "Razorpay linked" : "Manual / legacy"));
+    const actionCell = cell(tr, "");
+    if (sub.razorpaySubscriptionId && ["active", "pending", "past_due"].includes(sub.status) && !sub.cancelAtCycleEndRequested) {
+      const button = document.createElement("button");
+      button.className = "danger";
+      button.textContent = "Cancel at period end";
+      button.onclick = () => cancelSubscription(sub);
+      actionCell.append(button);
+    } else if (sub.cancelAtCycleEndRequested) {
+      actionCell.textContent = "Cancellation scheduled";
+    } else {
+      actionCell.textContent = "—";
+    }
+    root.append(tr);
+  });
+  if (!managementData.subscriptions.length) {
+    const tr = document.createElement("tr"); cell(tr, "No subscription records."); root.append(tr);
+  }
+}
+async function cancelSubscription(sub) {
+  const period = sub.currentPeriodEnd ? date(sub.currentPeriodEnd) : "the end of the current billing period";
+  if (!confirm("Schedule cancellation for " + sub.restaurantName + " at " + period + "? Service remains active until Razorpay confirms the cancellation.")) return;
+  try {
+    await managementApi({ action: "cancel-subscription", restaurantId: sub.id });
+    msg("subscriptionMsg", "End-of-cycle cancellation requested. Razorpay will confirm the final status by webhook.");
+    await loadManagement();
+  } catch (error) { msg("subscriptionMsg", error.message); }
+}
+function renderInvoices() {
+  const root = $("invoiceRows"); root.innerHTML = "";
+  managementData.invoices.forEach(invoice => {
+    const tr = document.createElement("tr");
+    cell(tr, date(invoice.createdAt));
+    cell(tr, invoice.restaurantName);
+    cell(tr, invoice.planName);
+    cell(tr, money(invoice.baseAmountPaise / 100));
+    cell(tr, money(invoice.gstAmountPaise / 100));
+    cell(tr, money(invoice.totalAmountPaise / 100));
+    cell(tr, invoice.paymentId || "—");
+    cell(tr, badge(invoice.status));
+    root.append(tr);
+  });
+  if (!managementData.invoices.length) {
+    const tr = document.createElement("tr"); cell(tr, "No verified subscription payments recorded yet."); root.append(tr);
+  }
+}
+function renderQrCodes() {
+  const root = $("qrRows"); root.innerHTML = "";
+  managementData.qrCodes.forEach(qr => {
+    const tr = document.createElement("tr");
+    cell(tr, qr.restaurantName + "\\n" + qr.restaurantId);
+    cell(tr, String(qr.tableNumber).padStart(2, "0"));
+    const url = location.origin + "/?table=" + encodeURIComponent(String(qr.tableNumber).padStart(2, "0")) + "&restaurant=" + encodeURIComponent(qr.restaurantId);
+    const link = document.createElement("a"); link.href = url; link.target = "_blank"; link.rel = "noopener"; link.textContent = "Open permanent URL";
+    cell(tr, link);
+    cell(tr, date(qr.createdAt));
+    cell(tr, badge(qr.active ? "active" : "inactive"));
+    const actionCell = cell(tr, "");
+    const button = document.createElement("button");
+    button.className = qr.active ? "danger" : "good";
+    button.textContent = qr.active ? "Deactivate" : "Reactivate";
+    button.onclick = () => setQrActive(qr, !qr.active);
+    actionCell.append(button);
+    root.append(tr);
+  });
+  if (!managementData.qrCodes.length) {
+    const tr = document.createElement("tr"); cell(tr, "No registered QR tables."); root.append(tr);
+  }
+}
+async function setQrActive(qr, active) {
+  const table = String(qr.tableNumber).padStart(2, "0");
+  const action = active ? "reactivate" : "deactivate";
+  if (!confirm(action.charAt(0).toUpperCase() + action.slice(1) + " permanent QR for " + qr.restaurantName + " · Table " + table + "? The QR identity and printed URL will not change.")) return;
+  try {
+    await managementApi({ action: "set-qr-active", restaurantId: qr.restaurantId, tableId: qr.id, active });
+    msg("qrMsg", "QR " + table + " " + (active ? "reactivated." : "deactivated; its permanent URL is preserved."));
+    await loadManagement();
+  } catch (error) { msg("qrMsg", error.message); }
+}
+function exportInvoices() {
+  const rows = [["Date","Restaurant","Restaurant ID","Plan","Base INR","GST INR","Total INR","Payment ID","Status"]];
+  managementData.invoices.forEach(x => rows.push([
+    x.createdAt || "", x.restaurantName, x.restaurantId, x.planName,
+    (x.baseAmountPaise / 100).toFixed(2), (x.gstAmountPaise / 100).toFixed(2),
+    (x.totalAmountPaise / 100).toFixed(2), x.paymentId, x.status
+  ]));
+  const csv = rows.map(row => row.map(value => '"' + String(value ?? "").replace(/"/g, '""') + '"').join(",")).join("\\r\\n");
+  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+  const link = document.createElement("a"); link.href = url; link.download = "tablereach-subscription-invoices.csv"; link.click();
+  URL.revokeObjectURL(url);
+}
+$("refreshManagement").onclick = async () => {
+  try { await loadManagement(); msg("subscriptionMsg", "Subscription, payment and QR data refreshed."); }
+  catch (error) { msg("subscriptionMsg", error.message); }
+};
+$("exportInvoices").onclick = () => { if (managementData) exportInvoices(); };
 function renderOrders() {
   $("orderRows").innerHTML = "";
   latestData.recentOrders.forEach(order => {
