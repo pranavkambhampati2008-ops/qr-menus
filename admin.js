@@ -3,7 +3,7 @@
 const $ = id => document.getElementById(id);
 const ADMIN_EMAIL = "pranavkambhampati2008@gmail.com";
 const ISSUER = "TableReach Admin";
-let auth, user, totpSecret, resolver, latestData, idleTimer, hardTimer, activityBound = false;
+let auth, user, adminSecret = "", latestData, idleTimer, hardTimer, activityBound = false;
 
 if (!window.FIREBASE_CONFIG) {
   $("loginMsg").textContent = "Firebase configuration is missing.";
@@ -15,34 +15,25 @@ const provider = new firebase.auth.GoogleAuthProvider();
 provider.setCustomParameters({ prompt: "select_account" });
 
 function show(id) {
-  ["loginPanel", "mfaPanel", "challengePanel", "dashboard"].forEach(
+  ["loginPanel", "secretPanel", "dashboard"].forEach(
     name => $(name).classList.toggle("hidden", name !== id)
   );
 }
 function msg(id, text) { $(id).textContent = text || ""; }
-function isTotpUser(u) {
-  return u.multiFactor.enrolledFactors.some(factor => factor.factorId === "totp");
-}
-
 async function signIn() {
   msg("loginMsg", "Opening Google sign-in…");
   try {
     await auth.setPersistence(firebase.auth.Auth.Persistence.SESSION);
     await auth.signInWithPopup(provider);
   } catch (error) {
-    if (error.code === "auth/multi-factor-auth-required") {
-      resolver = error.resolver;
-      show("challengePanel");
-      msg("challengeMsg", "Enter your Google Authenticator code.");
-    } else {
-      msg("loginMsg", error.message);
-    }
+    msg("loginMsg", error.message);
   }
 }
 $("googleSignIn").onclick = signIn;
 $("signOut").onclick = () => {
   clearTimeout(idleTimer);
   clearTimeout(hardTimer);
+  adminSecret = "";
   auth.signOut();
 };
 
@@ -52,6 +43,7 @@ auth.onAuthStateChanged(async currentUser => {
     clearTimeout(idleTimer);
     clearTimeout(hardTimer);
     sessionStorage.removeItem("tr_admin_last_activity");
+    adminSecret = "";
     show("loginPanel");
     $("signOut").classList.add("hidden");
     $("adminIdentity").textContent = "Private control centre";
@@ -64,68 +56,31 @@ auth.onAuthStateChanged(async currentUser => {
     return;
   }
   $("adminIdentity").textContent = currentUser.email;
-  if (!isTotpUser(currentUser)) {
-    await beginTotpEnrollment(currentUser);
+  show("secretPanel");
+  msg("secretMsg", "Google account verified. Enter your private admin passphrase to continue.");
+});
+
+$("unlockAdmin").onclick = async () => {
+  const candidate = $("adminSecretInput").value;
+  if (candidate.length < 16) {
+    msg("secretMsg", "Use an admin passphrase of at least 16 characters.");
     return;
   }
+  adminSecret = candidate;
+  $("adminSecretInput").value = "";
   try {
-    const tokenResult = await currentUser.getIdTokenResult(true);
-    if (tokenResult.claims.firebase?.sign_in_second_factor !== "totp") {
-      await auth.signOut();
-      show("loginPanel");
-      msg("loginMsg", "A fresh Google Authenticator verification is required. Sign in again.");
-      return;
-    }
+    const tokenResult = await auth.currentUser.getIdTokenResult(true);
     startSessionLimits(Number(tokenResult.claims.auth_time || 0));
     await loadDashboard();
   } catch (error) {
-    show("loginPanel");
-    msg("loginMsg", error.message);
+    adminSecret = "";
+    show("secretPanel");
+    msg("secretMsg", error.message);
   }
+};
+$("adminSecretInput").addEventListener("keydown", event => {
+  if (event.key === "Enter") $("unlockAdmin").click();
 });
-
-async function beginTotpEnrollment(currentUser) {
-  show("mfaPanel");
-  msg("mfaMsg", "Preparing your authenticator setup…");
-  try {
-    const session = await currentUser.multiFactor.getSession();
-    totpSecret = await firebase.auth.TotpMultiFactorGenerator.generateSecret(session);
-    const uri = totpSecret.generateQrCodeUrl(currentUser.email, ISSUER);
-    $("totpQr").innerHTML = "";
-    new QRCode($("totpQr"), { text: uri, width: 190, height: 190 });
-    $("manualKey").textContent = "Manual setup key: " + totpSecret.secretKey;
-    msg("mfaMsg", "Scan the QR in Google Authenticator, then enter its current six-digit code.");
-  } catch (error) {
-    msg("mfaMsg", "Authenticator setup could not start: " + error.message);
-  }
-}
-$("enrolTotp").onclick = async () => {
-  try {
-    const code = $("totpCode").value.trim();
-    if (!/^\d{6}$/.test(code)) throw new Error("Enter the six-digit code.");
-    const assertion = firebase.auth.TotpMultiFactorGenerator.assertionForEnrollment(totpSecret, code);
-    await user.multiFactor.enroll(assertion, "Google Authenticator");
-    msg("mfaMsg", "Authenticator enrolled. Sign in again to verify the second factor.");
-    await auth.signOut();
-    show("loginPanel");
-    msg("loginMsg", "Authenticator setup is complete. Sign in again and enter your Google Authenticator code.");
-  } catch (error) {
-    msg("mfaMsg", error.message);
-  }
-};
-$("verifyTotp").onclick = async () => {
-  try {
-    const code = $("challengeCode").value.trim();
-    if (!/^\d{6}$/.test(code)) throw new Error("Enter the six-digit code.");
-    const hint = resolver.hints.find(factor => factor.factorId === "totp");
-    if (!hint) throw new Error("No enrolled authenticator was found.");
-    const assertion = firebase.auth.TotpMultiFactorGenerator.assertionForSignIn(hint.uid, code);
-    await resolver.resolveSignIn(assertion);
-    resolver = null;
-  } catch (error) {
-    msg("challengeMsg", error.message);
-  }
-};
 
 function startSessionLimits(authTime) {
   clearTimeout(idleTimer);
@@ -162,7 +117,7 @@ async function api(method = "GET", body) {
   const token = await auth.currentUser.getIdToken();
   const response = await fetch("/api/admin", {
     method,
-    headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+    headers: { Authorization: "Bearer " + token, "Content-Type": "application/json", "X-Admin-Secret": adminSecret },
     body: body ? JSON.stringify(body) : undefined,
     cache: "no-store"
   });
