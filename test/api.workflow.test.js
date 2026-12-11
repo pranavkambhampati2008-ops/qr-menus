@@ -90,13 +90,14 @@ test("final bill snapshots every unpaid order once and locks further ordering", 
   });
 
   const bill = await invoke(createServiceRequest, {
-    restaurantId: "r1", tableId: "01", type: "bill", idempotencyKey: "bill_key_000000001"
+    restaurantId: "r1", tableId: "01", type: "bill", customerPhone: "+919876543210", whatsappConsent: true, idempotencyKey: "bill_key_000000001"
   });
   assert.equal(bill.status, 201);
   assert.equal(bill.body.billTotal, 300);
   assert.ok(bill.body.billId);
   const billDoc = await db.collection("bills").doc(bill.body.billId).get();
   assert.equal(billDoc.data().status, "outstanding");
+  assert.equal((await db.collection("invoices").doc(bill.body.billId).get()).exists, false, "a bill request must not issue a final invoice");
   assert.equal(billDoc.data().orderCount, 2);
   assert.equal(billDoc.data().total, 300);
   const snapshotOrders = await billDoc.ref.collection("orders").get();
@@ -111,13 +112,13 @@ test("final bill snapshots every unpaid order once and locks further ordering", 
   assert.equal(blockedOrder.status, 409);
 
   const retrySameKey = await invoke(createServiceRequest, {
-    restaurantId: "r1", tableId: "01", type: "bill", idempotencyKey: "bill_key_000000001"
+    restaurantId: "r1", tableId: "01", type: "bill", customerPhone: "+919876543210", whatsappConsent: true, idempotencyKey: "bill_key_000000001"
   });
   assert.equal(retrySameKey.status, 200);
   assert.equal(retrySameKey.body.billId, bill.body.billId);
 
   const retryAfterRefresh = await invoke(createServiceRequest, {
-    restaurantId: "r1", tableId: "01", type: "bill", idempotencyKey: "bill_key_000000002"
+    restaurantId: "r1", tableId: "01", type: "bill", customerPhone: "+919876543210", whatsappConsent: true, idempotencyKey: "bill_key_000000002"
   });
   assert.equal(retryAfterRefresh.status, 200);
   assert.equal(retryAfterRefresh.body.alreadyRequested, true);
@@ -133,7 +134,7 @@ test("waiter request is idempotent and cannot be added after bill request", asyn
   assert.equal(retry.status, 200);
   assert.equal(retry.body.alreadyRequested, true);
   await invoke(createServiceRequest, {
-    restaurantId: "r1", tableId: "01", type: "bill", idempotencyKey: "bill_key_000000003"
+    restaurantId: "r1", tableId: "01", type: "bill", customerPhone: "+919876543210", whatsappConsent: true, idempotencyKey: "bill_key_000000003"
   });
   const afterBill = await invoke(createServiceRequest, {
     restaurantId: "r1", tableId: "01", type: "water", idempotencyKey: "water_key_0000001"
