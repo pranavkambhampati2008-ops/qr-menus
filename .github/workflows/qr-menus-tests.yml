@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - work/functional-mvp-hardening
+      - feature/super-admin-portal
   pull_request:
     branches:
       - work/functional-mvp-hardening
