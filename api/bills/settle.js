@@ -126,7 +126,8 @@ module.exports = async (req, res) => {
     });
     let delivery = null;
     try { delivery = await dispatchInvoice(db, result.invoiceId); }
-    catch (deliveryError) { console.error("invoice_delivery_pipeline_failed", deliveryError); delivery = { status: "failed", error: "Invoice created, but delivery processing needs retry." }; }\n    return json(res, 200, { success: true, ...result, delivery });
+    catch (deliveryError) { console.error("invoice_delivery_pipeline_failed", deliveryError); delivery = { status: "failed", error: "Invoice created, but delivery processing needs retry." }; }
+    return json(res, 200, { success: true, ...result, delivery });
   } catch (error) {
     const map = {
       BILL_NOT_FOUND: [404, "Bill not found for this restaurant."],
