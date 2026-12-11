@@ -1,57 +1,39 @@
 # Super Admin Portal — setup and security notes
 
-The Super Admin interface is served at `/admin.html`. It is a private preview feature on `feature/super-admin-portal`; do not merge or promote it to production without an explicit release decision.
+The Super Admin interface is served at `/admin.html` on the private preview branch. Do not merge or promote it to production without explicit approval.
 
-## Access model
+## Access and persistence
 
-- One allowlisted identity: `pranavkambhampati2008@gmail.com`.
-- Google Sign-In is the authentication provider; the backend requires that exact verified email and the Google provider claim.
-- Admin registration and additional admin accounts are disabled. Other Google accounts may authenticate with Firebase, but the Super Admin API rejects them.
-- A separate high-entropy admin passphrase is required on every admin API request. The server stores only a scrypt hash in `ADMIN_PORTAL_SECRET_HASH`; the browser keeps the passphrase in memory only and clears it on sign-out/page reload.
-- Generate a hash locally with Node.js:
-  ```js
-  const crypto = require("node:crypto");
-  const salt = crypto.randomBytes(16).toString("hex");
-  const passphrase = process.argv[2];
-  if (!passphrase || passphrase.length < 16) throw new Error("Use a unique passphrase of at least 16 characters");
-  crypto.scrypt(passphrase, salt, 64, (err, key) => {
-    if (err) throw err;
-    console.log(salt + ":" + key.toString("hex"));
-  });
-  ```
-  Save that snippet as a local file such as `make-admin-hash.js`, run `node make-admin-hash.js "YOUR-UNIQUE-LONG-PASSPHRASE"`, then add the printed value to Vercel as the server-only environment variable `ADMIN_PORTAL_SECRET_HASH`. Do not commit the passphrase or hash to Git, browser code, or Firebase config. Rotate it by generating and setting a new hash.
-- The API verifies Firebase ID tokens server-side, requires authentication age under eight hours, and maintains a 30-minute inactivity window in Firestore.
-- The browser uses session-only Firebase persistence and signs out after 30 minutes inactivity or eight hours maximum. The API independently enforces these limits.
-- All privileged reads and writes go through `/api/admin` using Firebase Admin SDK. The client never writes approval status or audit records directly.
-- Restaurant decisions are written to `adminActivityLogs`.
+- Only `pranavkambhampati2008@gmail.com` is authorised. The backend checks the exact verified email and Google sign-in provider claim on every API request.
+- There is no admin registration flow and no way to add another administrator.
+- Google sign-in uses Firebase LOCAL persistence, so the Google account remains signed in on this browser across restarts until the user explicitly signs out, clears browser data, revokes access, or Google/Firebase invalidates the session.
+- After Google sign-in, an 8–12 digit numeric administrator PIN is required to unlock the portal. The PIN is kept in JavaScript memory only; it is not saved in localStorage/sessionStorage and must be entered again after a page reload.
+- The server stores only a scrypt hash in `ADMIN_PORTAL_SECRET_HASH`. Generate a hash locally with Node:
+
+  `node -e 'const c=require("node:crypto");const p=process.argv[1];if(!/^\\d{8,12}$/.test(p||""))throw Error("PIN must be 8–12 digits");const s=c.randomBytes(16).toString("hex");console.log(s+":"+c.scryptSync(p,s,64).toString("hex"))' YOUR_PIN`
+
+- Add the output as the server-only Vercel environment variable `ADMIN_PORTAL_SECRET_HASH`. Never commit the PIN or hash, and never put it in a `NEXT_PUBLIC_` variable.
+- Five incorrect PIN attempts within a 15-minute window trigger a 15-minute lockout for that administrator identity.
+- The portal no longer signs the user out due to inactivity or an eight-hour timer. The user can explicitly sign out using the portal's Sign out control.
+- The PIN is a shared secret, not MFA. Anyone with access to the already-authenticated laptop and the PIN may control the portal. Protect the laptop with Windows sign-in, device encryption, and a screen lock. Do not use this configuration on a shared/public computer.
+- All privileged API calls verify the Firebase ID token, allowlisted identity, and PIN server-side. Admin reads/writes use Firebase Admin SDK; actions are audit logged.
 
 ## Firebase prerequisites
 
-1. In Firebase Authentication, enable Google as a sign-in provider.
-2. Ensure the allowlisted Google account above is verified and can sign in to this Firebase project.
-3. Add the deployed host to Firebase Authentication's authorised domains.
-4. Confirm the Firebase Web App config in `firebase-config.js` is the intended project config.
-5. Identity Platform upgrade and Firebase TOTP MFA are **not required** for this single-account-plus-passphrase design.
+1. Enable Google in Firebase Authentication.
+2. Ensure the allowlisted Google account is verified.
+3. Add the preview host to Firebase Authentication authorised domains.
+4. Identity Platform upgrade and native TOTP MFA are not required for this design.
 
 ## Vercel prerequisites
 
-- The API requires `FIREBASE_SERVICE_ACCOUNT` containing the Firebase service-account JSON.
-- Add `ADMIN_PORTAL_SECRET_HASH` as a server-only Vercel environment variable for the private preview environment. Never expose either secret in client-side variables.
-- Keep the preview project's Vercel SSO protection enabled.
-- This feature branch is not a production promotion. Do not disable preview protection or attach a public production domain.
+- `FIREBASE_SERVICE_ACCOUNT` must contain the Firebase service-account JSON.
+- Add `ADMIN_PORTAL_SECRET_HASH` to the Preview environment only; keep it server-side.
+- Keep Vercel preview protection enabled. Do not promote to production or attach a public domain without explicit approval.
 
 ## Current feature coverage
 
-- Dashboard counts: restaurants by status, active paid subscriptions, active table QR codes, recent order count, estimated MRR, recorded invoice revenue.
-- Restaurant queue: search, approve, reject with reason, suspend with reason, reactivate.
-- Subscription snapshot and recent order table.
-- PWA manifest and standalone desktop install experience.
-
-## Known limitations before production
-
-- Dashboard reads whole restaurant, subscription, and invoice collections and counts all table documents; replace with maintained aggregate documents/pagination before scale.
-- Order count currently represents the latest 100 orders fetched, not lifetime orders.
-- MRR is estimated from active subscription base amounts; it is not a reconciled accounting ledger.
-- Payment verification, subscription extension, plan changes, notifications, support tickets, festival administration, platform emergency switches, and detailed audit-log viewer are not yet implemented.
-- The passphrase is a shared secret, not phishing-resistant MFA. Use a unique random passphrase, retain Vercel preview SSO protection, enable Google account 2-Step Verification, and rotate the passphrase if exposed.
-- Run the full CI suite and perform private browser testing before considering a release.
+- Dashboard counts, restaurant approval/rejection/suspension/reactivation, subscription snapshot, recent orders, PWA install support.
+- Known gaps: payment verification, subscription extension/plan changes, notifications, support, festival administration, emergency switches, and detailed audit-log viewer.
+- Dashboard aggregation currently has scale limitations; order count is based on latest 100 fetched orders, and MRR is an estimate rather than reconciled accounting revenue.
+- Full CI and private browser testing are required before release.
