@@ -78,12 +78,32 @@ $('generateQrs').onclick=async()=>{
 $('copyMenu').onclick=()=>{document.getElementById('generateQrs').scrollIntoView({behavior:'smooth',block:'center'});setMsg('menuMsg','Generate a separate QR code for each registered table. Each QR opens the correct dine-in ordering page.');};
 
 let stopSubscription=null,stopInvoices=null,subscriptionBound=false;
+async function loadPlanOptions(){
+ const root=$('planOptions');if(!root)return;root.innerHTML='<p class="muted">Loading plans…</p>';
+ try{
+  const response=await fetch('/api/billing/plans',{cache:'no-store'}),data=await response.json();
+  if(!response.ok)throw Error(data.error||'Could not load plans.');
+  root.innerHTML='';
+  if(!data.plans.length){root.textContent='No subscription plans are currently available. Contact TableReach support.';return;}
+  data.plans.forEach(plan=>{
+   const card=document.createElement('div');card.className='stat';
+   const title=document.createElement('span');title.className='eyebrow';title.textContent=plan.name;
+   const price=document.createElement('b');price.textContent='₹'+Number(plan.baseAmount).toLocaleString('en-IN');
+   const cycle=document.createElement('span');cycle.style.fontSize='13px';cycle.textContent=' / '+(plan.billingInterval>1?plan.billingInterval+' ':'')+plan.billingPeriod;
+   price.appendChild(cycle);
+   const allowance=document.createElement('span');allowance.className='muted';allowance.textContent=(plan.qrLimit===null?'Unlimited active QR codes':plan.qrLimit+' active QR codes')+' · GST '+plan.gstRate+'% extra';
+   const total=document.createElement('span');total.className='muted';total.textContent='Total per cycle: ₹'+Number(plan.totalAmount).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
+   const button=document.createElement('button');button.id='subscribe_'+plan.id;button.style.marginTop='12px';button.textContent='Choose '+plan.name;button.onclick=()=>startSubscription(plan.id);
+   card.append(title,price,allowance,total,button);root.appendChild(card);
+  });
+ }catch(error){root.textContent='Subscription plans unavailable: '+error.message;}
+}
 function loadSubscription(){
  if(stopSubscription)stopSubscription();
  stopSubscription=db.collection('subscriptions').doc(restaurantId).onSnapshot(s=>{
   const status=s.exists?s.data().status:'not_started',plan=s.exists?s.data().planName:'No plan selected';
   const statusEl=$('subscriptionStatus');if(statusEl)statusEl.textContent=plan+' · '+String(status).replace(/_/g,' ').toUpperCase();
-  const note=$('subscriptionNote');if(note)note.textContent=status==='active'?'Your subscription is active. QR tables and restaurant operations are enabled.':status==='past_due'?'Payment is overdue. Complete renewal to restore operations.':status==='suspended'?'Subscription suspended. Renew to restore restaurant operations.':'Choose a plan and complete Razorpay test checkout to activate this preview account.';
+  const note=$('subscriptionNote');if(note)note.textContent=status==='active'?'Your subscription is active. QR tables and restaurant operations are enabled. Plan changes are not self-service yet.':status==='past_due'?'Payment is overdue. Complete renewal to restore operations.':status==='suspended'?'Subscription suspended. Renew to restore operations.':'Choose an available plan and complete Razorpay checkout to activate this restaurant.';
   if(s.exists&&s.data().status==='active')restaurant.planId=s.data().planId;
  },e=>{if($('subscriptionNote'))$('subscriptionNote').textContent='Subscription status unavailable: '+e.message;});
  if(stopInvoices)stopInvoices();
@@ -97,22 +117,20 @@ function loadSubscription(){
    info.append(name,meta);row.append(info);root.appendChild(row);
   });
  },e=>{$('subscriptionInvoices').textContent='Invoices unavailable: '+e.message;});
- if(subscriptionBound)return;subscriptionBound=true;
- ['starter','professional','premium'].forEach(planId=>{
-  const button=$('subscribe'+planId[0].toUpperCase()+planId.slice(1));if(button)button.onclick=()=>startSubscription(planId);
- });
+ loadPlanOptions();
 }
+
 async function startSubscription(planId){
- const button=$('subscribe'+planId[0].toUpperCase()+planId.slice(1));if(button)button.disabled=true;
+ const button=$('subscribe_'+planId);if(button)button.disabled=true;
  try{
   if(typeof Razorpay==='undefined')throw Error('Razorpay Checkout did not load. Refresh and try again.');
   const token=await user.getIdToken(),response=await fetch('/api/billing/create-subscription',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},body:JSON.stringify({planId})});
   const data=await response.json();if(!response.ok)throw Error(data.error||'Could not start checkout.');
-  const checkout=new Razorpay({key:data.keyId,subscription_id:data.subscriptionId,name:'TableReach',description:data.planName+' monthly subscription',prefill:{name:restaurant.contactName||'',email:restaurant.email||''},notes:{restaurantId,planId},theme:{color:'#d9b46c'},handler:async result=>{
+  const checkout=new Razorpay({key:data.keyId,subscription_id:data.subscriptionId,name:'TableReach',description:data.planName+' subscription',prefill:{name:restaurant.contactName||'',email:restaurant.email||''},notes:{restaurantId,planId},theme:{color:'#d9b46c'},handler:async result=>{
    try{const verify=await fetch('/api/billing/verify-checkout',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},body:JSON.stringify({subscriptionId:data.subscriptionId,paymentId:result.razorpay_payment_id,signature:result.razorpay_signature})});const verified=await verify.json();if(!verify.ok)throw Error(verified.error||'Verification failed');$('subscriptionNote').textContent='Checkout signature verified. Waiting for Razorpay webhook confirmation before enabling service.';}catch(e){$('subscriptionNote').textContent='Checkout completed but verification needs attention: '+e.message;}
   },modal:{ondismiss:()=>{$('subscriptionNote').textContent='Checkout closed. No activation is assumed until a verified Razorpay webhook arrives.';}}});
   checkout.open();
-  $('subscriptionNote').textContent='Razorpay test checkout opened. Base price ₹'+data.baseAmount+' + GST '+data.gstRate+'% (₹'+data.gstAmount+') = ₹'+data.totalAmount+' per month.';
+  $('subscriptionNote').textContent='Razorpay test checkout opened. Base price ₹'+data.baseAmount+' + GST '+data.gstRate+'% (₹'+data.gstAmount+') = ₹'+data.totalAmount+' per '+(data.billingInterval>1?data.billingInterval+' ':'')+(data.billingPeriod||'month')+'.';
  }catch(e){$('subscriptionNote').textContent=e.message;}
  finally{if(button)button.disabled=false;}
 }
