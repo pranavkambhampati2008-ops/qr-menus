@@ -17,8 +17,10 @@ module.exports=async(req,res)=>{
  try{
   const match=/^Bearer (.+)$/.exec(req.headers?.authorization||"");
   if(!match)return json(res,401,{error:"Staff sign-in is required."});
-  const db=database(),user=await admin.auth().verifyIdToken(match[1]);
+  const db=database(),user=await admin.auth().verifyIdToken(match[1],true);
   if(user.staff!==true||typeof user.restaurantId!=="string")return json(res,403,{error:"This account cannot retry invoice delivery."});
+  const membership=await db.doc("restaurants/"+user.restaurantId+"/members/"+user.uid).get();
+  if(!membership.exists||!["staff","manager"].includes(membership.data().role))return json(res,403,{error:"Your restaurant team access has been removed or is inactive."});
   const invoiceId=req.body?.invoiceId;
   if(typeof invoiceId!=="string"||!/^[A-Za-z0-9_-]{1,80}$/.test(invoiceId))return json(res,400,{error:"Invalid invoice."});
   const invoice=await db.collection("invoices").doc(invoiceId).get();
