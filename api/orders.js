@@ -44,7 +44,7 @@ module.exports = async (req, res) => {
     const tableRef = restaurantRef.collection("tables").doc(tableId);
     const sessionRef = restaurantRef.collection("tableSessions").doc(tableId);
     const restaurantSnap = await restaurantRef.get();
-    if (!restaurantSnap.exists || restaurantSnap.data().status !== "active") {
+    if (!restaurantSnap.exists || restaurantSnap.data().status !== "active" || (restaurantSnap.data().subscriptionStatus && restaurantSnap.data().subscriptionStatus !== "active")) {
       return json(res, 404, { error: "This restaurant menu is unavailable." });
     }
     const tableSnap = await tableRef.get();
@@ -84,7 +84,7 @@ module.exports = async (req, res) => {
     let orderId, sessionId, existingOrder;
     await store.runTransaction(async tx => {
       const [restaurantInTx, table, session] = await Promise.all([tx.get(restaurantRef), tx.get(tableRef), tx.get(sessionRef)]);
-      if (!restaurantInTx.exists || restaurantInTx.data().status !== "active") throw new Error("RESTAURANT_UNAVAILABLE");
+      if (!restaurantInTx.exists || restaurantInTx.data().status !== "active" || (restaurantInTx.data().subscriptionStatus && restaurantInTx.data().subscriptionStatus !== "active")) throw new Error("RESTAURANT_UNAVAILABLE");
       if (!table.exists || table.data().active !== true) throw new Error("TABLE_INACTIVE");
       let sessionData = session.exists ? session.data() : null;
       let createSession = false;
