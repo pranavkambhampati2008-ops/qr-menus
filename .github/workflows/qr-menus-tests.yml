@@ -37,6 +37,11 @@ jobs:
           node --check api/admin/management.js
           node --check api/bills/settle.js
           node --check api/bills/retry-delivery.js
+          node --check api/team.js
+          node --check api/tables.js
+          node --check api/billing/plans.js
+          node --check staff-join.js
+          node --check greetings-portal.js
           node --check lib/invoice-delivery.js
           node --check lib/invoice-pdf.js
           node --check lib/admin-auth.js
@@ -47,6 +52,8 @@ jobs:
           node --check api/verify-payment.js
           node --check api/razorpay-webhook.js
           node --check lib/billing.js
+      - name: Run team invitation authorization unit tests
+        run: node --test test/team.test.js
       - name: Run Super Admin authorization unit tests
         run: node --test test/admin-auth.test.js
       - name: Run billing unit tests
