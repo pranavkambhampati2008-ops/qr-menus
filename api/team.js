@@ -72,7 +72,7 @@ module.exports=async(req,res)=>{
    const token=crypto.randomBytes(32).toString("base64url"),inviteRef=db.doc("teamInvites/"+digest(token));
    await inviteRef.create({restaurantId,email,displayName,role,createdBy:actor.uid,status:"pending",createdAt:admin.firestore.FieldValue.serverTimestamp(),expiresAt:admin.firestore.Timestamp.fromMillis(Date.now()+7*24*60*60*1000)});
    const base=String(process.env.APP_BASE_URL||"https://qr-menus-private-preview.vercel.app").replace(/\/$/,"");
-   return send(res,200,{success:true,email,role,expiresInDays:7,inviteUrl:base+"/staff-join.html?invite="+encodeURIComponent(token)});
+   return send(res,200,{success:true,email,role,expiresInDays:7,inviteUrl:base+"/staff-join.html?invite="+encodeURIComponent(token)+"&email="+encodeURIComponent(email)});
   }
 
   const uid=String(body.uid||"");
