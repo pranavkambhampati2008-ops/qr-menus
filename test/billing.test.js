@@ -2,6 +2,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { buildBill } = require("../lib/billing");
+const { getPlanCatalog } = require("../lib/subscriptions");
 
 const order = (overrides = {}) => ({
   id: "order-1",
@@ -59,4 +60,20 @@ test("rejects excessive order count or item count", () => {
 
 test("rejects an empty restaurant identifier", () => {
   assert.throws(() => buildBill([], ""), /restaurant and order list/);
+});
+
+test("dynamic plan catalogue overrides defaults and hides archived plans from customers", async () => {
+  const docs = [
+    { id: "starter", data: () => ({ name: "Starter Plus", base: 499, qrLimit: 9, active: true }) },
+    { id: "custom-quarterly", data: () => ({ name: "Quarterly", base: 1800, qrLimit: 25, billingPeriod: "monthly", billingInterval: 3, active: true }) },
+    { id: "legacy", data: () => ({ name: "Legacy", base: 299, qrLimit: 5, active: false }) }
+  ];
+  const db = { collection: () => ({ get: async () => ({ docs }) }) };
+  const active = await getPlanCatalog(db);
+  assert.equal(active.find(plan => plan.id === "starter").base, 499);
+  assert.equal(active.find(plan => plan.id === "custom-quarterly").billingInterval, 3);
+  assert.equal(active.some(plan => plan.id === "legacy"), false);
+  const all = await getPlanCatalog(db, { includeArchived: true });
+  assert.equal(all.some(plan => plan.id === "legacy"), true);
+  assert.equal(all.find(plan => plan.id === "professional").base, 699);
 });
