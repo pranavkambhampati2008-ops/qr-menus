@@ -33,8 +33,8 @@ const otherStaffDb = () => env.authenticatedContext("staff2", { staff: true, res
 const ownerDb = () => env.authenticatedContext("owner1").firestore();
 const guestDb = () => env.unauthenticatedContext().firestore();
 
-test("restaurant manager can register a table; anonymous guest cannot", async () => {
-  await assertSucceeds(setDoc(doc(ownerDb(), "restaurants/r1/tables/02"), {
+test("table registration is server-only; clients cannot bypass QR plan limits", async () => {
+  await assertFails(setDoc(doc(ownerDb(), "restaurants/r1/tables/02"), {
     tableId: "02", tableNumber: 2, active: true
   }));
   await assertFails(setDoc(doc(guestDb(), "restaurants/r1/tables/03"), {
