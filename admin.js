@@ -69,7 +69,7 @@ auth.onAuthStateChanged(async currentUser => {
 $("createAdminPin").onclick = async () => {
   const pin = $("newAdminPin").value;
   const confirmPin = $("confirmAdminPin").value;
-  if (!/^\d{13}$/.test(pin)) { msg("pinSetupMsg", "Choose an 13-digit numeric PIN."); return; }
+  if (!/^\d{13}$/.test(pin)) { msg("pinSetupMsg", "Choose a 13-digit numeric PIN."); return; }
   if (pin !== confirmPin) { msg("pinSetupMsg", "The PIN entries do not match."); return; }
   $("createAdminPin").disabled = true;
   msg("pinSetupMsg", "Securing your PIN…");
