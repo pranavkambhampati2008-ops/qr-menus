@@ -7,7 +7,7 @@ The Super Admin interface is served at `/admin.html` on the private preview bran
 - Only `pranavkambhampati2008@gmail.com` is authorised. The backend checks the exact verified email and Google sign-in provider claim on every API request.
 - There is no admin registration flow and no way to add another administrator.
 - Google sign-in uses Firebase LOCAL persistence, so the Google account remains signed in on this browser across restarts until the user explicitly signs out, clears browser data, revokes access, or Google/Firebase invalidates the session.
-- After Google sign-in, first-time access presents a one-time screen to create an 13-digit numeric administrator PIN and confirm it. No Node.js, Python, or manual hash generation is required.
+- After Google sign-in, first-time access presents a one-time screen to create a 13-digit numeric administrator PIN and confirm it. No Node.js, Python, or manual hash generation is required.
 - The backend hashes the PIN with scrypt and stores only the salted hash in Firestore at `adminConfig/portalSecurity`. The setup operation is protected by the exact verified Google allowlist and a Firestore transaction; once set, it cannot be set again through the portal.
 - If the server-only Vercel environment variable `ADMIN_PORTAL_SECRET_HASH` is already configured, it takes precedence and the first-time setup flow is disabled. Never commit a PIN or hash, and never put either in a `NEXT_PUBLIC_` variable.
 - The PIN is kept in JavaScript memory only after entry; it is not saved in localStorage/sessionStorage and must be entered again after a page reload.
