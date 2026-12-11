@@ -99,7 +99,7 @@ function applyPlanAvailability(){
 async function loadPlanOptions(){
  const root=$('planOptions');if(!root)return;root.innerHTML='<p class="muted">Loading plans…</p>';
  try{
-  const response=await fetch('/api/billing/plans',{cache:'no-store'}),data=await response.json();
+  const response=await fetch('/api/billing/create-subscription',{cache:'no-store'}),data=await response.json();
   if(!response.ok)throw Error(data.error||'Could not load plans.');
   root.innerHTML='';
   if(!data.plans.length){root.textContent='No subscription plans are currently available. Contact TableReach support.';return;}
