@@ -42,5 +42,13 @@ Checkout callback signature verification is not enough to activate an account. T
 1. This implementation is test-mode only. Live Razorpay keys are rejected; no live payments or production deployment are enabled.
 2. Razorpay test credentials and a test webhook secret must be configured in Vercel Preview before checkout can be exercised.
 3. The invoice records currently store the payment amount and a calculated GST split. They are not yet a substitute for a legally compliant GST tax invoice; production invoicing needs the seller's legal name/address/GSTIN, customer billing details, invoice numbering and tax review.
-4. Automated plan upgrades/downgrades, refunds, cancellation UX and a dedicated payment-retry screen are not implemented yet.
+4. Super Admin now provides a read-only verified subscription invoice ledger with CSV export, QR activation/deactivation, and Razorpay end-of-cycle cancellation requests. Automated plan upgrades/downgrades, refunds and a dedicated payment-retry screen remain unimplemented.
 5. Existing legacy restaurant records without a `subscriptionStatus` field remain accessible for backward compatibility. New signups are gated from the start.
+
+
+## Super Admin SaaS controls (private preview)
+- Subscription management reads the provider-backed subscription state and billing period. End-of-cycle cancellation is requested directly from Razorpay in test mode; the portal does not mark a subscription cancelled locally. The signed Razorpay webhook remains authoritative for the final status.
+- The payment ledger displays subscription invoices written only after verified subscription webhooks. It is read-only; administrators cannot manually mark payments as paid.
+- QR registry actions can deactivate or reactivate registered tables. The table document and its URL identity are never deleted or reassigned. Reactivation checks the restaurant's active subscription and the applicable plan QR limit.
+- QR activation/deactivation and subscription cancellation requests are written to the administrator activity log.
+- Plan upgrades/downgrades and refunds are intentionally withheld until a provider-synchronised workflow, proration rules and refund reconciliation are implemented.
