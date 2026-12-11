@@ -63,3 +63,30 @@ The private Super Admin portal includes a plan editor backed by Firestore `syste
 - Existing active subscriptions are not migrated or repriced by editing a catalogue plan. Their stored amount, frequency, QR allowance and Razorpay subscription remain unchanged.
 - Archive is the supported removal operation. Hard deletion is deliberately avoided to preserve historical billing references. A plan with active, pending or past-due subscriptions cannot be archived.
 - The plan editor changes the catalogue and checkout behaviour; it does not yet implement automated upgrades/downgrades for existing subscribers.
+
+
+## Staff-confirmed bill settlement and final invoice foundation
+
+The customer bill request remains an **outstanding bill snapshot** only. It does not issue a final invoice or trigger any delivery.
+
+Staff now confirms the amount received and selects the payment method in the staff dashboard. The dashboard calls `POST /api/bills/settle` with the signed-in Firebase ID token. The server verifies the staff custom claims and restaurant assignment, checks that the bill belongs to the restaurant and the active table session, reconciles every immutable bill line against its source order, and rejects missing, cancelled, already-paid, or mismatched orders.
+
+A successful settlement transaction:
+- Marks the bill settled and the table session closed.
+- Marks the included orders paid.
+- Allocates a restaurant-specific sequential invoice number.
+- Creates one immutable invoice record keyed by the bill ID.
+- Creates one delivery-outbox record keyed by the same invoice ID.
+
+Repeated requests return the existing invoice instead of creating another. Direct client writes to settle bills or close bill-requested sessions are denied by Firestore rules. The Admin SDK endpoint is the sole settlement path.
+
+### Delivery status: not yet activated
+
+The settlement foundation does **not** yet generate a PDF or send WhatsApp/email. The outbox deliberately records delivery as blocked/pending until the following are implemented and configured:
+- A PDF renderer and secure private document storage.
+- A transactional email provider and verified restaurant business email.
+- WhatsApp Business Cloud API credentials, an approved message template where required, a valid customer phone number in E.164 format, and explicit customer consent.
+- A customer phone/consent capture flow and restaurant invoice-delivery settings.
+- Retry and provider-webhook handling that updates the existing outbox record without issuing a second invoice.
+
+Do not tell customers that a bill has been sent until both delivery channels have actually confirmed their respective send outcomes. Missing credentials or destinations must remain visible as delivery failures/configuration gaps; they must never be treated as successful sends.
