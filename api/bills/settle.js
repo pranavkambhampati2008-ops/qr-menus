@@ -31,7 +31,7 @@ module.exports = async (req, res) => {
     if (!match) return json(res, 401, { error: "Staff sign-in is required." });
 
     const db = store();
-    const decoded = await admin.auth().verifyIdToken(match[1]);
+    const decoded = await admin.auth().verifyIdToken(match[1], true);
     const { billId, paymentMethod } = req.body || {};
     if (!safeId(billId) || !["cash", "card", "upi", "other"].includes(paymentMethod)) {
       return json(res, 400, { error: "Select a valid payment method and bill." });
@@ -41,6 +41,8 @@ module.exports = async (req, res) => {
     }
 
     const restaurantId = decoded.restaurantId;
+    const membership = await db.doc("restaurants/" + restaurantId + "/members/" + decoded.uid).get();
+    if (!membership.exists || !["staff", "manager"].includes(membership.data().role)) return json(res, 403, { error: "Your restaurant team access has been removed or is inactive." });
     const billRef = db.collection("bills").doc(billId);
     const invoiceRef = db.collection("invoices").doc(billId);
     const outboxRef = db.collection("invoiceDeliveryOutbox").doc(billId);
