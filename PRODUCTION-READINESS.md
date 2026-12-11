@@ -35,9 +35,9 @@ This release is a controlled pilot for a small number of independently verified 
 - [ ] Test simultaneous submissions, stale carts, sold-out items and network timeouts.
 
 ### Payments
-- [ ] Test Razorpay test-mode success, failure, cancellation, delayed callback and duplicate callback.
-- [ ] Configure the signed Razorpay webhook endpoint at `/api/razorpay-webhook`, set `RAZORPAY_WEBHOOK_SECRET`, subscribe to `payment.captured`, and verify duplicate delivery / retry behaviour in test mode.
-- [x] Verify amount, currency, Razorpay order ID and captured payment against the stored order. (Code implemented in Checkout verification and webhook; test-mode acceptance pending.)
+- [ ] Test Razorpay subscription checkout success, failure, cancellation, delayed webhook and duplicate webhook delivery in test mode.
+- [ ] Configure the signed subscription webhook endpoint at `/api/billing/webhook`, set `RAZORPAY_WEBHOOK_SECRET`, subscribe to the `subscription.*` lifecycle events documented in `BILLING-SETUP.md`, and verify provider retry behaviour.
+- [x] Keep online payment for individual table orders disabled in this release; staff-confirmed counter settlement is the only final-bill trigger. (Do not configure the retired one-time payment endpoints.)
 - [ ] Add refund / cancellation states and reconciliation procedures before taking real payments.
 - [ ] Keep counter payment as the fallback when online payment is unavailable.
 - [ ] Never ask a guest to pay again until staff can confirm the previous payment state.
