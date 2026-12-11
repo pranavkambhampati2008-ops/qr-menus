@@ -87,8 +87,8 @@ module.exports = async (req, res) => {
       const qrLimit = rawLimit === null || rawLimit === "" || Number(rawLimit) === 0 ? null : Number(rawLimit);
       const billingPeriod = String(body.billingPeriod || "monthly");
       const billingInterval = Number(body.billingInterval || 1);
-      if (!/^[a-z0-9][a-z0-9-]{1,39}$/.test(id) || !name || name.length > 50 || !Number.isFinite(base) || base < 1 || base > 1000000 || (qrLimit !== null && (!Number.isInteger(qrLimit) || qrLimit < 1 || qrLimit > 10000)) || !["daily","weekly","monthly","yearly"].includes(billingPeriod) || !Number.isInteger(billingInterval) || billingInterval < 1 || billingInterval > 12) {
-        return adminApi.send(res, 400, { error: "Enter a valid plan ID, name, price, QR allowance and billing frequency (interval 1–12)." });
+      if (!/^[a-z0-9][a-z0-9-]{1,39}$/.test(id) || !name || name.length > 50 || !Number.isFinite(base) || base < 1 || base > 1000000 || (qrLimit !== null && (!Number.isInteger(qrLimit) || qrLimit < 1 || qrLimit > 10000)) || !["daily","weekly","monthly","yearly"].includes(billingPeriod) || !Number.isInteger(billingInterval) || billingInterval < 1 || billingInterval > 12 || (billingPeriod === "daily" && billingInterval < 7)) {
+        return adminApi.send(res, 400, { error: "Enter a valid plan ID, name, price, QR allowance and billing frequency (interval 1–12; daily plans require an interval of at least 7)." });
       }
       const ref = db.collection("systemBillingPlans").doc(id), prior = await ref.get();
       const existing = prior.exists ? prior.data() : {};
