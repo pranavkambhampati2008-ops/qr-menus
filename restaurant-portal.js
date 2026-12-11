@@ -48,9 +48,9 @@ function renderTableRegistry(){
   actions.append(toggle,print);row.append(info,actions);root.appendChild(row);
  });
 }
-function renderQrCard(tableId,tableNumber){
+function renderQrCard(tableId,tableNumber,append=false){
  if(typeof QRCode==='undefined')return;
- const root=$('qrGrid');root.innerHTML='';
+ const root=$('qrGrid');if(!append)root.innerHTML='';
  const url=location.origin+'/restaurant-menu.html?restaurant='+encodeURIComponent(restaurantId)+'&table='+encodeURIComponent(tableId);
  const card=document.createElement('div'),title=document.createElement('h4'),canvas=document.createElement('div'),link=document.createElement('a');
  card.className='qr';title.textContent='Table '+String(tableNumber||tableId).padStart(2,'0');link.textContent='Download same permanent QR';link.download='table-'+tableId+'-qr.png';
@@ -76,10 +76,10 @@ $('generateQrs').onclick=async()=>{
   const activeRequested=requested.length;
   if(activeCount+activeRequested>limit)throw Error('Your '+planId+' plan allows '+(limit===Infinity?'unlimited':limit)+' active QR tables. You currently have '+activeCount+' active tables and this request would add '+activeRequested+'. Deactivate unused tables or upgrade your plan.');
   const batch=db.batch();
-  requested.forEach(({id,n})=>batch.create(tablesRef.doc(id),{tableId:id,tableNumber:n,active:true,createdAt:firebase.firestore.FieldValue.serverTimestamp(),updatedAt:firebase.firestore.FieldValue.serverTimestamp(),createdBy:user.uid}));
+  requested.forEach(({id,n})=>batch.set(tablesRef.doc(id),{tableId:id,tableNumber:n,active:true,createdAt:firebase.firestore.FieldValue.serverTimestamp(),updatedAt:firebase.firestore.FieldValue.serverTimestamp(),createdBy:user.uid}));
   if(requested.length)await batch.commit();
   // Existing records are never overwritten or reactivated by QR regeneration.
-  for(let n=start;n<=end;n++){const id=String(n).padStart(2,'0');renderQrCard(id,n);}
+  for(let n=start;n<=end;n++){const id=String(n).padStart(2,'0');renderQrCard(id,n,true);}
   setMsg('qrMsg','QR generation complete. Existing table IDs and URLs were preserved; '+requested.length+' new table(s) registered. Active tables: '+(activeCount+requested.length)+'.');
  }catch(e){setMsg('qrMsg','Could not register or generate QR codes: '+e.message);}
  finally{button.disabled=false;}
