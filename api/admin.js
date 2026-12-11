@@ -139,12 +139,13 @@ module.exports = async (req, res) => {
     }
     const token = await requireAdmin(req);
     if (req.method === "GET") {
-      const [restaurants, subscriptions, invoices, orders, tables] = await Promise.all([
+      const [restaurants, subscriptions, invoices, orders, tables, activityLogs] = await Promise.all([
         snapshotRows(store.collection("restaurants")),
         snapshotRows(store.collection("subscriptions")),
         snapshotRows(store.collection("subscriptionInvoices")),
         snapshotRows(store.collection("orders").orderBy("createdAt", "desc").limit(100)),
-        store.collectionGroup("tables").get()
+        store.collectionGroup("tables").get(),
+        snapshotRows(store.collection("adminActivityLogs").orderBy("createdAt", "desc").limit(100))
       ]);
       const counts = { total: restaurants.length, pending: 0, active: 0, rejected: 0, suspended: 0 };
       restaurants.forEach(r => {
@@ -176,6 +177,13 @@ module.exports = async (req, res) => {
         subscriptions: subscriptions.map(s => ({
           id: s.id, planId: s.planId || "", planName: s.planName || "",
           status: s.status || "unknown", currentPeriodEnd: s.currentPeriodEnd || null
+        })),
+        activityLogs: activityLogs.map(log => ({
+          id: log.id, action: log.action || "activity", restaurantId: log.restaurantId || "",
+          restaurantName: log.restaurantName || "", planId: log.planId || "", planName: log.planName || "",
+          previousStatus: log.previousStatus || "", newStatus: log.newStatus || "",
+          reason: log.reason || "", tableId: log.tableId || "", adminEmail: log.adminEmail || "",
+          createdAt: log.createdAt || null
         })),
         recentOrders: orders.slice(0, 20).map(o => ({
           id: o.id, restaurantName: o.restaurantName || "Restaurant",
