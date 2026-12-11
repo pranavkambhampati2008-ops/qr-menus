@@ -131,6 +131,10 @@ function mountOperations(){
   ['ops-reports','Performance reports','Order volume, gross order value and service activity','reportsList']
  ];
  cards.forEach(([id,title,desc,body])=>{const section=document.createElement('section');section.className='card';section.id=id;section.innerHTML='<div class="eyebrow">Restaurant operations</div><h2>'+title+'</h2><p class="muted">'+desc+'</p><div id="'+body+'" class="ops-list"><div class="ops-empty">Loading…</div></div>'; $('appView').appendChild(section);});
+ const teamSection=$('ops-team'),teamForm=document.createElement('form');teamForm.id='teamInviteForm';teamForm.className='grid';teamForm.style.margin='14px 0';
+ teamForm.innerHTML='<label>Team member email<input id="teamEmail" type="email" required placeholder="staff@example.com"></label><label>Display name<input id="teamDisplayName" maxlength="80" placeholder="Name"></label><label>Role<select id="teamRole"><option value="staff">Staff</option><option value="manager">Manager</option></select></label><div style="align-self:end"><button type="submit" id="addTeamMember">Add team member</button></div><p class="muted wide">The person must already have a verified TableReach account. After adding them, ask them to sign out and sign in again. Managers can manage restaurant operations; Staff can use the Staff Order Desk.</p><div id="teamMsg" class="msg wide"></div>';
+ teamSection.insertBefore(teamForm,teamSection.querySelector('#teamList'));
+ teamForm.onsubmit=async event=>{event.preventDefault();const button=$('addTeamMember');button.disabled=true;setMsg('teamMsg','Adding team access…');try{await teamApi({action:'add',email:$('teamEmail').value.trim(),displayName:$('teamDisplayName').value.trim(),role:$('teamRole').value});$('teamEmail').value='';$('teamDisplayName').value='';setMsg('teamMsg','Team member added. Ask them to sign out and back in.');}catch(error){setMsg('teamMsg',error.message);}finally{button.disabled=false;}};
  listenServiceDesk();listenBilling();listenTeam();listenReports();
 }
 function listenServiceDesk(){
@@ -162,6 +166,13 @@ function listenBilling(){
   });
  },e=>{$('billingList').textContent='Billing data unavailable: '+e.message;});
 }
+async function teamApi(body){
+ const token=await user.getIdToken();
+ const response=await fetch('/api/team',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},body:JSON.stringify(body)});
+ const data=await response.json().catch(()=>({}));
+ if(!response.ok)throw new Error(data.error||'Team request failed.');
+ return data;
+}
 function listenTeam(){
  if(stopMembers)stopMembers();
  stopMembers=db.collection('restaurants').doc(restaurantId).collection('members').onSnapshot(s=>{
@@ -170,7 +181,8 @@ function listenTeam(){
   s.docs.forEach(d=>{
    const m=d.data(),row=document.createElement('div');row.className='ops-row';const info=document.createElement('div');const strong=document.createElement('strong');strong.textContent=m.displayName||m.email||d.id;const small=document.createElement('small');small.textContent=(m.email||'')+' · '+(m.role||'staff').toUpperCase();info.append(strong,small);row.append(info);
    if(($('accountRole').textContent==='OWNER')&&m.role!=='owner'){
-    const select=document.createElement('select');select.style.maxWidth='150px';['manager','staff'].forEach(role=>{const option=document.createElement('option');option.value=role;option.textContent=role[0].toUpperCase()+role.slice(1);select.appendChild(option);});select.value=m.role||'staff';select.onchange=async()=>{try{await db.collection('restaurants').doc(restaurantId).collection('members').doc(d.id).update({role:select.value});}catch(e){setMsg('menuMsg','Could not change team role: '+e.message);select.value=m.role||'staff';}};row.append(select);
+    const select=document.createElement('select');select.style.maxWidth='150px';['manager','staff'].forEach(role=>{const option=document.createElement('option');option.value=role;option.textContent=role[0].toUpperCase()+role.slice(1);select.appendChild(option);});select.value=m.role||'staff';select.onchange=async()=>{select.disabled=true;try{await teamApi({action:'set-role',uid:d.id,role:select.value});setMsg('teamMsg','Role updated. The member must sign in again.');}catch(e){setMsg('teamMsg',e.message);select.value=m.role||'staff';}finally{select.disabled=false;}};
+    const remove=document.createElement('button');remove.className='danger';remove.textContent='Remove';remove.onclick=async()=>{if(!confirm('Remove '+(m.email||m.displayName||'this member')+' from this restaurant?'))return;remove.disabled=true;try{await teamApi({action:'remove',uid:d.id});setMsg('teamMsg','Team access removed.');}catch(e){setMsg('teamMsg',e.message);remove.disabled=false;}};row.append(select,remove);
    }root.appendChild(row);
   });
  },e=>{$('teamList').textContent='Team directory unavailable: '+e.message;});
