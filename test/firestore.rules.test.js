@@ -64,14 +64,17 @@ test("bill snapshot is readable by assigned staff but cannot be created or edite
   await assertFails(updateDoc(doc(staffDb(), "bills/bill1"), { total: 1 }));
 });
 
-test("staff can settle a bill and close its table session atomically", async () => {
+test("staff cannot settle a bill or close its table session directly from the browser", async () => {
   const db = staffDb();
   const batch = writeBatch(db);
   batch.update(doc(db, "bills/bill1"), { status: "settled", settledAt: new Date() });
   batch.update(doc(db, "restaurants/r1/tableSessions/01"), {
     status: "closed", closedAt: new Date(), updatedAt: new Date()
   });
-  await assertSucceeds(batch.commit());
+  await assertFails(batch.commit());
+  await assertFails(updateDoc(doc(db, "bills/bill1"), {
+    status: "settled", settledAt: new Date()
+  }));
 });
 
 test("staff cannot close a table session without settling its bill", async () => {
