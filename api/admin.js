@@ -33,7 +33,8 @@ async function handlePinSetup(req, res, store) {
   const { action, pin } = req.body || {};
   const configRef = store.collection("adminConfig").doc("portalSecurity");
   if (action === "pin-status") {
-    const configured = Boolean(process.env.ADMIN_PORTAL_SECRET_HASH || (await configRef.get()).exists);
+    const configSnap = await configRef.get();
+    const configured = Boolean(process.env.ADMIN_PORTAL_SECRET_HASH || configSnap.data()?.pinHash);
     return send(res, 200, { configured });
   }
   if (action !== "setup-pin") return null;
@@ -90,7 +91,7 @@ async function requireAdmin(req) {
   const attemptSnap = await attemptRef.get();
   const attemptData = attemptSnap.exists ? attemptSnap.data() : {};
   const blockedUntil = attemptData.blockedUntil?.toMillis?.() || 0;
-  if (blockedUntil > nowMs) throw Object.assign(new Error("Too many incorrect passphrase attempts. Try again later."), { status: 429 });
+  if (blockedUntil > nowMs) throw Object.assign(new Error("Too many incorrect PIN attempts. Try again later."), { status: 429 });
   const secretValid = await verifyAdminSecret(suppliedSecret, store);
   if (!secretValid) {
     await store.runTransaction(async tx => {
@@ -106,7 +107,7 @@ async function requireAdmin(req) {
         updatedAt: stamp()
       });
     });
-    throw Object.assign(new Error("Admin passphrase is missing or incorrect."), { status: 403 });
+    throw Object.assign(new Error("Administrator PIN is missing or incorrect."), { status: 403 });
   }
   if (attemptSnap.exists) await attemptRef.delete();
   const sessionRef = store.collection("adminSessions").doc(token.uid + "_" + token.auth_time);
