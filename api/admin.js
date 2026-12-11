@@ -1,7 +1,19 @@
 "use strict";
 
 const admin = require("firebase-admin");
+const crypto = require("node:crypto");
+const { promisify } = require("node:util");
+const scrypt = promisify(crypto.scrypt);
 const { isSuperAdminToken } = require("../lib/admin-auth");
+
+async function verifyAdminSecret(candidate) {
+  const stored = process.env.ADMIN_PORTAL_SECRET_HASH || "";
+  const [salt, expectedHex] = stored.split(":");
+  if (!salt || !/^[a-f0-9]{128}$/i.test(expectedHex || "") || typeof candidate !== "string" || candidate.length < 16 || candidate.length > 256) return false;
+  const actual = await scrypt(candidate, salt, 64);
+  const expected = Buffer.from(expectedHex, "hex");
+  return expected.length === actual.length && crypto.timingSafeEqual(actual, expected);
+}
 
 function db() {
   if (!admin.apps.length) {
@@ -26,7 +38,9 @@ async function requireAdmin(req) {
   if (!header.startsWith("Bearer ")) throw Object.assign(new Error("Sign in with the authorised Google account and complete 2-step verification."), { status: 401 });
   const token = await admin.auth().verifyIdToken(header.slice(7), true);
   if (Date.now() / 1000 - Number(token.auth_time || 0) > 8 * 60 * 60) throw Object.assign(new Error("Admin session expired. Sign in again."), { status: 401 });
-  if (!isSuperAdminToken(token)) throw Object.assign(new Error("This account is not authorised for the Super Admin Portal. Google sign-in and Google Authenticator verification are required."), { status: 403 });
+  if (!isSuperAdminToken(token)) throw Object.assign(new Error("This Google account is not authorised for the Super Admin Portal."), { status: 403 });
+  const suppliedSecret = req.headers?.["x-admin-secret"] || "";
+  if (!(await verifyAdminSecret(suppliedSecret))) throw Object.assign(new Error("Admin passphrase is missing or incorrect."), { status: 403 });
   const store = db();
   const sessionRef = store.collection("adminSessions").doc(token.uid + "_" + token.auth_time);
   await store.runTransaction(async tx => {
