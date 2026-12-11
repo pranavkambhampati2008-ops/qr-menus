@@ -74,11 +74,11 @@ service cloud.firestore {
           && request.resource.data.timezone is string && request.resource.data.timezone.size() <= 80
           && request.resource.data.timeMessages is map
           && request.resource.data.festivals is list && request.resource.data.festivals.size() <= 100;
-        allow delete: if settingId == 'public' && canManage(rid);
+        allow delete: if settingId == 'public' && canManage(rid) && hasActiveSubscription(rid);
       }
       match /members/{uid} {
         allow read: if signedIn() && (request.auth.uid == uid || canManage(rid));
-        allow create: if signedIn() && (
+        allow create: if signedIn() && hasActiveSubscription(rid) && (
           (request.auth.uid == uid
             && request.resource.data.uid == request.auth.uid
             && request.resource.data.role == 'owner'
@@ -88,11 +88,11 @@ service cloud.firestore {
             && request.resource.data.role in ['manager', 'staff']
             && request.resource.data.email is string)
         );
-        allow update: if isOwner(rid)
+        allow update: if isOwner(rid) && hasActiveSubscription(rid)
           && resource.data.role != 'owner'
           && request.resource.data.role in ['manager', 'staff']
           && request.resource.data.uid == resource.data.uid;
-        allow delete: if isOwner(rid) && resource.data.role != 'owner';
+        allow delete: if isOwner(rid) && hasActiveSubscription(rid) && resource.data.role != 'owner';
       }
 
       match /tables/{tableId} {
