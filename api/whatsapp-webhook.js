@@ -2,8 +2,6 @@
 const crypto=require("node:crypto");
 const admin=require("firebase-admin");
 const {store}=require("../lib/subscriptions");
-module.exports.config={api:{bodyParser:false}};
-
 async function rawBody(req){
  const chunks=[];
  for await(const chunk of req)chunks.push(Buffer.isBuffer(chunk)?chunk:Buffer.from(chunk));
@@ -82,3 +80,4 @@ module.exports=async(req,res)=>{
   return json(res,400,{error:"Could not process WhatsApp webhook."});
  }
 };
+module.exports.config={api:{bodyParser:false}};
