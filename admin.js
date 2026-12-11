@@ -283,12 +283,20 @@ function editPlan(plan) {
   $("planId").value = plan.id; $("planIdInput").value = plan.id; $("planIdInput").readOnly = true;
   $("planName").value = plan.name || ""; $("planBase").value = plan.baseAmount;
   $("planQrLimit").value = plan.qrLimit === null ? 0 : plan.qrLimit;
-  $("planPeriod").value = plan.billingPeriod || "monthly"; $("planInterval").value = plan.billingInterval || 1;
+  $("planPeriod").value = plan.billingPeriod || "monthly"; $("planInterval").value = plan.billingInterval || 1; syncPlanIntervalConstraints();
   msg("planMsg", "Editing " + plan.name + ". Saving updates future subscriptions; existing subscriptions are unchanged.");
   $("planForm").scrollIntoView({behavior:"smooth",block:"center"});
 }
-function resetPlanForm() { $("planForm").reset(); $("planId").value = ""; $("planIdInput").readOnly = false; $("planQrLimit").value = 7; $("planInterval").value = 1; }
+function syncPlanIntervalConstraints() {
+  const daily = $("planPeriod").value === "daily";
+  $("planInterval").min = daily ? "7" : "1";
+  $("planIntervalHint").textContent = daily ? "Daily plans require at least 7 days per Razorpay." : "Set the number of periods between charges (1–12).";
+  if (daily && Number($("planInterval").value) < 7) $("planInterval").value = 7;
+}
+$("planPeriod").addEventListener("change", syncPlanIntervalConstraints);
+function resetPlanForm() { $("planForm").reset(); $("planId").value = ""; $("planIdInput").readOnly = false; $("planQrLimit").value = 7; $("planInterval").value = 1; syncPlanIntervalConstraints(); }
 $("resetPlan").onclick = resetPlanForm;
+syncPlanIntervalConstraints();
 $("planForm").onsubmit = async event => {
   event.preventDefault();
   const payload = { action:"save-plan", id:$("planIdInput").value.trim().toLowerCase(), name:$("planName").value.trim(), base:Number($("planBase").value), qrLimit:Number($("planQrLimit").value), billingPeriod:$("planPeriod").value, billingInterval:Number($("planInterval").value) };
