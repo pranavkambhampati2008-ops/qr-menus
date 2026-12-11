@@ -21,6 +21,11 @@ before(async () => {
     await setDoc(doc(db, "restaurants/r2"), { name: "Other Restaurant", status: "active" });
     await setDoc(doc(db, "restaurants/r2/members/staff2"), { uid: "staff2", email: "staff2@example.com", role: "staff" });
     await setDoc(doc(db, "restaurants/r1/tables/01"), { tableId: "01", tableNumber: 1, active: true });
+    await setDoc(doc(db, "restaurants/r1/tables/02"), { tableId: "02", tableNumber: 2, active: false });
+    await setDoc(doc(db, "restaurants/r3"), { name: "Paused Restaurant", status: "paused", subscriptionStatus: "active" });
+    await setDoc(doc(db, "restaurants/r3/tables/01"), { tableId: "01", tableNumber: 1, active: true });
+    await setDoc(doc(db, "restaurants/r4"), { name: "Unpaid Restaurant", status: "active", subscriptionStatus: "inactive" });
+    await setDoc(doc(db, "restaurants/r4/tables/01"), { tableId: "01", tableNumber: 1, active: true });
     await setDoc(doc(db, "serviceRequests/request1"), { restaurantId: "r1", tableId: "01", type: "water", status: "open" });
     await setDoc(doc(db, "serviceRequests/request2"), { restaurantId: "r2", tableId: "09", type: "waiter", status: "open" });
     await setDoc(doc(db, "bills/bill1"), { restaurantId: "r1", tableId: "01", tableSessionId: "01-1", status: "outstanding", total: 250 });
@@ -35,6 +40,13 @@ const staffDb = () => env.authenticatedContext("staff1", { staff: true, restaura
 const otherStaffDb = () => env.authenticatedContext("staff2", { staff: true, restaurantId: "r2" }).firestore();
 const ownerDb = () => env.authenticatedContext("owner1").firestore();
 const guestDb = () => env.unauthenticatedContext().firestore();
+
+test("customers can verify active public QR tables without signing in", async () => {
+  await assertSucceeds(getDoc(doc(guestDb(), "restaurants/r1/tables/01")));
+  await assertFails(getDoc(doc(guestDb(), "restaurants/r1/tables/02")));
+  await assertFails(getDoc(doc(guestDb(), "restaurants/r3/tables/01")));
+  await assertFails(getDoc(doc(guestDb(), "restaurants/r4/tables/01")));
+});
 
 test("table registration is server-only; clients cannot bypass QR plan limits", async () => {
   await assertFails(setDoc(doc(ownerDb(), "restaurants/r1/tables/02"), {
