@@ -14,7 +14,7 @@ const provider = new firebase.auth.GoogleAuthProvider();
 provider.setCustomParameters({ prompt: "select_account" });
 
 function show(id) {
-  ["loginPanel", "secretPanel", "dashboard"].forEach(
+  ["loginPanel", "secretPanel", "pinSetupPanel", "dashboard"].forEach(
     name => $(name).classList.toggle("hidden", name !== id)
   );
 }
@@ -51,9 +51,36 @@ auth.onAuthStateChanged(async currentUser => {
   }
   $("adminIdentity").textContent = currentUser.email;
   show("secretPanel");
-  msg("secretMsg", "Google account verified. Enter your private admin passphrase to continue.");
+  try {
+    const status = await api("POST", { action: "pin-status" });
+    if (status.configured) {
+      show("secretPanel");
+      msg("secretMsg", "Google account verified. Enter your administrator PIN.");
+    } else {
+      show("pinSetupPanel");
+      msg("pinSetupMsg", "First-time setup: create your private administrator PIN.");
+    }
+  } catch (error) {
+    show("secretPanel");
+    msg("secretMsg", error.message);
+  }
 });
 
+$("createAdminPin").onclick = async () => {
+  const pin = $("newAdminPin").value;
+  const confirmPin = $("confirmAdminPin").value;
+  if (!/^\d{8,12}$/.test(pin)) { msg("pinSetupMsg", "Choose an 8–12 digit numeric PIN."); return; }
+  if (pin !== confirmPin) { msg("pinSetupMsg", "The PIN entries do not match."); return; }
+  $("createAdminPin").disabled = true;
+  msg("pinSetupMsg", "Securing your PIN…");
+  try {
+    await api("POST", { action: "setup-pin", pin });
+    adminSecret = pin;
+    $("newAdminPin").value = ""; $("confirmAdminPin").value = "";
+    await loadDashboard();
+  } catch (error) { msg("pinSetupMsg", error.message); }
+  finally { $("createAdminPin").disabled = false; }
+};
 $("unlockAdmin").onclick = async () => {
   const candidate = $("adminSecretInput").value.trim();
   if (!/^\d{8,12}$/.test(candidate)) {
