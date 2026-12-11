@@ -17,7 +17,8 @@ service cloud.firestore {
     function hasActiveSubscription(rid) {
       let restaurant = get(/databases/$(database)/documents/restaurants/$(rid)).data;
       return !('subscriptionStatus' in restaurant) || restaurant.subscriptionStatus == 'active';
-    }\n    function isOwner(rid) {
+    }
+    function isOwner(rid) {
       return isMember(rid) && memberRole(rid) == 'owner';
     }
     function isAssignedStaff(rid) {
@@ -45,7 +46,7 @@ service cloud.firestore {
         && request.resource.data.name is string
         && request.resource.data.name.size() > 0
         && request.resource.data.name.size() <= 120;
-      allow read: if resource.data.status == 'active'
+      allow read: if (resource.data.status == 'active' && hasActiveSubscription(rid))
         || (signedIn() && (resource.data.ownerUid == request.auth.uid || isMember(rid)));
       allow update: if canManage(rid)
         && request.resource.data.ownerUid == resource.data.ownerUid
@@ -102,7 +103,7 @@ service cloud.firestore {
 
       match /tableSessions/{tableId} {
         allow read: if canOperateOrders(rid);
-        allow update: if canOperateOrders(rid)
+        allow update: if canOperateOrders(rid) && hasActiveSubscription(rid)
           && resource.data.status == 'bill_requested'
           && request.resource.data.status == 'closed'
           && resource.data.billId is string
@@ -113,7 +114,7 @@ service cloud.firestore {
 
       match /menuItems/{itemId} {
         allow read: if (get(/databases/$(database)/documents/restaurants/$(rid)).data.status == 'active' && hasActiveSubscription(rid)) || isMember(rid);
-        allow create, update: if canManage(rid)
+        allow create, update: if canManage(rid) && hasActiveSubscription(rid)
           && request.resource.data.keys().hasOnly([
             'name', 'category', 'price', 'available', 'description',
             'imageUrl', 'createdAt', 'updatedAt'
@@ -132,7 +133,7 @@ service cloud.firestore {
           && request.resource.data.description.size() <= 240
           && request.resource.data.imageUrl is string
           && request.resource.data.imageUrl.size() <= 2048;
-        allow delete: if canManage(rid);
+        allow delete: if canManage(rid) && hasActiveSubscription(rid);
       }
     }
 
@@ -165,7 +166,7 @@ service cloud.firestore {
         && canOperateOrders(resource.data.restaurantId);
       allow create, delete: if false;
       allow update: if resource.data.restaurantId is string
-        && canOperateOrders(resource.data.restaurantId)
+        && canOperateOrders(resource.data.restaurantId) && hasActiveSubscription(resource.data.restaurantId)
         && resource.data.status == 'outstanding'
         && request.resource.data.status == 'settled'
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'settledAt']);
@@ -181,7 +182,7 @@ service cloud.firestore {
         && canOperateOrders(resource.data.restaurantId);
       allow create, delete: if false;
       allow update: if resource.data.restaurantId is string
-        && canOperateOrders(resource.data.restaurantId)
+        && canOperateOrders(resource.data.restaurantId) && hasActiveSubscription(resource.data.restaurantId)
         && resource.data.status == 'open'
         && request.resource.data.status == 'handled'
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'handledAt']);
@@ -191,7 +192,7 @@ service cloud.firestore {
       allow read: if resource.data.restaurantId is string && canOperateOrders(resource.data.restaurantId);
       allow create, delete: if false;
       allow update: if resource.data.restaurantId is string
-        && canOperateOrders(resource.data.restaurantId)
+        && canOperateOrders(resource.data.restaurantId) && hasActiveSubscription(resource.data.restaurantId)
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])
         && validOrderTransition();
     }
