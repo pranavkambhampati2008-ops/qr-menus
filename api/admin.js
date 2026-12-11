@@ -16,7 +16,7 @@ async function getStoredPinHash(store) {
 async function verifyAdminSecret(candidate, store) {
   const stored = await getStoredPinHash(store);
   const [salt, expectedHex] = stored.split(":");
-  if (!salt || !/^[a-f0-9]{128}$/i.test(expectedHex || "") || typeof candidate !== "string" || !/^\d{8,12}$/.test(candidate)) return false;
+  if (!salt || !/^[a-f0-9]{128}$/i.test(expectedHex || "") || typeof candidate !== "string" || !/^\d{13}$/.test(candidate)) return false;
   const actual = await scrypt(candidate, salt, 64);
   const expected = Buffer.from(expectedHex, "hex");
   return expected.length === actual.length && crypto.timingSafeEqual(actual, expected);
@@ -41,8 +41,8 @@ async function handlePinSetup(req, res, store) {
   if (process.env.ADMIN_PORTAL_SECRET_HASH) {
     return send(res, 409, { error: "A server-managed administrator PIN is already configured." });
   }
-  if (typeof pin !== "string" || !/^\d{8,12}$/.test(pin)) {
-    return send(res, 400, { error: "PIN must contain 8–12 digits." });
+  if (typeof pin !== "string" || !/^\d{13}$/.test(pin)) {
+    return send(res, 400, { error: "PIN must contain exactly 13 digits." });
   }
   const salt = crypto.randomBytes(16).toString("hex");
   const derived = await scrypt(pin, salt, 64);
