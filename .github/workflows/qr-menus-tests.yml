@@ -30,6 +30,9 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: Check server JavaScript syntax
         run: |
+          node --check api/admin.js
+          node --check lib/admin-auth.js
+          node --check admin.js
           node --check api/orders.js
           node --check api/service-requests.js
           node --check api/verify-payment.js
