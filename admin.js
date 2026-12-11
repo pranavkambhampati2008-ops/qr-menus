@@ -144,6 +144,7 @@ async function loadDashboard() {
   renderRestaurants();
   renderSubscriptions();
   renderOrders();
+  renderActivityLogs();
   msg("restaurantMsg", "");
   try { await loadManagement(); } catch (error) { msg("subscriptionMsg", "Core dashboard loaded. Billing/QR data: " + error.message); }
 }
@@ -423,6 +424,25 @@ function renderOrders() {
     const tr = document.createElement("tr");
     cell(tr, "No orders recorded yet.");
     $("orderRows").append(tr);
+  }
+}
+function renderActivityLogs() {
+  const root = $("activityRows");
+  root.innerHTML = "";
+  const rows = latestData.activityLogs || [];
+  rows.forEach(log => {
+    const tr = document.createElement("tr");
+    cell(tr, date(log.createdAt));
+    cell(tr, String(log.action || "activity").replace(/-/g, " "));
+    cell(tr, log.restaurantName || log.planName || log.restaurantId || log.planId || "—");
+    cell(tr, log.reason || (log.previousStatus || log.newStatus ? String(log.previousStatus || "—") + " → " + String(log.newStatus || "—") : log.tableId ? "Table " + log.tableId : log.planId ? "Plan " + log.planId : "—"));
+    cell(tr, log.adminEmail || "—");
+    root.append(tr);
+  });
+  if (!rows.length) {
+    const tr = document.createElement("tr");
+    cell(tr, "No administrator actions recorded yet.");
+    root.append(tr);
   }
 }
 $("search").addEventListener("input", () => { if (latestData) renderRestaurants(); });
