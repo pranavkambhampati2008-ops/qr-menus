@@ -17,6 +17,9 @@ before(async () => {
     const db = context.firestore();
     await setDoc(doc(db, "restaurants/r1"), { name: "Test Restaurant", status: "active", ownerUid: "owner1" });
     await setDoc(doc(db, "restaurants/r1/members/owner1"), { uid: "owner1", role: "owner" });
+    await setDoc(doc(db, "restaurants/r1/members/staff1"), { uid: "staff1", email: "staff1@example.com", role: "staff" });
+    await setDoc(doc(db, "restaurants/r2"), { name: "Other Restaurant", status: "active" });
+    await setDoc(doc(db, "restaurants/r2/members/staff2"), { uid: "staff2", email: "staff2@example.com", role: "staff" });
     await setDoc(doc(db, "restaurants/r1/tables/01"), { tableId: "01", tableNumber: 1, active: true });
     await setDoc(doc(db, "serviceRequests/request1"), { restaurantId: "r1", tableId: "01", type: "water", status: "open" });
     await setDoc(doc(db, "serviceRequests/request2"), { restaurantId: "r2", tableId: "09", type: "waiter", status: "open" });
@@ -100,4 +103,11 @@ test("restaurant owner can manage greeting settings; guests can only read the pu
   await assertSucceeds(setDoc(doc(ownerDb(), "restaurants/r1/greetingSettings/public"), settings));
   await assertSucceeds(getDoc(doc(guestDb(), "restaurants/r1/greetingSettings/public")));
   await assertFails(setDoc(doc(guestDb(), "restaurants/r1/greetingSettings/public"), settings));
+});
+
+test("staff claims alone do not grant access after restaurant membership is removed", async () => {
+  await env.withSecurityRulesDisabled(async context => {
+    await context.firestore().doc("restaurants/r1/members/staff1").delete();
+  });
+  await assertFails(getDoc(doc(staffDb(), "serviceRequests/request1")));
 });
