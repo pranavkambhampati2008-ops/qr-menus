@@ -23,7 +23,8 @@ service cloud.firestore {
     }
     function isAssignedStaff(rid) {
       return signedIn() && request.auth.token.staff == true
-        && request.auth.token.restaurantId == rid;
+        && request.auth.token.restaurantId == rid
+        && exists(memberPath(rid, request.auth.uid));
     }
     function canOperateOrders(rid) {
       return isMember(rid) || isAssignedStaff(rid);
