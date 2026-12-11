@@ -80,16 +80,11 @@ A successful settlement transaction:
 
 Repeated requests return the existing invoice instead of creating another. Direct client writes to settle bills or close bill-requested sessions are denied by Firestore rules. The Admin SDK endpoint is the sole settlement path.
 
-### Delivery status: not yet activated
+### Delivery activation requirements
 
-The settlement foundation does **not** yet generate a PDF or send WhatsApp/email. The outbox deliberately records delivery as blocked/pending until the following are implemented and configured:
-- A PDF renderer and secure private document storage.
-- A transactional email provider and verified restaurant business email.
-- WhatsApp Business Cloud API credentials, an approved message template where required, a valid customer phone number in E.164 format, and explicit customer consent.
-- A customer phone/consent capture flow and restaurant invoice-delivery settings.
-- Retry and provider-webhook handling that updates the existing outbox record without issuing a second invoice.
+The PDF renderer, email adapter, WhatsApp template adapter, customer consent capture, restaurant business-email setting and staff retry endpoint have now been added to the feature branch. Actual delivery remains inactive until the required Preview environment credentials and an approved Meta template are configured. See **Final paid-bill PDF delivery configuration** below.
 
-Do not tell customers that a bill has been sent until both delivery channels have actually confirmed their respective send outcomes. Missing credentials or destinations must remain visible as delivery failures/configuration gaps; they must never be treated as successful sends.
+Provider acceptance is recorded as `sent`; it is not a guarantee that the customer opened or received the message on their device. Missing credentials/destinations remain visible as unconfigured or failed.
 
 
 ## Final paid-bill PDF delivery configuration
