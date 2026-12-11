@@ -123,3 +123,15 @@ The WhatsApp template must be approved by Meta and configured with a **document 
 - A network timeout with an ambiguous provider outcome is marked `delivery_unknown` and is deliberately not retried automatically; check provider logs before manually resolving it. This avoids blindly sending duplicate customer messages.
 - Delivery credentials are optional for the private preview. Without them, the invoice is still generated after payment, while the relevant channel remains marked unconfigured. No UI should claim delivery succeeded unless the provider accepted the message.
 - The restaurant business email is editable in the Restaurant Portal under **Business email for paid bill receipts**. It uses the restaurant's registered business email field.
+
+## WhatsApp paid-receipt status webhook
+
+For WhatsApp Cloud API delivery status updates, set the Meta webhook callback to:
+`https://<private-preview-domain>/api/whatsapp-webhook`
+
+Configure:
+- `WHATSAPP_APP_SECRET`: Meta App Secret used to validate `X-Hub-Signature-256`.
+- `WHATSAPP_WEBHOOK_VERIFY_TOKEN`: private verification token used during Meta's GET challenge.
+- Subscribe the WhatsApp webhook to message status events.
+
+The endpoint updates the existing invoice outbox and invoice record for `sent`, `delivered`, `read`, and `failed` statuses. It ignores out-of-order status downgrades. Provider acceptance (`sent`) is not proof that the customer read the message.
