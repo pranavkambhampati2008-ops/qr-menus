@@ -19,9 +19,11 @@ function digest(v){return crypto.createHash("sha256").update(v).digest("hex");}
 module.exports=async(req,res)=>{
  if(req.method!=="POST")return json(res,405,{error:"Method not allowed"});
  try{
-  const {restaurantId,tableId,type,idempotencyKey}=req.body||{};
+  const {restaurantId,tableId,type,idempotencyKey,customerPhone,whatsappConsent}=req.body||{};
   if(!safeId(restaurantId)||!safeId(tableId)||!["waiter","water","bill"].includes(type))
    return json(res,400,{error:"Invalid table or service request."});
+  if(type==="bill"&&(whatsappConsent!==true||typeof customerPhone!=="string"||!/^\\+[1-9]\\d{7,14}$/.test(customerPhone.replace(/[\\s().-]/g,""))))
+   return json(res,400,{error:"Enter a valid WhatsApp number with country code and consent to receive the paid bill on WhatsApp."});
   if(typeof idempotencyKey!=="string"||!/^[A-Za-z0-9_-]{16,100}$/.test(idempotencyKey))
    return json(res,400,{error:"Refresh the menu and try again."});
   const store=db(), restaurantRef=store.collection("restaurants").doc(restaurantId);
@@ -59,11 +61,11 @@ module.exports=async(req,res)=>{
     if(!bill.orderCount)throw new Error("NO_UNPAID_ORDERS");
     billTotal=bill.total;
     const timestamp=admin.firestore.FieldValue.serverTimestamp();
-    tx.create(billRef,{restaurantId,tableId,tableSessionId:sessionId,currency:"INR",status:"outstanding",orderCount:bill.orderCount,subtotal:bill.subtotal,total:bill.total,createdAt:timestamp});
+    tx.create(billRef,{restaurantId,tableId,tableSessionId:sessionId,currency:"INR",status:"outstanding",orderCount:bill.orderCount,subtotal:bill.subtotal,total:bill.total,customerPhone:customerPhone.replace(/[\\s().-]/g,""),whatsappConsent:true,whatsappConsentAt:timestamp,createdAt:timestamp});
     for(const order of bill.orders){
      tx.create(billRef.collection("orders").doc(order.orderId),{...order,createdAt:timestamp});
     }
-    tx.update(sessionRef,{status:"bill_requested",billId,billRequestedAt:timestamp,billTotal,updatedAt:timestamp});
+    tx.update(sessionRef,{status:"bill_requested",billId,billRequestedAt:timestamp,billTotal,customerPhone:customerPhone.replace(/[\\s().-]/g,""),whatsappConsent:true,updatedAt:timestamp});
     tx.create(requestRef,{restaurantId,tableId,tableSessionId:sessionId,type,status:"open",billId,billTotal,orderCount:bill.orderCount,createdAt:timestamp});
    });
   }else{
