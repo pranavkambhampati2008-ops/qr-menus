@@ -25,7 +25,7 @@
    return;
   }
   stopRestaurant=ref.onSnapshot(s=>{
-   if(!s.exists||s.data().status!=='active'){
+   if(!s.exists||s.data().status!=='active'||(s.data().subscriptionStatus&&s.data().subscriptionStatus!=='active')){
     $('hotelName').textContent='Menu currently unavailable';
     $('menu').textContent='Please contact the restaurant team.';
     ['cartButton','waiterBtn','waterBtn','billBtn'].forEach(id=>$(id).hidden=true);
