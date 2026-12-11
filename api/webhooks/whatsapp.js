@@ -58,16 +58,22 @@ module.exports = async (req,res) => {
           const current = doc.data().whatsapp?.status;
           const next = status.status === "read" || status.status === "delivered" ? "delivered" : status.status;
           if (current === "delivered" && next !== "delivered") continue;
+          const emailState = doc.data().email?.status || "pending";
+          const overall = ["sent","delivered","skipped_no_consent"].includes(emailState) &&
+            ["sent","delivered","skipped_no_consent"].includes(next) ? "complete" :
+            (["sent","delivered"].includes(emailState) || ["sent","delivered"].includes(next)) ? "partial" : "blocked_or_failed";
           const patch = {
             "whatsapp.status": next,
             "whatsapp.webhookStatus": status.status,
             "whatsapp.webhookStatusAt": admin.firestore.FieldValue.serverTimestamp(),
-            "updatedAt": admin.firestore.FieldValue.serverTimestamp()
+            status: overall,
+            updatedAt: admin.firestore.FieldValue.serverTimestamp()
           };
           if (status.errors?.length) patch["whatsapp.error"] = status.errors.map(e=>e.title||e.message||"WhatsApp delivery failed").join("; ");
           await doc.ref.update(patch);
           await db.collection("invoices").doc(doc.id).update({
             deliveryWhatsAppStatus: next,
+            deliveryStatus: overall,
             deliveryUpdatedAt: admin.firestore.FieldValue.serverTimestamp()
           });
           updated++;
