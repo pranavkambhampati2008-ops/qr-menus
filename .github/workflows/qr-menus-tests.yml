@@ -41,6 +41,7 @@ jobs:
           node --check api/tables.js
           node --check api/billing/create-subscription.js
           node --check api/billing/webhook.js
+          node --check api/whatsapp-webhook.js
           node --check staff-join.js
           node --check greetings-portal.js
           node --check lib/invoice-delivery.js
@@ -51,6 +52,8 @@ jobs:
           node --check api/orders.js
           node --check api/service-requests.js
           node --check lib/billing.js
+      - name: Run WhatsApp webhook signature tests
+        run: node --test test/whatsapp-webhook.test.js
       - name: Run team invitation authorization unit tests
         run: node --test test/team.test.js
       - name: Run Super Admin authorization unit tests
