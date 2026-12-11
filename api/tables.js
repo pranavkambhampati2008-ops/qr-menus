@@ -1,17 +1,19 @@
 "use strict";
 const admin=require("firebase-admin");
-const {PLANS,ownerContext,send}=require("../lib/subscriptions");
+const {PLANS,ownerContext,send,getPlanCatalog}=require("../lib/subscriptions");
 module.exports=async(req,res)=>{
  if(req.method!=="POST")return send(res,405,{error:"Method not allowed"});
  try{
   const {db,restaurantId,user}=await ownerContext(req),body=req.body||{},action=body.action;
   const restaurantRef=db.doc("restaurants/"+restaurantId),subRef=db.doc("subscriptions/"+restaurantId);
+  const planCatalog=await getPlanCatalog(db,{includeArchived:true});
   const result=await db.runTransaction(async tx=>{
    const [restaurantSnap,subSnap]=await Promise.all([tx.get(restaurantRef),tx.get(subRef)]);
    if(!restaurantSnap.exists)throw Object.assign(new Error("Restaurant not found."),{status:404});
    const restaurant=restaurantSnap.data(),sub=subSnap.exists?subSnap.data():null;
    if((restaurant.subscriptionStatus||"active")!=="active")throw Object.assign(new Error("An active subscription is required to manage QR tables."),{status:402});
-   const planId=sub?.planId||restaurant.planId||"starter",plan=PLANS[planId]||PLANS.starter,limit=plan.qrLimit;
+   const planId=sub?.planId||restaurant.planId||"starter",plan=planCatalog.find(item=>item.id===planId)||PLANS[planId]||PLANS.starter;
+   const limit=sub&&sub.qrLimit!==undefined?sub.qrLimit:plan.qrLimit;
    const tableCol=restaurantRef.collection("tables");
    const activeQuery=tableCol.where("active","==",true),activeSnap=await tx.get(activeQuery);
    if(action==="register"){
