@@ -93,14 +93,22 @@ service cloud.firestore {
 
       match /tables/{tableId} {
         allow read: if canOperateOrders(rid);
-        allow create, update: if canManage(rid)
-          && request.resource.data.keys().hasOnly(['tableId', 'tableNumber', 'active', 'updatedAt', 'createdBy'])
+        allow create: if canManage(rid)
+          && request.resource.data.keys().hasOnly(['tableId', 'tableNumber', 'active', 'createdAt', 'updatedAt', 'createdBy'])
           && request.resource.data.tableId == tableId
           && request.resource.data.tableNumber is int
           && request.resource.data.tableNumber >= 1
           && request.resource.data.tableNumber <= 999
+          && request.resource.data.active == true;
+        // A registered table's identity and number are immutable. Only activation can change.
+        allow update: if canManage(rid)
+          && request.resource.data.tableId == resource.data.tableId
+          && request.resource.data.tableNumber == resource.data.tableNumber
+          && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.createdBy == resource.data.createdBy
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['active', 'updatedAt'])
           && request.resource.data.active is bool;
-        allow delete: if canManage(rid);
+        allow delete: if false;
       }
 
       match /tableSessions/{tableId} {
