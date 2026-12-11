@@ -105,9 +105,11 @@ Configure these only in the **Preview** environment. Never commit credentials:
 - `WHATSAPP_PHONE_NUMBER_ID`: WhatsApp Business phone-number ID.
 - `WHATSAPP_BILL_TEMPLATE_NAME`: approved WhatsApp template name.
 - `WHATSAPP_BILL_TEMPLATE_LANGUAGE`: approved template language code; defaults to `en`.
+- `WHATSAPP_APP_SECRET`: Meta app secret used to verify webhook signatures.
+- `WHATSAPP_WEBHOOK_VERIFY_TOKEN`: private token chosen for Meta webhook verification.
 - `WHATSAPP_API_VERSION`: Graph API version; defaults to `v21.0`.
 
-The WhatsApp template must be approved by Meta and configured with a **document header** plus two body placeholders: invoice number and total paid. This is a business-initiated template message because submitting a bill request through the web menu does not itself open a WhatsApp customer-service conversation. Do not replace it with an unapproved free-form message.
+The WhatsApp template must be approved by Meta and configured with a **document header** plus two body placeholders: invoice number and total paid. This is a business-initiated template message because submitting a bill request through the web menu does not itself open a WhatsApp customer-service conversation. Do not replace it with an unapproved free-form message.\n\nConfigure the Meta webhook callback as `https://<private-preview-domain>/api/webhooks/whatsapp`, use `WHATSAPP_WEBHOOK_VERIFY_TOKEN` for verification, and subscribe the app to WhatsApp message status events. The endpoint verifies `X-Hub-Signature-256` against `WHATSAPP_APP_SECRET`, then updates the invoice and outbox status for sent, delivered, read or failed events.
 
 ### Delivery and retries
 
