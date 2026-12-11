@@ -1,0 +1,143 @@
+"use strict";
+const admin = require("firebase-admin");
+
+function store() {
+  if (!admin.apps.length) {
+    if (process.env.FIRESTORE_EMULATOR_HOST) {
+      admin.initializeApp({ projectId: process.env.GCLOUD_PROJECT || "demo-qr-menus-rules" });
+    } else {
+      const raw = process.env.FIREBASE_SERVICE_ACCOUNT;
+      if (!raw) throw new Error("FIREBASE_SERVICE_ACCOUNT is not configured");
+      admin.initializeApp({ credential: admin.credential.cert(JSON.parse(raw)) });
+    }
+  }
+  return admin.firestore();
+}
+function json(res, status, body) {
+  res.status(status).setHeader("Content-Type", "application/json");
+  res.setHeader("Cache-Control", "no-store");
+  res.end(JSON.stringify(body));
+}
+function safeId(value) {
+  return typeof value === "string" && /^[A-Za-z0-9_-]{1,80}$/.test(value);
+}
+
+module.exports = async (req, res) => {
+  if (req.method !== "POST") return json(res, 405, { error: "Method not allowed" });
+  try {
+    const authorization = req.headers?.authorization || req.headers?.Authorization || "";
+    const match = /^Bearer (.+)$/.exec(authorization);
+    if (!match) return json(res, 401, { error: "Staff sign-in is required." });
+
+    const db = store();
+    const decoded = await admin.auth().verifyIdToken(match[1]);
+    const { billId, paymentMethod } = req.body || {};
+    if (!safeId(billId) || !["cash", "card", "upi", "other"].includes(paymentMethod)) {
+      return json(res, 400, { error: "Select a valid payment method and bill." });
+    }
+    if (decoded.staff !== true || typeof decoded.restaurantId !== "string" || !decoded.restaurantId) {
+      return json(res, 403, { error: "This account is not authorised to settle bills." });
+    }
+
+    const restaurantId = decoded.restaurantId;
+    const billRef = db.collection("bills").doc(billId);
+    const invoiceRef = db.collection("invoices").doc(billId);
+    const outboxRef = db.collection("invoiceDeliveryOutbox").doc(billId);
+    let result;
+    await db.runTransaction(async tx => {
+      const billSnap = await tx.get(billRef);
+      if (!billSnap.exists || billSnap.data().restaurantId !== restaurantId) throw new Error("BILL_NOT_FOUND");
+      const bill = billSnap.data();
+      const sessionRef = db.collection("restaurants").doc(restaurantId).collection("tableSessions").doc(bill.tableId);
+      const restaurantRef = db.collection("restaurants").doc(restaurantId);
+      const counterRef = restaurantRef.collection("counters").doc("invoices");
+      const [sessionSnap, restaurantSnap, invoiceSnap, outboxSnap] = await Promise.all([
+        tx.get(sessionRef), tx.get(restaurantRef), tx.get(invoiceRef), tx.get(outboxRef)
+      ]);
+      if (bill.status === "settled" && invoiceSnap.exists) {
+        result = { invoiceId: invoiceRef.id, invoiceNumber: invoiceSnap.data().invoiceNumber, alreadySettled: true };
+        return;
+      }
+      if (bill.status !== "outstanding" || !sessionSnap.exists ||
+          sessionSnap.data().status !== "bill_requested" ||
+          sessionSnap.data().billId !== billId ||
+          sessionSnap.data().sessionId !== bill.tableSessionId) throw new Error("BILL_STATE_INVALID");
+      if (!restaurantSnap.exists || restaurantSnap.data().status !== "active" ||
+          (restaurantSnap.data().subscriptionStatus && restaurantSnap.data().subscriptionStatus !== "active")) {
+        throw new Error("RESTAURANT_INACTIVE");
+      }
+
+      const snapshot = await tx.get(billRef.collection("orders"));
+      if (snapshot.empty || snapshot.size !== bill.orderCount) throw new Error("BILL_SNAPSHOT_INVALID");
+      const orderRefs = snapshot.docs.map(doc => db.collection("orders").doc(doc.id));
+      const liveOrders = await Promise.all(orderRefs.map(ref => tx.get(ref)));
+      let reconciledTotal = 0;
+      const invoiceOrders = [];
+      for (let i = 0; i < snapshot.docs.length; i++) {
+        const line = snapshot.docs[i].data();
+        const live = liveOrders[i];
+        if (!live.exists) throw new Error("ORDER_MISSING");
+        const order = live.data();
+        if (order.restaurantId !== restaurantId || order.tableSessionId !== bill.tableSessionId ||
+            order.paymentStatus !== "unpaid" || order.status === "cancelled" ||
+            Number(order.total) !== Number(line.total)) throw new Error("ORDER_NOT_SETTLEABLE");
+        const lineTotal = (line.items || []).reduce((sum, item) => {
+          if (!Number.isSafeInteger(item.quantity) || !Number.isSafeInteger(item.unitPrice) ||
+              !Number.isSafeInteger(item.lineTotal) || item.quantity < 1 ||
+              item.lineTotal !== item.quantity * item.unitPrice) throw new Error("BILL_SNAPSHOT_INVALID");
+          return sum + item.lineTotal;
+        }, 0);
+        if (lineTotal !== Number(line.total)) throw new Error("BILL_SNAPSHOT_INVALID");
+        reconciledTotal += lineTotal;
+        invoiceOrders.push({ orderId: line.orderId, items: line.items, total: line.total });
+      }
+      if (reconciledTotal !== Number(bill.total) || reconciledTotal < 1) throw new Error("BILL_TOTAL_MISMATCH");
+
+      const counterSnap = await tx.get(counterRef);
+      const nextNumber = (counterSnap.exists ? Number(counterSnap.data().lastNumber) || 0 : 0) + 1;
+      const invoiceNumber = "TR-" + restaurantId.toUpperCase().slice(0, 8) + "-" + String(nextNumber).padStart(6, "0");
+      const timestamp = admin.firestore.FieldValue.serverTimestamp();
+      const restaurant = restaurantSnap.data();
+
+      tx.update(billRef, { status: "settled", settledAt: timestamp, paymentMethod, settledBy: decoded.uid, invoiceId: billId });
+      tx.update(sessionRef, { status: "closed", closedAt: timestamp, updatedAt: timestamp });
+      tx.set(counterRef, { lastNumber: nextNumber, updatedAt: timestamp }, { merge: true });
+      for (let i = 0; i < orderRefs.length; i++) {
+        tx.update(orderRefs[i], { paymentStatus: "paid", paymentMethod, paidAt: timestamp, updatedAt: timestamp });
+      }
+      tx.create(invoiceRef, {
+        invoiceId: billId, invoiceNumber, restaurantId, restaurantName: restaurant.name || "Restaurant",
+        restaurantEmail: typeof restaurant.email === "string" ? restaurant.email : "",
+        tableId: bill.tableId, tableSessionId: bill.tableSessionId,
+        currency: "INR", subtotal: reconciledTotal, total: reconciledTotal,
+        orderCount: invoiceOrders.length, orders: invoiceOrders,
+        paymentMethod, paymentStatus: "paid", settledAt: timestamp, createdAt: timestamp,
+        documentStatus: "pending_generation"
+      });
+      tx.create(outboxRef, {
+        invoiceId: billId, restaurantId, invoiceNumber,
+        email: { status: restaurant.email ? "pending_generation" : "missing_destination", destination: restaurant.email || null },
+        whatsapp: { status: "missing_customer_consent", destination: null },
+        status: "blocked_pending_delivery_setup", attempts: 0, createdAt: timestamp, updatedAt: timestamp
+      });
+      result = { invoiceId: billId, invoiceNumber, alreadySettled: false };
+    });
+    return json(res, 200, { success: true, ...result, deliveryStatus: "pending_configuration" });
+  } catch (error) {
+    const map = {
+      BILL_NOT_FOUND: [404, "Bill not found for this restaurant."],
+      BILL_STATE_INVALID: [409, "This bill is not awaiting settlement."],
+      RESTAURANT_INACTIVE: [409, "The restaurant account is not active."],
+      BILL_SNAPSHOT_INVALID: [409, "The bill snapshot is invalid. Ask an administrator to review it."],
+      ORDER_MISSING: [409, "An order in this bill could not be found."],
+      ORDER_NOT_SETTLEABLE: [409, "An order is already paid, cancelled, or belongs to another table visit."],
+      BILL_TOTAL_MISMATCH: [409, "The bill total does not reconcile. Settlement was blocked."]
+    };
+    if (map[error.message]) return json(res, map[error.message][0], { error: map[error.message][1] });
+    if (error.code === "auth/argument-error" || error.code === "auth/id-token-expired" || error.code === "auth/invalid-id-token") {
+      return json(res, 401, { error: "Your staff session expired. Sign in again." });
+    }
+    console.error("bill_settlement_failed", error);
+    return json(res, 500, { error: "Could not settle this bill. No invoice was issued." });
+  }
+};
