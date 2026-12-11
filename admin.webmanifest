@@ -1,0 +1,10 @@
+{
+  "name": "TableReach Super Admin",
+  "short_name": "TableReach Admin",
+  "start_url": "/admin.html",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0b1118",
+  "theme_color": "#0b1118",
+  "description": "Private TableReach platform administration"
+}
