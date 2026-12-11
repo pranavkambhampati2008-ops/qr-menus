@@ -5,7 +5,7 @@
  firebase.initializeApp(window.FIREBASE_CONFIG);const auth=firebase.auth();
  let handling=false;
  function message(value){$('message').textContent=value;}
- function verificationSettings(){return {url:location.origin+'/staff-join.html?invite='+encodeURIComponent(inviteToken),handleCodeInApp:false};}
+ function verificationSettings(){return {url:location.origin+'/staff-join.html?invite='+encodeURIComponent(inviteToken)+'&email='+encodeURIComponent(invitedEmail),handleCodeInApp:false};}
  async function acceptIfVerified(user){
   if(handling||!user)return;handling=true;
   try{
@@ -19,7 +19,7 @@
  }
  auth.onAuthStateChanged(async user=>{
   if(!user){$('authPanel').classList.remove('hidden');$('verifyPanel').classList.add('hidden');return;}
-  $('email').value=invitedEmail;if(user.email&&user.email.toLowerCase()!==invitedEmail){message('This browser is signed in as '+user.email+'. Sign out and use '+invitedEmail+' to accept this invitation.');$('authPanel').classList.remove('hidden');$('verifyPanel').classList.add('hidden');return;}await acceptIfVerified(user);
+  $('email').value=invitedEmail;if(user.email&&user.email.toLowerCase()!==invitedEmail){await auth.signOut();$('email').value=invitedEmail;message('The previous account was signed out. Sign in using the invited email: '+invitedEmail);return;}await acceptIfVerified(user);
  });
  $('createAccount').onclick=async()=>{
   try{const email=$('email').value.trim().toLowerCase(),password=$('password').value;if(email!==invitedEmail)throw Error('Use the exact invited email address: '+invitedEmail);if(password.length<8)throw Error('Password must contain at least 8 characters.');
