@@ -268,9 +268,40 @@ function renderPlanCatalog() {
     cell(tr, plan.qrLimit === null ? "Unlimited" : plan.qrLimit + " QR codes");
     cell(tr, money(plan.baseAmount));
     cell(tr, plan.gstRate + "% · " + money(plan.gstAmount));
-    cell(tr, money(plan.monthlyTotal));
+    cell(tr, (plan.billingInterval || 1) + " " + plan.billingPeriod);
+    cell(tr, plan.gstRate + "% · " + money(plan.gstAmount));
+    cell(tr, money(plan.totalAmount));
+    cell(tr, badge(plan.active ? "active" : "archived"));
+    const actions = document.createElement("div"); actions.className = "actions";
+    const edit = document.createElement("button"); edit.className = "secondary"; edit.textContent = "Edit"; edit.onclick = () => editPlan(plan); actions.append(edit);
+    if (plan.active) { const archive = document.createElement("button"); archive.className = "danger"; archive.textContent = "Archive"; archive.onclick = () => archivePlan(plan); actions.append(archive); }
+    cell(tr, actions);
     root.append(tr);
   });
+}
+function editPlan(plan) {
+  $("planId").value = plan.id; $("planIdInput").value = plan.id; $("planIdInput").readOnly = true;
+  $("planName").value = plan.name || ""; $("planBase").value = plan.baseAmount;
+  $("planQrLimit").value = plan.qrLimit === null ? 0 : plan.qrLimit;
+  $("planPeriod").value = plan.billingPeriod || "monthly"; $("planInterval").value = plan.billingInterval || 1;
+  msg("planMsg", "Editing " + plan.name + ". Saving updates future subscriptions; existing subscriptions are unchanged.");
+  $("planForm").scrollIntoView({behavior:"smooth",block:"center"});
+}
+function resetPlanForm() { $("planForm").reset(); $("planId").value = ""; $("planIdInput").readOnly = false; $("planQrLimit").value = 7; $("planInterval").value = 1; }
+$("resetPlan").onclick = resetPlanForm;
+$("planForm").onsubmit = async event => {
+  event.preventDefault();
+  const payload = { action:"save-plan", id:$("planIdInput").value.trim().toLowerCase(), name:$("planName").value.trim(), base:Number($("planBase").value), qrLimit:Number($("planQrLimit").value), billingPeriod:$("planPeriod").value, billingInterval:Number($("planInterval").value) };
+  if (!confirm("Save this plan? New subscriptions will use these terms. Existing subscriptions will not be changed.")) return;
+  $("savePlan").disabled = true;
+  try { await managementApi(payload); msg("planMsg", "Plan saved. Its next Razorpay plan will be generated using these terms."); resetPlanForm(); await loadManagement(); }
+  catch(error) { msg("planMsg", error.message); }
+  finally { $("savePlan").disabled = false; }
+};
+async function archivePlan(plan) {
+  if (!confirm("Archive " + plan.name + "? It will disappear from new customer sign-ups but its historical records remain. Plans with active or pending subscriptions cannot be archived.")) return;
+  try { await managementApi({action:"archive-plan",id:plan.id}); msg("planMsg", plan.name + " archived."); await loadManagement(); }
+  catch(error) { msg("planMsg", error.message); }
 }
 function renderManagedSubscriptions() {
   const root = $("managedSubscriptionRows");
@@ -279,7 +310,7 @@ function renderManagedSubscriptions() {
     const tr = document.createElement("tr");
     cell(tr, sub.restaurantName + "\\n" + sub.id + (sub.restaurantEmail ? "\\n" + sub.restaurantEmail : ""));
     cell(tr, sub.planName);
-    cell(tr, money(sub.baseAmount) + " + GST");
+    cell(tr, money(sub.baseAmount) + " + GST / " + (sub.billingInterval || 1) + " " + (sub.billingPeriod || "monthly"));
     cell(tr, badge(sub.status));
     cell(tr, date(sub.currentPeriodEnd));
     cell(tr, sub.razorpayStatus || (sub.razorpaySubscriptionId ? "Razorpay linked" : "Manual / legacy"));
