@@ -9,7 +9,7 @@ module.exports=async(req,res)=>{
   const restaurantRef=db.doc("restaurants/"+restaurantId),restaurant=await restaurantRef.get();
   if(!restaurant.exists)return send(res,404,{error:"Restaurant not found."});
   const existing=await db.doc("subscriptions/"+restaurantId).get();
-  if(existing.exists&&existing.data().status==="active")return send(res,409,{error:"Your subscription is already active. Use plan management to change it."});
+  if(existing.exists&&existing.data().status==="active")return send(res,409,{error:"Your subscription is already active. Automated plan changes are not available yet."});
   const {plan,razorpayPlanId}=await getRazorpayPlan(db,planId),amount=amountFor(plan);
   const created=await razorpay("/subscriptions","POST",{plan_id:razorpayPlanId,total_count:120,quantity:1,customer_notify:true,notes:{restaurantId,planId,ownerUid:user.uid,product:"TableReach"}});
   await db.doc("subscriptions/"+restaurantId).set({restaurantId,planId,planName:plan.name,baseAmount:amount.baseRupees,gstRate:amount.gstRate,gstAmountPaise:amount.gstPaise,totalAmountPaise:amount.totalPaise,qrLimit:plan.qrLimit,razorpaySubscriptionId:created.id,status:"pending",createdAt:admin.firestore.FieldValue.serverTimestamp(),updatedAt:admin.firestore.FieldValue.serverTimestamp()},{merge:true});
