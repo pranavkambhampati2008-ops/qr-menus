@@ -32,6 +32,9 @@ The Super Admin interface is served at `/admin.html` on the private preview bran
 ## Current feature coverage
 
 - Dashboard counts, restaurant approval/rejection/suspension/reactivation, subscription snapshot, recent orders, PWA install support.
-- Known gaps: payment verification, subscription extension/plan changes, notifications, support, festival administration, emergency switches, and detailed audit-log viewer.
+- Current limits: active-subscription plan changes and manual extensions are not supported; Razorpay webhooks remain authoritative for payment status. Admin notifications, support tickets, platform-wide festival templates, and emergency global pause controls are deferred.
+- The administrator activity-log viewer is implemented and displays the latest 100 logged actions. It is not yet an exportable, long-retention audit archive.
 - Dashboard aggregation currently has scale limitations; order count is based on latest 100 fetched orders, and MRR is an estimate rather than reconciled accounting revenue.
+- Restaurant team access uses one-time, email-bound invitation links that expire after seven days. Invitees create or sign in to their own account, verify the invited email, and accept the invitation. Owners can change roles or revoke membership; staff access checks membership in Firestore rules and bill APIs.
+- Dynamic subscription plans are loaded from the Super Admin catalogue; new plans and billing frequencies appear in the restaurant portal automatically.
 - Full CI and private browser testing are required before release.
