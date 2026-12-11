@@ -113,13 +113,14 @@ module.exports = async (req, res) => {
         currency: "INR", subtotal: reconciledTotal, total: reconciledTotal,
         orderCount: invoiceOrders.length, orders: invoiceOrders,
         paymentMethod, paymentStatus: "paid", settledAt: timestamp, createdAt: timestamp,
-        documentStatus: "pending_generation"
+        customerPhone: bill.customerPhone || null, whatsappConsent: bill.whatsappConsent === true,
+        documentStatus: "ready_to_generate"
       });
       tx.create(outboxRef, {
         invoiceId: billId, restaurantId, invoiceNumber,
-        email: { status: restaurant.email ? "pending_generation" : "missing_destination", destination: restaurant.email || null },
-        whatsapp: { status: "missing_customer_consent", destination: null },
-        status: "blocked_pending_delivery_setup", attempts: 0, createdAt: timestamp, updatedAt: timestamp
+        email: { status: restaurant.email ? "pending" : "missing_destination", destination: restaurant.email || null },
+        whatsapp: { status: bill.whatsappConsent === true && bill.customerPhone ? "pending" : "skipped_no_consent", destination: bill.customerPhone || null },
+        status: "pending", attempts: 0, createdAt: timestamp, updatedAt: timestamp
       });
       result = { invoiceId: billId, invoiceNumber, alreadySettled: false };
     });
