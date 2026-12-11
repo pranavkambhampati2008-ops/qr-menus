@@ -79,6 +79,7 @@ $('generateQrs').onclick=async()=>{
   requested.forEach(({id,n})=>batch.set(tablesRef.doc(id),{tableId:id,tableNumber:n,active:true,createdAt:firebase.firestore.FieldValue.serverTimestamp(),updatedAt:firebase.firestore.FieldValue.serverTimestamp(),createdBy:user.uid}));
   if(requested.length)await batch.commit();
   // Existing records are never overwritten or reactivated by QR regeneration.
+  $('qrGrid').innerHTML='';
   for(let n=start;n<=end;n++){const id=String(n).padStart(2,'0');renderQrCard(id,n,true);}
   setMsg('qrMsg','QR generation complete. Existing table IDs and URLs were preserved; '+requested.length+' new table(s) registered. Active tables: '+(activeCount+requested.length)+'.');
  }catch(e){setMsg('qrMsg','Could not register or generate QR codes: '+e.message);}
