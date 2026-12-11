@@ -1,0 +1,128 @@
+"use strict";
+
+const admin = require("firebase-admin");
+const { isSuperAdminToken } = require("../lib/admin-auth");
+
+function db() {
+  if (!admin.apps.length) {
+    if (process.env.FIRESTORE_EMULATOR_HOST) {
+      admin.initializeApp({ projectId: process.env.GCLOUD_PROJECT || "demo-qr-menus-rules" });
+    } else {
+      const raw = process.env.FIREBASE_SERVICE_ACCOUNT;
+      if (!raw) throw new Error("FIREBASE_SERVICE_ACCOUNT is not configured");
+      admin.initializeApp({ credential: admin.credential.cert(JSON.parse(raw)) });
+    }
+  }
+  return admin.firestore();
+}
+function send(res, status, body) {
+  res.status(status).setHeader("Content-Type", "application/json");
+  res.setHeader("Cache-Control", "no-store, max-age=0");
+  res.end(JSON.stringify(body));
+}
+async function requireAdmin(req) {
+  const header = req.headers?.authorization || "";
+  if (!header.startsWith("Bearer ")) throw Object.assign(new Error("Sign in with the authorised Google account and complete 2-step verification."), { status: 401 });
+  const token = await admin.auth().verifyIdToken(header.slice(7), true);
+  if (!isSuperAdminToken(token)) throw Object.assign(new Error("This account is not authorised for the Super Admin Portal. Google sign-in and Google Authenticator verification are required."), { status: 403 });
+  return token;
+}
+const stamp = () => admin.firestore.FieldValue.serverTimestamp();
+async function snapshotRows(query) {
+  const snap = await query.get();
+  return snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+}
+module.exports = async (req, res) => {
+  if (!["GET", "POST"].includes(req.method)) return send(res, 405, { error: "Method not allowed" });
+  try {
+    const token = await requireAdmin(req);
+    const store = db();
+    if (req.method === "GET") {
+      const [restaurants, subscriptions, invoices, orders, tables] = await Promise.all([
+        snapshotRows(store.collection("restaurants")),
+        snapshotRows(store.collection("subscriptions")),
+        snapshotRows(store.collection("subscriptionInvoices")),
+        snapshotRows(store.collection("orders").orderBy("createdAt", "desc").limit(100)),
+        store.collectionGroup("tables").get()
+      ]);
+      const counts = { total: restaurants.length, pending: 0, active: 0, rejected: 0, suspended: 0 };
+      restaurants.forEach(r => {
+        if (r.status === "pending") counts.pending++;
+        else if (r.status === "active") counts.active++;
+        else if (r.status === "rejected") counts.rejected++;
+        else if (["paused", "suspended"].includes(r.status)) counts.suspended++;
+      });
+      const paid = subscriptions.filter(s => s.status === "active");
+      const mrr = paid.reduce((sum, s) => sum + Number(s.baseAmountRupees || s.baseRupees || s.amountRupees || 0), 0);
+      const paidInvoices = invoices.filter(i => i.status === "paid");
+      const revenuePaise = paidInvoices.reduce((sum, i) => sum + Number(i.totalAmountPaise || 0), 0);
+      return send(res, 200, {
+        admin: { email: token.email },
+        stats: {
+          ...counts, paidSubscriptions: paid.length,
+          expiredSubscriptions: subscriptions.filter(s => ["expired", "completed", "cancelled", "suspended"].includes(s.status)).length,
+          mrr, totalQrCodes: tables.size, totalOrders: orders.length,
+          recordedRevenueRupees: Math.round(revenuePaise) / 100
+        },
+        restaurants: restaurants.map(r => ({
+          id: r.id, name: r.name || "Unnamed restaurant", city: r.city || "",
+          state: r.state || "", email: r.email || "", phone: r.phone || "",
+          contactName: r.contactName || "", status: r.status || "unknown",
+          subscriptionStatus: r.subscriptionStatus || "inactive",
+          planId: r.planId || "", createdAt: r.createdAt || null,
+          adminDecisionReason: r.adminDecisionReason || ""
+        })).sort((a,b) => String(b.createdAt?.seconds || 0).localeCompare(String(a.createdAt?.seconds || 0))),
+        subscriptions: subscriptions.map(s => ({
+          id: s.id, planId: s.planId || "", planName: s.planName || "",
+          status: s.status || "unknown", currentPeriodEnd: s.currentPeriodEnd || null
+        })),
+        recentOrders: orders.slice(0, 20).map(o => ({
+          id: o.id, restaurantName: o.restaurantName || "Restaurant",
+          total: o.total || 0, status: o.status || "unknown", createdAt: o.createdAt || null
+        }))
+      });
+    }
+
+    const { action, restaurantId, reason } = req.body || {};
+    if (typeof restaurantId !== "string" || !/^[A-Za-z0-9_-]{1,100}$/.test(restaurantId)) return send(res, 400, { error: "A valid restaurant ID is required." });
+    if (!["approve", "reject", "suspend", "reactivate"].includes(action)) return send(res, 400, { error: "Unsupported restaurant action." });
+    if (["reject", "suspend"].includes(action) && (typeof reason !== "string" || reason.trim().length < 3 || reason.trim().length > 500)) return send(res, 400, { error: "Enter a reason between 3 and 500 characters." });
+
+    const restaurantRef = store.collection("restaurants").doc(restaurantId);
+    const outcome = await store.runTransaction(async tx => {
+      const snap = await tx.get(restaurantRef);
+      if (!snap.exists) throw Object.assign(new Error("Restaurant not found."), { status: 404 });
+      const current = snap.data();
+      let nextStatus;
+      if (action === "approve") {
+        if (current.status !== "pending") throw Object.assign(new Error("Only pending restaurants can be approved."), { status: 409 });
+        nextStatus = "active";
+      } else if (action === "reject") {
+        if (current.status !== "pending") throw Object.assign(new Error("Only pending restaurants can be rejected."), { status: 409 });
+        nextStatus = "rejected";
+      } else if (action === "suspend") {
+        if (current.status !== "active") throw Object.assign(new Error("Only active restaurants can be suspended."), { status: 409 });
+        nextStatus = "paused";
+      } else {
+        if (!["paused", "suspended"].includes(current.status)) throw Object.assign(new Error("Only suspended restaurants can be reactivated."), { status: 409 });
+        nextStatus = "active";
+      }
+      tx.update(restaurantRef, {
+        status: nextStatus,
+        adminDecisionReason: reason?.trim() || (action === "approve" || action === "reactivate" ? "" : undefined),
+        adminUpdatedAt: stamp(), adminUpdatedBy: token.email, updatedAt: stamp()
+      });
+      const logRef = store.collection("adminActivityLogs").doc();
+      tx.create(logRef, {
+        action, restaurantId, restaurantName: current.name || "",
+        previousStatus: current.status, newStatus: nextStatus,
+        reason: reason?.trim() || "", adminEmail: token.email, createdAt: stamp()
+      });
+      return { restaurantId, status: nextStatus };
+    });
+    return send(res, 200, { success: true, ...outcome });
+  } catch (error) {
+    console.error("super_admin_api_error", error.message);
+    return send(res, error.status || (error.code === "auth/id-token-revoked" ? 401 : 500), { error: error.message || "Super Admin request failed." });
+  }
+};
