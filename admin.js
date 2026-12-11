@@ -2,7 +2,7 @@
 "use strict";
 const $ = id => document.getElementById(id);
 const ADMIN_EMAIL = "pranavkambhampati2008@gmail.com";
-let auth, user, adminSecret = "", latestData, idleTimer, hardTimer, activityBound = false;
+let auth, user, adminSecret = "", latestData;
 
 if (!window.FIREBASE_CONFIG) {
   $("loginMsg").textContent = "Firebase configuration is missing.";
@@ -22,7 +22,7 @@ function msg(id, text) { $(id).textContent = text || ""; }
 async function signIn() {
   msg("loginMsg", "Opening Google sign-in…");
   try {
-    await auth.setPersistence(firebase.auth.Auth.Persistence.SESSION);
+    await auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL);
     await auth.signInWithPopup(provider);
   } catch (error) {
     msg("loginMsg", error.message);
@@ -30,8 +30,6 @@ async function signIn() {
 }
 $("googleSignIn").onclick = signIn;
 $("signOut").onclick = () => {
-  clearTimeout(idleTimer);
-  clearTimeout(hardTimer);
   adminSecret = "";
   auth.signOut();
 };
@@ -39,9 +37,6 @@ $("signOut").onclick = () => {
 auth.onAuthStateChanged(async currentUser => {
   user = currentUser;
   if (!currentUser) {
-    clearTimeout(idleTimer);
-    clearTimeout(hardTimer);
-    sessionStorage.removeItem("tr_admin_last_activity");
     adminSecret = "";
     show("loginPanel");
     $("signOut").classList.add("hidden");
@@ -60,16 +55,15 @@ auth.onAuthStateChanged(async currentUser => {
 });
 
 $("unlockAdmin").onclick = async () => {
-  const candidate = $("adminSecretInput").value;
-  if (candidate.length < 16) {
-    msg("secretMsg", "Use an admin passphrase of at least 16 characters.");
+  const candidate = $("adminSecretInput").value.trim();
+  if (!/^\d{8,12}$/.test(candidate)) {
+    msg("secretMsg", "Enter your 8–12 digit administrator PIN.");
     return;
   }
   adminSecret = candidate;
   $("adminSecretInput").value = "";
   try {
-    const tokenResult = await auth.currentUser.getIdTokenResult(true);
-    startSessionLimits(Number(tokenResult.claims.auth_time || 0));
+    await auth.currentUser.getIdToken(true);
     await loadDashboard();
   } catch (error) {
     adminSecret = "";
@@ -80,37 +74,6 @@ $("unlockAdmin").onclick = async () => {
 $("adminSecretInput").addEventListener("keydown", event => {
   if (event.key === "Enter") $("unlockAdmin").click();
 });
-
-function startSessionLimits(authTime) {
-  clearTimeout(idleTimer);
-  clearTimeout(hardTimer);
-  const now = Date.now();
-  const last = Number(sessionStorage.getItem("tr_admin_last_activity") || 0);
-  const expire = () => {
-    sessionStorage.removeItem("tr_admin_last_activity");
-    clearTimeout(idleTimer);
-    clearTimeout(hardTimer);
-    auth.signOut();
-  };
-  if (last && now - last > 30 * 60 * 1000) {
-    expire();
-    return;
-  }
-  const resetIdle = () => {
-    sessionStorage.setItem("tr_admin_last_activity", String(Date.now()));
-    clearTimeout(idleTimer);
-    idleTimer = setTimeout(expire, 30 * 60 * 1000);
-  };
-  if (!activityBound) {
-    ["pointerdown", "keydown", "touchstart"].forEach(event =>
-      window.addEventListener(event, resetIdle, { passive: true })
-    );
-    activityBound = true;
-  }
-  resetIdle();
-  const remaining = 8 * 60 * 60 * 1000 - Math.max(0, Date.now() / 1000 - authTime) * 1000;
-  hardTimer = setTimeout(expire, Math.max(0, remaining));
-}
 
 async function api(method = "GET", body) {
   const token = await auth.currentUser.getIdToken();
