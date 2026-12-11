@@ -62,7 +62,7 @@ module.exports = async (req, res) => {
         stats: {
           ...counts, paidSubscriptions: paid.length,
           expiredSubscriptions: subscriptions.filter(s => ["expired", "completed", "cancelled", "suspended"].includes(s.status)).length,
-          mrr, totalQrCodes: tables.size, totalOrders: orders.length,
+          mrr, totalQrCodes: tables.docs.filter(doc => doc.data().active === true).length, totalOrders: orders.length,
           recordedRevenueRupees: Math.round(revenuePaise) / 100
         },
         restaurants: restaurants.map(r => ({
