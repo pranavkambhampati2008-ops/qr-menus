@@ -2,7 +2,6 @@
 "use strict";
 const $ = id => document.getElementById(id);
 const ADMIN_EMAIL = "pranavkambhampati2008@gmail.com";
-const ISSUER = "TableReach Admin";
 let auth, user, adminSecret = "", latestData, idleTimer, hardTimer, activityBound = false;
 
 if (!window.FIREBASE_CONFIG) {
