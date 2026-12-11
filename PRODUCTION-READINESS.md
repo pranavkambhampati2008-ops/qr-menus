@@ -1,6 +1,6 @@
 # QR Menus — production readiness gate (pilot release)
 
-Last reviewed: 2026-11-22
+Last reviewed: 2026-12-11
 
 ## Release definition
 
@@ -21,10 +21,10 @@ This release is a controlled pilot for a small number of independently verified 
 ### Identity, ownership and tenant isolation
 - [ ] Require verified email before a restaurant can publish a menu or receive orders.
 - [ ] Manually approve restaurant ownership and legal business identity before public listing / live ordering.
-- [ ] Separate account approval state from menu publication state. Current MVP uses `status` for active/paused and signup activates immediately; this must not be treated as proof of hotel ownership.
+- [ ] Separate account approval state from menu publication state. Restaurant signup creates a `pending` application; the Super Admin must approve it before the public menu is visible. Email verification and legal-entity verification are still required before accepting live customer orders.
 - [ ] Test two unrelated restaurant accounts: each can only see and modify its own profile, menu and orders.
 - [ ] Test that a manager cannot promote itself or another account to owner.
-- [ ] Add owner-only staff invitations and immediate access revocation before multi-user pilots.
+- [x] Add owner-only, expiring email-bound staff invitations and membership-based access revocation. (Code implemented; end-to-end browser acceptance test pending.)
 
 ### Order integrity
 - [x] Add server-side idempotency to order creation; browser button disabling alone does not prevent duplicate orders. (Code implemented; acceptance tests pending.)
@@ -53,13 +53,13 @@ This release is a controlled pilot for a small number of independently verified 
 - Menu preview and publish workflow, audit history and rollback of price changes.
 - Persistent carts and explicit price-change confirmation at checkout.
 - Password reset, email verification, account recovery and session management UX.
-- Table registry (active/inactive tables), QR replacement and table mapping.
+- [x] Permanent table registry with active/inactive state, stable QR identity and plan-based active-table limits. (Cross-plan acceptance test pending.)
 - GST / service-charge configuration with transparent itemised totals.
 - Allergen and dietary labels with restaurant responsibility notice.
 - Image upload/storage with type, size and content validation; avoid arbitrary third-party image URLs.
 - Multi-language menus, accessibility review and low-bandwidth handling.
 - CSV sales reports, payment reconciliation and menu-performance reports.
-- Owner-only staff invitation and role management.
+- [x] Owner-only staff invitation links, role management and membership-based revocation. (End-to-end acceptance test pending.)
 - Guest help / call-staff workflow and order correction/cancellation policy.
 
 ## P2 — enterprise hotel roadmap
