@@ -25,6 +25,7 @@ async function requireAdmin(req) {
   const header = req.headers?.authorization || "";
   if (!header.startsWith("Bearer ")) throw Object.assign(new Error("Sign in with the authorised Google account and complete 2-step verification."), { status: 401 });
   const token = await admin.auth().verifyIdToken(header.slice(7), true);
+  if (Date.now() / 1000 - Number(token.auth_time || 0) > 8 * 60 * 60) throw Object.assign(new Error("Admin session expired. Sign in again."), { status: 401 });
   if (!isSuperAdminToken(token)) throw Object.assign(new Error("This account is not authorised for the Super Admin Portal. Google sign-in and Google Authenticator verification are required."), { status: 403 });
   return token;
 }
