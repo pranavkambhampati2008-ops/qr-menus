@@ -39,6 +39,8 @@ jobs:
           node --check api/verify-payment.js
           node --check api/razorpay-webhook.js
           node --check lib/billing.js
+      - name: Run Super Admin authorization unit tests
+        run: node --test test/admin-auth.test.js
       - name: Run billing unit tests
         run: node --test test/billing.test.js
       - name: Run Firestore security rules tests
