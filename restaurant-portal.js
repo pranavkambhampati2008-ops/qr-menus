@@ -5,10 +5,10 @@ if(!window.FIREBASE_CONFIG||String(window.FIREBASE_CONFIG.apiKey).startsWith('RE
 firebase.initializeApp(window.FIREBASE_CONFIG);auth=firebase.auth();db=firebase.firestore();
 function authMode(mode){const signup=mode==='signup';$('signupFields').classList.toggle('hidden',!signup);$('loginFields').classList.toggle('hidden',signup);$('authTitle').textContent=signup?'Create your restaurant account':'Welcome back';$('showSignup').classList.toggle('secondary',!signup);$('showLogin').classList.toggle('secondary',signup);setMsg('authMsg','');}
 $('showSignup').onclick=()=>authMode('signup');$('showLogin').onclick=()=>authMode('login');
-$('signup').onclick=async()=>{try{setMsg('authMsg','Creating your account…');const name=$('restaurantName').value.trim(),email=$('signupEmail').value.trim(),password=$('signupPassword').value,contact=$('contactName').value.trim(),phone=$('phone').value.trim(),city=$('city').value.trim();if(!name||!email||password.length<8||!contact||!city)throw Error('Complete the required fields. Password must be at least 8 characters.');signupInProgress=true;const credential=await auth.createUserWithEmailAndPassword(email,password);user=credential.user;const ref=db.collection('restaurants').doc();restaurantId=ref.id;restaurant={name,contactName:contact,email,phone,city,propertyType:$('propertyType').value,ownerUid:user.uid,status:'pending',brandColor:'#c9a84c',createdAt:firebase.firestore.FieldValue.serverTimestamp(),updatedAt:firebase.firestore.FieldValue.serverTimestamp()};await ref.set(restaurant);await ref.collection('members').doc(user.uid).set({uid:user.uid,email,displayName:contact,role:'owner',createdAt:firebase.firestore.FieldValue.serverTimestamp()});await db.collection('userProfiles').doc(user.uid).set({restaurantId,createdAt:firebase.firestore.FieldValue.serverTimestamp()});signupInProgress=false;setMsg('authMsg','Restaurant created. Opening your workspace…');await loadWorkspace(user);}catch(e){signupInProgress=false;setMsg('authMsg',e.message);}};
+$('signup').onclick=async()=>{try{setMsg('authMsg','Creating your account…');const name=$('restaurantName').value.trim(),email=$('signupEmail').value.trim(),password=$('signupPassword').value,contact=$('contactName').value.trim(),phone=$('phone').value.trim(),city=$('city').value.trim();if(!name||!email||password.length<8||!contact||!city)throw Error('Complete the required fields. Password must be at least 8 characters.');signupInProgress=true;const credential=await auth.createUserWithEmailAndPassword(email,password);user=credential.user;const ref=db.collection('restaurants').doc();restaurantId=ref.id;restaurant={name,contactName:contact,email,phone,city,propertyType:$('propertyType').value,ownerUid:user.uid,status:'pending',subscriptionStatus:'inactive',brandColor:'#c9a84c',createdAt:firebase.firestore.FieldValue.serverTimestamp(),updatedAt:firebase.firestore.FieldValue.serverTimestamp()};await ref.set(restaurant);await ref.collection('members').doc(user.uid).set({uid:user.uid,email,displayName:contact,role:'owner',createdAt:firebase.firestore.FieldValue.serverTimestamp()});await db.collection('userProfiles').doc(user.uid).set({restaurantId,createdAt:firebase.firestore.FieldValue.serverTimestamp()});signupInProgress=false;setMsg('authMsg','Restaurant created. Opening your workspace…');await loadWorkspace(user);}catch(e){signupInProgress=false;setMsg('authMsg',e.message);}};
 $('login').onclick=async()=>{try{setMsg('authMsg','Signing in…');await auth.signInWithEmailAndPassword($('loginEmail').value.trim(),$('loginPassword').value);}catch(e){setMsg('authMsg',e.message);}};
 $('logout').onclick=()=>auth.signOut();
-async function loadWorkspace(u){if(stopItems)stopItems();if(stopOrders)stopOrders();const profile=await db.collection('userProfiles').doc(u.uid).get();if(!profile.exists)throw Error('No restaurant workspace is linked to this account.');restaurantId=profile.data().restaurantId;const memberSnap=await db.collection('restaurants').doc(restaurantId).collection('members').doc(u.uid).get();if(!memberSnap.exists)throw Error('Your restaurant membership could not be verified.');const snap=await db.collection('restaurants').doc(restaurantId).get();if(!snap.exists)throw Error('Restaurant profile was not found.');restaurant=snap.data();$('authView').classList.add('hidden');$('appView').classList.remove('hidden');$('logout').classList.remove('hidden');$('userLabel').textContent=u.email;$('accountRole').textContent=(memberSnap.data().role||'staff').toUpperCase();renderProfile();listenItems();listenOrders();listenTables();mountOperations();}
+async function loadWorkspace(u){if(stopItems)stopItems();if(stopOrders)stopOrders();const profile=await db.collection('userProfiles').doc(u.uid).get();if(!profile.exists)throw Error('No restaurant workspace is linked to this account.');restaurantId=profile.data().restaurantId;const memberSnap=await db.collection('restaurants').doc(restaurantId).collection('members').doc(u.uid).get();if(!memberSnap.exists)throw Error('Your restaurant membership could not be verified.');const snap=await db.collection('restaurants').doc(restaurantId).get();if(!snap.exists)throw Error('Restaurant profile was not found.');restaurant=snap.data();$('authView').classList.add('hidden');$('appView').classList.remove('hidden');$('logout').classList.remove('hidden');$('userLabel').textContent=u.email;$('accountRole').textContent=(memberSnap.data().role||'staff').toUpperCase();renderProfile();listenItems();listenOrders();listenTables();mountOperations();loadSubscription();}
 auth.onAuthStateChanged(async u=>{user=u;if(signupInProgress)return;if(!u){if(stopItems)stopItems();if(stopOrders)stopOrders();$('authView').classList.remove('hidden');$('appView').classList.add('hidden');$('logout').classList.add('hidden');$('userLabel').textContent='';return;}try{await loadWorkspace(u);}catch(e){setMsg('authMsg',e.message);await auth.signOut();}});
 function renderProfile(){$('welcome').textContent=restaurant.name;$('profileLine').textContent=[restaurant.propertyType,restaurant.city,restaurant.email,restaurant.status==='pending'?'APPROVAL PENDING · NOT PUBLICLY VISIBLE':null].filter(Boolean).join(' · ');$('editRestaurantName').value=restaurant.name||'';$('brandColor').value=restaurant.brandColor||'#c9a84c';$('menuStatus').value=restaurant.status||'pending';$('menuStatus').disabled=restaurant.status==='pending';$('menuLink').textContent='Dine-in links are table-specific. Register tables and generate QR codes in the Table QR Codes section; do not share a generic menu URL for ordering.';}
 function listenItems(){stopItems=db.collection('restaurants').doc(restaurantId).collection('menuItems').onSnapshot(s=>{items=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(a.category||'').localeCompare(b.category||'')||(a.name||'').localeCompare(b.name||''));$('itemCount').textContent=items.length;$('availableCount').textContent=items.filter(x=>x.available!==false).length;renderItems();},e=>setMsg('menuMsg',e.message));}
@@ -41,7 +41,7 @@ function renderTableRegistry(){
   toggle.onclick=async()=>{
    if(t.active&&!confirm('Deactivate Table '+t.tableId+'? Its printed QR will remain the same but customers will not be able to order until reactivated.'))return;
    toggle.disabled=true;
-   try{await db.collection('restaurants').doc(restaurantId).collection('tables').doc(t.id).update({active:!t.active,updatedAt:firebase.firestore.FieldValue.serverTimestamp()});setMsg('qrMsg','Table '+t.tableId+' '+(t.active?'deactivated':'reactivated')+'. Its QR identity has not changed.');}
+   try{const token=await user.getIdToken();const response=await fetch('/api/tables',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},body:JSON.stringify({action:'setActive',tableId:t.tableId,active:!t.active})});const data=await response.json();if(!response.ok)throw Error(data.error||'Table update failed');setMsg('qrMsg','Table '+t.tableId+' '+(t.active?'deactivated':'reactivated')+'. Its QR identity has not changed.');}
    catch(e){setMsg('qrMsg','Could not update table: '+e.message);toggle.disabled=false;}
   };
   const print=document.createElement('button');print.className='secondary';print.textContent='Show QR';print.onclick=()=>renderQrCard(t.tableId,t.tableNumber);
@@ -65,27 +65,57 @@ $('generateQrs').onclick=async()=>{
  if(!Number.isInteger(start)||!Number.isInteger(end)||start<1||end>999||end<start||end-start>49){setMsg('qrMsg','Choose a valid table range (up to 50 tables at once).');return;}
  const button=$('generateQrs');button.disabled=true;setMsg('qrMsg','Checking permanent table identities and active QR allowance…');
  try{
-  const ref=db.collection('restaurants').doc(restaurantId),tablesRef=ref.collection('tables');
-  const snapshot=await tablesRef.get(),existing=new Map(snapshot.docs.map(d=>[d.id,d.data()]));
-  const activeCount=snapshot.docs.filter(d=>d.data().active===true).length;
-  const planId=restaurant.planId||restaurant.subscription?.planId||'starter';
-  const limits={starter:7,professional:11,premium:Infinity};
-  const limit=limits[planId]??7;
-  const requested=[];
-  for(let n=start;n<=end;n++){const id=String(n).padStart(2,'0');if(!existing.has(id))requested.push({id,n});}
-  const activeRequested=requested.length;
-  if(activeCount+activeRequested>limit)throw Error('Your '+planId+' plan allows '+(limit===Infinity?'unlimited':limit)+' active QR tables. You currently have '+activeCount+' active tables and this request would add '+activeRequested+'. Deactivate unused tables or upgrade your plan.');
-  const batch=db.batch();
-  requested.forEach(({id,n})=>batch.set(tablesRef.doc(id),{tableId:id,tableNumber:n,active:true,createdAt:firebase.firestore.FieldValue.serverTimestamp(),updatedAt:firebase.firestore.FieldValue.serverTimestamp(),createdBy:user.uid}));
-  if(requested.length)await batch.commit();
+  const numbers=Array.from({length:end-start+1},(_,i)=>start+i),token=await user.getIdToken();
+  const response=await fetch('/api/tables',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},body:JSON.stringify({action:'register',tableNumbers:numbers})});
+  const data=await response.json();if(!response.ok)throw Error(data.error||'Table registration failed');
   // Existing records are never overwritten or reactivated by QR regeneration.
   $('qrGrid').innerHTML='';
   for(let n=start;n<=end;n++){const id=String(n).padStart(2,'0');renderQrCard(id,n,true);}
-  setMsg('qrMsg','QR generation complete. Existing table IDs and URLs were preserved; '+requested.length+' new table(s) registered. Active tables: '+(activeCount+requested.length)+'.');
+  setMsg('qrMsg','QR generation complete. Existing table IDs and URLs were preserved; '+data.created+' new table(s) registered. Active tables: '+data.activeCount+'.');
  }catch(e){setMsg('qrMsg','Could not register or generate QR codes: '+e.message);}
  finally{button.disabled=false;}
 };
 $('copyMenu').onclick=()=>{document.getElementById('generateQrs').scrollIntoView({behavior:'smooth',block:'center'});setMsg('menuMsg','Generate a separate QR code for each registered table. Each QR opens the correct dine-in ordering page.');};
+
+let stopSubscription=null,stopInvoices=null,subscriptionBound=false;
+function loadSubscription(){
+ if(stopSubscription)stopSubscription();
+ stopSubscription=db.collection('subscriptions').doc(restaurantId).onSnapshot(s=>{
+  const status=s.exists?s.data().status:'not_started',plan=s.exists?s.data().planName:'No plan selected';
+  const statusEl=$('subscriptionStatus');if(statusEl)statusEl.textContent=plan+' · '+String(status).replace(/_/g,' ').toUpperCase();
+  const note=$('subscriptionNote');if(note)note.textContent=status==='active'?'Your subscription is active. QR tables and restaurant operations are enabled.':status==='past_due'?'Payment is overdue. Complete renewal to restore operations.':status==='suspended'?'Subscription suspended. Renew to restore restaurant operations.':'Choose a plan and complete Razorpay test checkout to activate this preview account.';
+  if(s.exists&&s.data().status==='active')restaurant.planId=s.data().planId;
+ },e=>{if($('subscriptionNote'))$('subscriptionNote').textContent='Subscription status unavailable: '+e.message;});
+ if(stopInvoices)stopInvoices();
+ stopInvoices=db.collection('subscriptionInvoices').where('restaurantId','==',restaurantId).onSnapshot(s=>{
+  const root=$('subscriptionInvoices');if(!root)return;root.innerHTML='';
+  if(!s.size){root.textContent='No subscription invoices yet.';return;}
+  s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.createdAt?.toMillis?.()||0)-(a.createdAt?.toMillis?.()||0)).forEach(inv=>{
+   const row=document.createElement('div');row.className='ops-row';const info=document.createElement('div'),name=document.createElement('strong'),meta=document.createElement('small');
+   name.textContent=(inv.planName||inv.planId||'TableReach plan')+' · ₹'+(Number(inv.totalAmountPaise||0)/100).toFixed(2);
+   meta.textContent='Paid · GST '+Number(inv.gstRate||18)+'% · '+(inv.createdAt?.toDate?.().toLocaleDateString('en-IN')||'Date pending');
+   info.append(name,meta);row.append(info);root.appendChild(row);
+  });
+ },e=>{$('subscriptionInvoices').textContent='Invoices unavailable: '+e.message;});
+ if(subscriptionBound)return;subscriptionBound=true;
+ ['starter','professional','premium'].forEach(planId=>{
+  const button=$('subscribe'+planId[0].toUpperCase()+planId.slice(1));if(button)button.onclick=()=>startSubscription(planId);
+ });
+}
+async function startSubscription(planId){
+ const button=$('subscribe'+planId[0].toUpperCase()+planId.slice(1));if(button)button.disabled=true;
+ try{
+  if(typeof Razorpay==='undefined')throw Error('Razorpay Checkout did not load. Refresh and try again.');
+  const token=await user.getIdToken(),response=await fetch('/api/billing/create-subscription',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},body:JSON.stringify({planId})});
+  const data=await response.json();if(!response.ok)throw Error(data.error||'Could not start checkout.');
+  const checkout=new Razorpay({key:data.keyId,subscription_id:data.subscriptionId,name:'TableReach',description:data.planName+' monthly subscription',prefill:{name:restaurant.contactName||'',email:restaurant.email||''},notes:{restaurantId,planId},theme:{color:'#d9b46c'},handler:async result=>{
+   try{const verify=await fetch('/api/billing/verify-checkout',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},body:JSON.stringify({subscriptionId:data.subscriptionId,paymentId:result.razorpay_payment_id,signature:result.razorpay_signature})});const verified=await verify.json();if(!verify.ok)throw Error(verified.error||'Verification failed');$('subscriptionNote').textContent='Checkout signature verified. Waiting for Razorpay webhook confirmation before enabling service.';}catch(e){$('subscriptionNote').textContent='Checkout completed but verification needs attention: '+e.message;}
+  },modal:{ondismiss:()=>{$('subscriptionNote').textContent='Checkout closed. No activation is assumed until a verified Razorpay webhook arrives.';}}});
+  checkout.open();
+  $('subscriptionNote').textContent='Razorpay test checkout opened. Base price ₹'+data.baseAmount+' + GST '+data.gstRate+'% (₹'+data.gstAmount+') = ₹'+data.totalAmount+' per month.';
+ }catch(e){$('subscriptionNote').textContent=e.message;}
+ finally{if(button)button.disabled=false;}
+}
 
 let stopRequests=null,stopBills=null,stopMembers=null,operationMounted=false;
 function mountOperations(){
