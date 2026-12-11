@@ -26,7 +26,7 @@ The Super Admin interface is served at `/admin.html` on the private preview bran
 ## Vercel prerequisites
 
 - `FIREBASE_SERVICE_ACCOUNT` must contain the Firebase service-account JSON.
-- Add `ADMIN_PORTAL_SECRET_HASH` to the Preview environment only; keep it server-side.
+- `ADMIN_PORTAL_SECRET_HASH` is optional when using the in-portal first-run setup. If you choose to provision a hash externally, add it to the Preview environment only; keep it server-side. When present, it overrides the Firestore-stored PIN hash and disables first-run setup.
 - Keep Vercel preview protection enabled. Do not promote to production or attach a public domain without explicit approval.
 
 ## Current feature coverage
