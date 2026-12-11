@@ -5,27 +5,39 @@ The Super Admin interface is served at `/admin.html`. It is a private preview fe
 ## Access model
 
 - One allowlisted identity: `pranavkambhampati2008@gmail.com`.
-- Google Sign-In is the first factor.
-- Firebase Authentication TOTP MFA is the second factor; use Google Authenticator.
-- The API verifies Firebase ID tokens server-side, requires the exact email, verified email, Google as the first provider, a `totp` second-factor claim, an authentication age under eight hours, and a server-tracked inactivity window of 30 minutes.
-- The browser uses session-only persistence and signs out after 30 minutes of inactivity or eight hours maximum. The API independently enforces the 30-minute inactivity window and eight-hour absolute authentication lifetime.
-- No admin signup or client-side admin privilege is available.
+- Google Sign-In is the authentication provider; the backend requires that exact verified email and the Google provider claim.
+- Admin registration and additional admin accounts are disabled. Other Google accounts may authenticate with Firebase, but the Super Admin API rejects them.
+- A separate high-entropy admin passphrase is required on every admin API request. The server stores only a scrypt hash in `ADMIN_PORTAL_SECRET_HASH`; the browser keeps the passphrase in memory only and clears it on sign-out/page reload.
+- Generate a hash locally with Node.js:
+  ```js
+  const crypto = require("node:crypto");
+  const salt = crypto.randomBytes(16).toString("hex");
+  const passphrase = process.argv[2];
+  if (!passphrase || passphrase.length < 16) throw new Error("Use a unique passphrase of at least 16 characters");
+  crypto.scrypt(passphrase, salt, 64, (err, key) => {
+    if (err) throw err;
+    console.log(salt + ":" + key.toString("hex"));
+  });
+  ```
+  Save that snippet as a local file such as `make-admin-hash.js`, run `node make-admin-hash.js "YOUR-UNIQUE-LONG-PASSPHRASE"`, then add the printed value to Vercel as the server-only environment variable `ADMIN_PORTAL_SECRET_HASH`. Do not commit the passphrase or hash to Git, browser code, or Firebase config. Rotate it by generating and setting a new hash.
+- The API verifies Firebase ID tokens server-side, requires authentication age under eight hours, and maintains a 30-minute inactivity window in Firestore.
+- The browser uses session-only Firebase persistence and signs out after 30 minutes inactivity or eight hours maximum. The API independently enforces these limits.
 - All privileged reads and writes go through `/api/admin` using Firebase Admin SDK. The client never writes approval status or audit records directly.
 - Restaurant decisions are written to `adminActivityLogs`.
 
-## Firebase prerequisites (not configured by this code commit)
+## Firebase prerequisites
 
 1. In Firebase Authentication, enable Google as a sign-in provider.
-2. Enable Firebase Authentication with Identity Platform and enable TOTP MFA for the project. TOTP MFA requires Identity Platform; enabling the provider is a project-level configuration step.
-3. Ensure the Google account above is verified and can sign in to this Firebase project.
-4. Add the deployed host to Firebase Authentication's authorised domains.
-5. Confirm the Firebase Web App config in `firebase-config.js` is the intended project config.
+2. Ensure the allowlisted Google account above is verified and can sign in to this Firebase project.
+3. Add the deployed host to Firebase Authentication's authorised domains.
+4. Confirm the Firebase Web App config in `firebase-config.js` is the intended project config.
+5. Identity Platform upgrade and Firebase TOTP MFA are **not required** for this single-account-plus-passphrase design.
 
 ## Vercel prerequisites
 
-- The API requires the existing `FIREBASE_SERVICE_ACCOUNT` environment variable containing the Firebase service-account JSON.
-- Keep the value server-side only. Never add it to `firebase-config.js`, browser code, Git, or client build variables.
-- The preview project currently has Vercel SSO protection enabled for all deployments. Preserve that protection.
+- The API requires `FIREBASE_SERVICE_ACCOUNT` containing the Firebase service-account JSON.
+- Add `ADMIN_PORTAL_SECRET_HASH` as a server-only Vercel environment variable for the private preview environment. Never expose either secret in client-side variables.
+- Keep the preview project's Vercel SSO protection enabled.
 - This feature branch is not a production promotion. Do not disable preview protection or attach a public production domain.
 
 ## Current feature coverage
@@ -37,9 +49,9 @@ The Super Admin interface is served at `/admin.html`. It is a private preview fe
 
 ## Known limitations before production
 
-- Dashboard reads whole restaurant, subscription, and invoice collections and counts all table documents; this is an MVP aggregation strategy and should be replaced with maintained aggregate documents/pagination before scale.
+- Dashboard reads whole restaurant, subscription, and invoice collections and counts all table documents; replace with maintained aggregate documents/pagination before scale.
 - Order count currently represents the latest 100 orders fetched, not lifetime orders.
 - MRR is estimated from active subscription base amounts; it is not a reconciled accounting ledger.
 - Payment verification, subscription extension, plan changes, notifications, support tickets, festival administration, platform emergency switches, and detailed audit-log viewer are not yet implemented.
-- TOTP enrollment cannot work until the Firebase project-level Identity Platform configuration is enabled and verified.
+- The passphrase is a shared secret, not phishing-resistant MFA. Use a unique random passphrase, retain Vercel preview SSO protection, enable Google account 2-Step Verification, and rotate the passphrase if exposed.
 - Run the full CI suite and perform private browser testing before considering a release.
