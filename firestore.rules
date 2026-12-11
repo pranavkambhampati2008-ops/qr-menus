@@ -14,7 +14,10 @@ service cloud.firestore {
     function canManage(rid) {
       return isMember(rid) && memberRole(rid) in ['owner', 'manager'];
     }
-    function hasActiveSubscription(rid) {\n      let restaurant = get(/databases/$(database)/documents/restaurants/$(rid)).data;\n      return !('subscriptionStatus' in restaurant) || restaurant.subscriptionStatus == 'active';\n    }\n    function isOwner(rid) {
+    function hasActiveSubscription(rid) {
+      let restaurant = get(/databases/$(database)/documents/restaurants/$(rid)).data;
+      return !('subscriptionStatus' in restaurant) || restaurant.subscriptionStatus == 'active';
+    }\n    function isOwner(rid) {
       return isMember(rid) && memberRole(rid) == 'owner';
     }
     function isAssignedStaff(rid) {
@@ -109,7 +112,7 @@ service cloud.firestore {
       }
 
       match /menuItems/{itemId} {
-        allow read: if get(/databases/$(database)/documents/restaurants/$(rid)).data.status == 'active' || isMember(rid);
+        allow read: if (get(/databases/$(database)/documents/restaurants/$(rid)).data.status == 'active' && hasActiveSubscription(rid)) || isMember(rid);
         allow create, update: if canManage(rid)
           && request.resource.data.keys().hasOnly([
             'name', 'category', 'price', 'available', 'description',
@@ -131,6 +134,21 @@ service cloud.firestore {
           && request.resource.data.imageUrl.size() <= 2048;
         allow delete: if canManage(rid);
       }
+    }
+
+    match /subscriptions/{rid} {
+      allow read: if isMember(rid);
+      allow create, update, delete: if false;
+    }
+    match /subscriptionInvoices/{invoiceId} {
+      allow read: if resource.data.restaurantId is string && isMember(resource.data.restaurantId);
+      allow create, update, delete: if false;
+    }
+    match /systemBillingPlans/{planId} {
+      allow read, write: if false;
+    }
+    match /razorpayWebhookEvents/{eventId} {
+      allow read, write: if false;
     }
 
     match /userProfiles/{uid} {
