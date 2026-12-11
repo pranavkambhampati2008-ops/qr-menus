@@ -29,3 +29,17 @@ test("WhatsApp destination must be a valid international phone number", () => {
   assert.equal(normalizePhone("9876543210"), "");
   assert.equal(normalizePhone("+0123456789"), "");
 });
+
+test("large paid bills paginate instead of truncating line items", () => {
+  const items = Array.from({ length: 120 }, (_, index) => ({
+    name: "Dish " + index, quantity: 1, unitPrice: 10, lineTotal: 10
+  }));
+  const pdf = buildInvoicePdf({
+    invoiceNumber: "TR-R1-000002", restaurantName: "Test Restaurant",
+    tableId: "02", paymentMethod: "cash", subtotal: 1200, total: 1200,
+    orders: [{ items }]
+  }).toString("ascii");
+  assert.ok(pdf.includes("Dish 0"));
+  assert.ok(pdf.includes("Dish 119"));
+  assert.ok((pdf.match(/\\/Type \\/Page /g) || []).length >= 2);
+});
