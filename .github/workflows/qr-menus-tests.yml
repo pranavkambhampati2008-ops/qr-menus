@@ -23,7 +23,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
       - name: Set up Java for Firebase Emulator
         uses: actions/setup-java@v4
         with:
@@ -39,7 +39,8 @@ jobs:
           node --check api/bills/retry-delivery.js
           node --check api/team.js
           node --check api/tables.js
-          node --check api/billing/plans.js
+          node --check api/billing/create-subscription.js
+          node --check api/billing/webhook.js
           node --check staff-join.js
           node --check greetings-portal.js
           node --check lib/invoice-delivery.js
@@ -49,8 +50,6 @@ jobs:
           node --check restaurant-portal.js
           node --check api/orders.js
           node --check api/service-requests.js
-          node --check api/verify-payment.js
-          node --check api/razorpay-webhook.js
           node --check lib/billing.js
       - name: Run team invitation authorization unit tests
         run: node --test test/team.test.js
