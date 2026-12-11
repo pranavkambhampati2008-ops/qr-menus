@@ -193,6 +193,8 @@ function renderRestaurants() {
       button.onclick = () => performAction(restaurant, action);
       actions.append(button);
     };
+    addAction("Edit", "edit", "secondary");
+    if (restaurant.status !== "removed") addAction("Remove", "remove", "danger");
     if (restaurant.status === "pending") {
       addAction("Approve", "approve", "good");
       addAction("Reject", "reject", "danger");
@@ -208,7 +210,40 @@ function renderRestaurants() {
     $("restaurantRows").append(tr);
   }
 }
+$("addRestaurant").onclick = async () => {
+  const fields = {};
+  for (const [key,label] of [["name","Restaurant name"],["email","Owner / business email"],["contactName","Contact person"],["phone","Phone"],["city","City / locality"],["state","State"]]) {
+    const value = prompt(label + (["name","email"].includes(key) ? " (required)" : " (optional)") + ":");
+    if (value === null) return;
+    fields[key] = value.trim();
+  }
+  if (!fields.name || !/^\\S+@\\S+\\.\\S+$/.test(fields.email)) { alert("Enter a restaurant name and valid email."); return; }
+  if (!confirm("Create as Pending approval? The owner must complete account sign-in/linking before using the portal.")) return;
+  try { await api("POST",{action:"add-restaurant",fields}); await loadDashboard(); msg("restaurantMsg","Restaurant added as pending approval."); }
+  catch(error) { msg("restaurantMsg",error.message); }
+};
 async function performAction(restaurant, action) {
+  if (action === "edit") {
+    const fields = {};
+    for (const [key,label] of [["name","Restaurant name"],["contactName","Contact person"],["email","Business email"],["phone","Phone"],["city","City / locality"],["state","State"]]) {
+      const value = prompt(label + ":", restaurant[key] || "");
+      if (value === null) return;
+      fields[key] = value.trim();
+    }
+    if (!fields.name || !/^\\S+@\\S+\\.\\S+$/.test(fields.email)) { alert("Restaurant name and valid email are required."); return; }
+    try { await api("POST",{action:"edit-restaurant",restaurantId:restaurant.id,fields}); await loadDashboard(); msg("restaurantMsg","Restaurant details updated."); }
+    catch(error) { msg("restaurantMsg",error.message); }
+    return;
+  }
+  if (action === "remove") {
+    const confirmText = prompt("This archives the restaurant while preserving orders, invoices and permanent QR records. Type REMOVE to continue:");
+    if (confirmText !== "REMOVE") return;
+    const reason = prompt("Reason for removal (minimum 3 characters):");
+    if (reason === null || reason.trim().length < 3) return;
+    try { await api("POST",{action:"remove-restaurant",restaurantId:restaurant.id,reason:reason.trim()}); await loadDashboard(); msg("restaurantMsg","Restaurant archived; historical records preserved."); }
+    catch(error) { msg("restaurantMsg",error.message); }
+    return;
+  }
   let reason = "";
   if (["reject", "suspend"].includes(action)) {
     reason = prompt("Enter the reason for " + action + "ing " + restaurant.name + ":");
