@@ -227,3 +227,9 @@ module.exports = async (req, res) => {
     return send(res, error.status || (error.code === "auth/id-token-revoked" ? 401 : 500), { error: error.message || "Super Admin request failed." });
   }
 };
+
+// Shared, server-side helpers for additional protected Super Admin endpoints.
+module.exports.db = db;
+module.exports.requireAdmin = requireAdmin;
+module.exports.send = send;
+module.exports.stamp = stamp;
