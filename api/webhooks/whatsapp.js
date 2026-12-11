@@ -55,7 +55,9 @@ module.exports = async (req,res) => {
         if (!status.id || !["sent","delivered","read","failed"].includes(status.status)) continue;
         const matches = await db.collection("invoiceDeliveryOutbox").where("whatsapp.providerId","==",status.id).limit(5).get();
         for (const doc of matches.docs) {
+          const current = doc.data().whatsapp?.status;
           const next = status.status === "read" || status.status === "delivered" ? "delivered" : status.status;
+          if (current === "delivered" && next !== "delivered") continue;
           const patch = {
             "whatsapp.status": next,
             "whatsapp.webhookStatus": status.status,
