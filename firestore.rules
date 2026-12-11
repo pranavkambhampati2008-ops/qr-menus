@@ -148,7 +148,9 @@ service cloud.firestore {
     match /invoiceDeliveryOutbox/{invoiceId} {
       allow read, write: if false;
     }
-    match /teamInvites/{inviteId} {\n      allow read, write: if false;\n    }\n    match /systemBillingPlans/{planId} {
+    match /teamInvites/{inviteId} {
+      allow read, write: if false;
+    }\n    match /systemBillingPlans/{planId} {
       allow read, write: if false;
     }
     match /razorpayWebhookEvents/{eventId} {
