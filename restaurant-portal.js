@@ -18,10 +18,72 @@ $('newItem').onclick=()=>openEditor(null);$('cancelItem').onclick=$('cancelItem2
 $('saveItem').onclick=async()=>{try{const name=$('itemName').value.trim(),category=$('itemCategory').value.trim(),price=Number($('itemPrice').value);if(!name||!category||!Number.isInteger(price)||price<1||price>200000)throw Error('Enter a dish name, category and whole-number price from ₹1 to ₹2,00,000.');const data={name,category,price,available:$('itemAvailable').value==='true',description:$('itemDescription').value.trim(),imageUrl:$('itemImage').value.trim(),updatedAt:firebase.firestore.FieldValue.serverTimestamp()};const col=db.collection('restaurants').doc(restaurantId).collection('menuItems');if(editingId)await col.doc(editingId).update(data);else await col.add({...data,createdAt:firebase.firestore.FieldValue.serverTimestamp()});$('itemEditor').classList.add('hidden');setMsg('menuMsg','Menu saved. Your public QR menu is updating live.');}catch(e){setMsg('itemMsg',e.message);}};
 $('saveProfile').onclick=async()=>{try{const name=$('editRestaurantName').value.trim();if(!name)throw Error('Restaurant name is required.');await db.collection('restaurants').doc(restaurantId).update({name,brandColor:$('brandColor').value,status:$('menuStatus').value,updatedAt:firebase.firestore.FieldValue.serverTimestamp()});restaurant.name=name;restaurant.brandColor=$('brandColor').value;restaurant.status=$('menuStatus').value;renderProfile();setMsg('menuMsg',restaurant.status==='pending'?'Profile saved. Your restaurant is pending review; the public menu remains hidden until approval.':'Restaurant settings updated.');}catch(e){setMsg('menuMsg',e.message);}};
 
-function listenTables(){db.collection('restaurants').doc(restaurantId).collection('tables').onSnapshot(s=>{$('tableCount').textContent=s.size;},e=>{setMsg('qrMsg','Table registry unavailable: '+e.message);});}
+let registeredTables=[];
+function listenTables(){
+ db.collection('restaurants').doc(restaurantId).collection('tables').onSnapshot(s=>{
+  registeredTables=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(a.tableNumber||0)-(b.tableNumber||0));
+  const active=registeredTables.filter(t=>t.active===true).length;
+  $('tableCount').textContent=active;
+  renderTableRegistry();
+ },e=>{setMsg('qrMsg','Table registry unavailable: '+e.message);});
+}
+function renderTableRegistry(){
+ const root=$('tableRegistry');if(!root)return;root.innerHTML='';
+ if(!registeredTables.length){root.textContent='No tables registered yet.';return;}
+ registeredTables.forEach(t=>{
+  const row=document.createElement('div');row.className='ops-row';
+  const info=document.createElement('div'),name=document.createElement('strong'),meta=document.createElement('small');
+  name.textContent='Table '+String(t.tableNumber||t.tableId).padStart(2,'0');
+  meta.textContent=(t.active?'Active · QR remains permanent':'Deactivated · QR remains registered');
+  info.append(name,meta);
+  const actions=document.createElement('div');actions.className='actions';
+  const toggle=document.createElement('button');toggle.className='secondary';toggle.textContent=t.active?'Deactivate':'Reactivate';
+  toggle.onclick=async()=>{
+   if(t.active&&!confirm('Deactivate Table '+t.tableId+'? Its printed QR will remain the same but customers will not be able to order until reactivated.'))return;
+   toggle.disabled=true;
+   try{await db.collection('restaurants').doc(restaurantId).collection('tables').doc(t.id).update({active:!t.active,updatedAt:firebase.firestore.FieldValue.serverTimestamp()});setMsg('qrMsg','Table '+t.tableId+' '+(t.active?'deactivated':'reactivated')+'. Its QR identity has not changed.');}
+   catch(e){setMsg('qrMsg','Could not update table: '+e.message);toggle.disabled=false;}
+  };
+  const print=document.createElement('button');print.className='secondary';print.textContent='Show QR';print.onclick=()=>renderQrCard(t.tableId,t.tableNumber);
+  actions.append(toggle,print);row.append(info,actions);root.appendChild(row);
+ });
+}
+function renderQrCard(tableId,tableNumber){
+ if(typeof QRCode==='undefined')return;
+ const root=$('qrGrid');root.innerHTML='';
+ const url=location.origin+'/restaurant-menu.html?restaurant='+encodeURIComponent(restaurantId)+'&table='+encodeURIComponent(tableId);
+ const card=document.createElement('div'),title=document.createElement('h4'),canvas=document.createElement('div'),link=document.createElement('a');
+ card.className='qr';title.textContent='Table '+String(tableNumber||tableId).padStart(2,'0');link.textContent='Download same permanent QR';link.download='table-'+tableId+'-qr.png';
+ card.append(title,canvas,link);root.appendChild(card);new QRCode(canvas,{text:url,width:130,height:130,correctLevel:QRCode.CorrectLevel.H});
+ setTimeout(()=>{const img=canvas.querySelector('img'),cv=canvas.querySelector('canvas');link.href=img?.src||(cv?cv.toDataURL('image/png'):'#');},150);
+}
 function listenOrders(){stopOrders=db.collection('orders').where('restaurantId','==',restaurantId).onSnapshot(s=>{const docs=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.createdAt?.toMillis?.()||0)-(a.createdAt?.toMillis?.()||0));$('orderCount').textContent=docs.length;renderOrders(docs);},e=>{$('ordersList').textContent='Orders unavailable: '+e.message;});}
 function renderOrders(orders){const root=$('ordersList');root.innerHTML='';if(!orders.length){root.textContent='No dine-in orders received yet.';return;}orders.slice(0,30).forEach(o=>{const row=document.createElement('div');row.className='item';const left=document.createElement('div');const h=document.createElement('strong');h.textContent='Table '+o.tableId+' · '+o.id.slice(0,8);const info=document.createElement('div');info.className='muted';info.textContent=(o.items||[]).map(i=>i.quantity+' × '+i.name).join(', ')+' · ₹'+o.total+' · '+o.paymentMethod+' / '+o.paymentStatus;const status=document.createElement('div');status.className='muted';status.textContent='Status: '+o.status;left.append(h,info,status);const select=document.createElement('select');const transitions={new:['accepted','cancelled'],accepted:['preparing','cancelled'],preparing:['ready','cancelled'],ready:['completed','cancelled']};const allowed=transitions[o.status]||[];const current=document.createElement('option');current.value=o.status;current.textContent=o.status==='awaiting_payment'?'Awaiting payment':o.status;select.appendChild(current);allowed.forEach(v=>{const op=document.createElement('option');op.value=v;op.textContent=v;select.appendChild(op);});select.disabled=allowed.length===0;select.onchange=async()=>{try{await db.collection('orders').doc(o.id).update({status:select.value,updatedAt:firebase.firestore.FieldValue.serverTimestamp()});}catch(e){setMsg('menuMsg','Order status was not changed: '+e.message);select.value=o.status;}};row.append(left,select);root.appendChild(row);});}
-$('generateQrs').onclick=async()=>{if(typeof QRCode==='undefined'){setMsg('qrMsg','QR generator library did not load. Refresh the page and try again; if this persists, the CDN is blocked.');return;}const start=Number($('tableStart').value),end=Number($('tableEnd').value);if(!Number.isInteger(start)||!Number.isInteger(end)||start<1||end>999||end<start||end-start>49){setMsg('qrMsg','Choose a valid table range (up to 50 tables at once).');return;}const button=$('generateQrs');button.disabled=true;setMsg('qrMsg','Registering tables securely…');try{const restaurantRef=db.collection('restaurants').doc(restaurantId);const batch=db.batch();for(let n=start;n<=end;n++){const tableId=String(n).padStart(2,'0');batch.set(restaurantRef.collection('tables').doc(tableId),{tableId,tableNumber:n,active:true,updatedAt:firebase.firestore.FieldValue.serverTimestamp(),createdBy:user.uid},{merge:true});}await batch.commit();const root=$('qrGrid');root.innerHTML='';for(let n=start;n<=end;n++){const table=String(n).padStart(2,'0'),url=location.origin+'/restaurant-menu.html?restaurant='+encodeURIComponent(restaurantId)+'&table='+table,card=document.createElement('div'),title=document.createElement('h4'),canvas=document.createElement('div'),link=document.createElement('a');card.className='qr';title.textContent='Table '+table;link.textContent='Download QR';link.download='table-'+table+'-qr.png';card.append(title,canvas,link);root.appendChild(card);new QRCode(canvas,{text:url,width:130,height:130,correctLevel:QRCode.CorrectLevel.H});setTimeout(()=>{const img=canvas.querySelector('img'),cv=canvas.querySelector('canvas');link.href=img?.src||(cv?cv.toDataURL('image/png'):'#');},150);} $('tableCount').textContent=end-start+1;setMsg('qrMsg','Registered '+(end-start+1)+' tables and generated their QR codes.');}catch(e){setMsg('qrMsg','Could not register tables or generate QR codes: '+e.message);}finally{button.disabled=false;}};
+$('generateQrs').onclick=async()=>{
+ if(typeof QRCode==='undefined'){setMsg('qrMsg','QR generator library did not load. Refresh and try again.');return;}
+ const start=Number($('tableStart').value),end=Number($('tableEnd').value);
+ if(!Number.isInteger(start)||!Number.isInteger(end)||start<1||end>999||end<start||end-start>49){setMsg('qrMsg','Choose a valid table range (up to 50 tables at once).');return;}
+ const button=$('generateQrs');button.disabled=true;setMsg('qrMsg','Checking permanent table identities and active QR allowance…');
+ try{
+  const ref=db.collection('restaurants').doc(restaurantId),tablesRef=ref.collection('tables');
+  const snapshot=await tablesRef.get(),existing=new Map(snapshot.docs.map(d=>[d.id,d.data()]));
+  const activeCount=snapshot.docs.filter(d=>d.data().active===true).length;
+  const planId=restaurant.planId||restaurant.subscription?.planId||'starter';
+  const limits={starter:7,professional:11,premium:Infinity};
+  const limit=limits[planId]??7;
+  const requested=[];
+  for(let n=start;n<=end;n++){const id=String(n).padStart(2,'0');if(!existing.has(id))requested.push({id,n});}
+  const activeRequested=requested.length;
+  if(activeCount+activeRequested>limit)throw Error('Your '+planId+' plan allows '+(limit===Infinity?'unlimited':limit)+' active QR tables. You currently have '+activeCount+' active tables and this request would add '+activeRequested+'. Deactivate unused tables or upgrade your plan.');
+  const batch=db.batch();
+  requested.forEach(({id,n})=>batch.create(tablesRef.doc(id),{tableId:id,tableNumber:n,active:true,createdAt:firebase.firestore.FieldValue.serverTimestamp(),updatedAt:firebase.firestore.FieldValue.serverTimestamp(),createdBy:user.uid}));
+  if(requested.length)await batch.commit();
+  // Existing records are never overwritten or reactivated by QR regeneration.
+  for(let n=start;n<=end;n++){const id=String(n).padStart(2,'0');renderQrCard(id,n);}
+  setMsg('qrMsg','QR generation complete. Existing table IDs and URLs were preserved; '+requested.length+' new table(s) registered. Active tables: '+(activeCount+requested.length)+'.');
+ }catch(e){setMsg('qrMsg','Could not register or generate QR codes: '+e.message);}
+ finally{button.disabled=false;}
+};
 $('copyMenu').onclick=()=>{document.getElementById('generateQrs').scrollIntoView({behavior:'smooth',block:'center'});setMsg('menuMsg','Generate a separate QR code for each registered table. Each QR opens the correct dine-in ordering page.');};
 
 let stopRequests=null,stopBills=null,stopMembers=null,operationMounted=false;
