@@ -365,7 +365,7 @@ function renderQrCodes() {
     const tr = document.createElement("tr");
     cell(tr, qr.restaurantName + "\\n" + qr.restaurantId);
     cell(tr, String(qr.tableNumber).padStart(2, "0"));
-    const url = location.origin + "/?table=" + encodeURIComponent(String(qr.tableNumber).padStart(2, "0")) + "&restaurant=" + encodeURIComponent(qr.restaurantId);
+    const url = location.origin + "/restaurant-menu.html?restaurant=" + encodeURIComponent(qr.restaurantId) + "&table=" + encodeURIComponent(String(qr.tableNumber).padStart(2, "0"));
     const link = document.createElement("a"); link.href = url; link.target = "_blank"; link.rel = "noopener"; link.textContent = "Open permanent URL";
     cell(tr, link);
     cell(tr, date(qr.createdAt));
