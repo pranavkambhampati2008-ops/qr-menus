@@ -35,13 +35,36 @@ function send(res, status, body) {
 async function requireAdmin(req) {
   db(); // Initialise the Admin SDK before verifying the Firebase ID token.
   const header = req.headers?.authorization || "";
-  if (!header.startsWith("Bearer ")) throw Object.assign(new Error("Sign in with the authorised Google account and complete 2-step verification."), { status: 401 });
+  if (!header.startsWith("Bearer ")) throw Object.assign(new Error("Sign in with the authorised Google account."), { status: 401 });
   const token = await admin.auth().verifyIdToken(header.slice(7), true);
   if (Date.now() / 1000 - Number(token.auth_time || 0) > 8 * 60 * 60) throw Object.assign(new Error("Admin session expired. Sign in again."), { status: 401 });
   if (!isSuperAdminToken(token)) throw Object.assign(new Error("This Google account is not authorised for the Super Admin Portal."), { status: 403 });
   const suppliedSecret = req.headers?.["x-admin-secret"] || "";
-  if (!(await verifyAdminSecret(suppliedSecret))) throw Object.assign(new Error("Admin passphrase is missing or incorrect."), { status: 403 });
   const store = db();
+  const attemptRef = store.collection("adminSecretAttempts").doc(token.uid);
+  const nowMs = Date.now();
+  const attemptSnap = await attemptRef.get();
+  const attemptData = attemptSnap.exists ? attemptSnap.data() : {};
+  const blockedUntil = attemptData.blockedUntil?.toMillis?.() || 0;
+  if (blockedUntil > nowMs) throw Object.assign(new Error("Too many incorrect passphrase attempts. Try again later."), { status: 429 });
+  const secretValid = await verifyAdminSecret(suppliedSecret);
+  if (!secretValid) {
+    await store.runTransaction(async tx => {
+      const snap = await tx.get(attemptRef);
+      const data = snap.exists ? snap.data() : {};
+      const windowStart = data.windowStartedAt?.toMillis?.() || 0;
+      const inWindow = windowStart && nowMs - windowStart < 15 * 60 * 1000;
+      const failures = (inWindow ? Number(data.failures || 0) : 0) + 1;
+      tx.set(attemptRef, {
+        failures,
+        windowStartedAt: inWindow ? data.windowStartedAt : admin.firestore.Timestamp.fromMillis(nowMs),
+        blockedUntil: failures >= 5 ? admin.firestore.Timestamp.fromMillis(nowMs + 15 * 60 * 1000) : null,
+        updatedAt: stamp()
+      });
+    });
+    throw Object.assign(new Error("Admin passphrase is missing or incorrect."), { status: 403 });
+  }
+  if (attemptSnap.exists) await attemptRef.delete();
   const sessionRef = store.collection("adminSessions").doc(token.uid + "_" + token.auth_time);
   await store.runTransaction(async tx => {
     const session = await tx.get(sessionRef);
