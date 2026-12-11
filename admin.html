@@ -26,9 +26,8 @@ table{width:100%;border-collapse:collapse;min-width:780px}th,td{text-align:left;
 <body>
 <header><strong>TABLE REACH <small>/ SUPER ADMIN</small></strong><div><small id="adminIdentity">Private control centre</small> <button id="signOut" class="secondary hidden">Sign out</button></div></header>
 <main>
-<section id="loginPanel" class="panel auth"><div class="eyebrow">Restricted access · single administrator</div><h1>Platform control centre</h1><p class="muted">Sign in using the authorised Google account. Google Authenticator TOTP is mandatory before any platform data or controls are available.</p><button id="googleSignIn">Continue with Google</button><div id="loginMsg" class="msg"></div></section>
-<section id="mfaPanel" class="panel auth hidden"><div class="eyebrow">Second-factor setup</div><h1>Secure this admin account</h1><p class="muted">Scan this QR code in Google Authenticator, then enter the six-digit code. Keep your authenticator private.</p><div id="totpQr"></div><p id="manualKey" class="muted"></p><label for="totpCode">Authenticator code</label><input id="totpCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000"><button id="enrolTotp">Enable two-step verification</button><div id="mfaMsg" class="msg"></div></section>
-<section id="challengePanel" class="panel auth hidden"><div class="eyebrow">Second-factor verification</div><h1>Verify it's you</h1><p class="muted">Enter the current six-digit code from Google Authenticator.</p><input id="challengeCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000"><button id="verifyTotp">Verify and continue</button><div id="challengeMsg" class="msg"></div></section>
+<section id="loginPanel" class="panel auth"><div class="eyebrow">Restricted access · single administrator</div><h1>Platform control centre</h1><p class="muted">Sign in with the one authorised Google account. New admin registrations are disabled. A separate private passphrase is required before platform data or controls become available.</p><button id="googleSignIn">Continue with Google</button><div id="loginMsg" class="msg"></div></section>
+<section id="secretPanel" class="panel auth hidden"><div class="eyebrow">Private administrator verification</div><h1>Unlock control centre</h1><p class="muted">Enter your admin passphrase. It is checked server-side and is never stored in browser storage. Use a unique passphrase of at least 16 characters.</p><label for="adminSecretInput">Admin passphrase</label><input id="adminSecretInput" type="password" autocomplete="current-password" minlength="16" maxlength="256" placeholder="Enter private admin passphrase"><button id="unlockAdmin">Unlock admin portal</button><div id="secretMsg" class="msg"></div></section>
 <section id="dashboard" class="hidden">
 <div class="toolbar"><div><div class="eyebrow">Platform overview</div><h1>Command centre</h1><div class="muted">Private administrator session · no public registration</div></div><button id="refresh" class="secondary">Refresh data</button></div>
 <div id="stats" class="stats"></div>
@@ -40,6 +39,5 @@ table{width:100%;border-collapse:collapse;min-width:780px}th,td{text-align:left;
 <script src="https://www.gstatic.com/firebasejs/11.10.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/11.10.0/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore-compat.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
 <script src="/firebase-config.js"></script><script src="/admin.js"></script>
 </body></html>
