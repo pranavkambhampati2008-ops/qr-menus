@@ -103,13 +103,8 @@ service cloud.firestore {
 
       match /tableSessions/{tableId} {
         allow read: if canOperateOrders(rid);
-        allow update: if canOperateOrders(rid) && hasActiveSubscription(rid)
-          && resource.data.status == 'bill_requested'
-          && request.resource.data.status == 'closed'
-          && resource.data.billId is string
-          && getAfter(/databases/$(database)/documents/bills/$(resource.data.billId)).data.status == 'settled'
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'closedAt', 'updatedAt']);
-        allow create, delete: if false;
+        // Settlement and session closure must go through the trusted server endpoint.
+        allow update, create, delete: if false;
       }
 
       match /menuItems/{itemId} {
@@ -145,6 +140,13 @@ service cloud.firestore {
       allow read: if resource.data.restaurantId is string && isMember(resource.data.restaurantId);
       allow create, update, delete: if false;
     }
+    match /invoices/{invoiceId} {
+      allow read: if resource.data.restaurantId is string && canOperateOrders(resource.data.restaurantId);
+      allow create, update, delete: if false;
+    }
+    match /invoiceDeliveryOutbox/{invoiceId} {
+      allow read, write: if false;
+    }
     match /systemBillingPlans/{planId} {
       allow read, write: if false;
     }
@@ -165,11 +167,8 @@ service cloud.firestore {
       allow read: if resource.data.restaurantId is string
         && canOperateOrders(resource.data.restaurantId);
       allow create, delete: if false;
-      allow update: if resource.data.restaurantId is string
-        && canOperateOrders(resource.data.restaurantId) && hasActiveSubscription(resource.data.restaurantId)
-        && resource.data.status == 'outstanding'
-        && request.resource.data.status == 'settled'
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'settledAt']);
+      // Only the server settlement endpoint may settle a bill and issue its invoice.
+      allow update: if false;
       match /orders/{orderId} {
         allow read: if get(/databases/$(database)/documents/bills/$(billId)).data.restaurantId is string
           && canOperateOrders(get(/databases/$(database)/documents/bills/$(billId)).data.restaurantId);
