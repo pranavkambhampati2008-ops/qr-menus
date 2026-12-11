@@ -267,7 +267,6 @@ function renderPlanCatalog() {
     cell(tr, plan.name + " (" + plan.id + ")");
     cell(tr, plan.qrLimit === null ? "Unlimited" : plan.qrLimit + " QR codes");
     cell(tr, money(plan.baseAmount));
-    cell(tr, plan.gstRate + "% · " + money(plan.gstAmount));
     cell(tr, (plan.billingInterval || 1) + " " + plan.billingPeriod);
     cell(tr, plan.gstRate + "% · " + money(plan.gstAmount));
     cell(tr, money(plan.totalAmount));
