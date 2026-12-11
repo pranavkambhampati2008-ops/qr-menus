@@ -255,9 +255,22 @@ async function managementApi(body) {
 }
 async function loadManagement() {
   managementData = await managementApi();
+  renderPlanCatalog();
   renderManagedSubscriptions();
   renderInvoices();
   renderQrCodes();
+}
+function renderPlanCatalog() {
+  const root = $("planCatalogRows"); root.innerHTML = "";
+  (managementData.planCatalog || []).forEach(plan => {
+    const tr = document.createElement("tr");
+    cell(tr, plan.name + " (" + plan.id + ")");
+    cell(tr, plan.qrLimit === null ? "Unlimited" : plan.qrLimit + " QR codes");
+    cell(tr, money(plan.baseAmount));
+    cell(tr, plan.gstRate + "% · " + money(plan.gstAmount));
+    cell(tr, money(plan.monthlyTotal));
+    root.append(tr);
+  });
 }
 function renderManagedSubscriptions() {
   const root = $("managedSubscriptionRows");
@@ -312,7 +325,7 @@ function renderInvoices() {
     root.append(tr);
   });
   if (!managementData.invoices.length) {
-    const tr = document.createElement("tr"); cell(tr, "No verified subscription payments recorded yet."); root.append(tr);
+    const tr = document.createElement("tr"); cell(tr, "No subscription invoices recorded yet. Invoices appear automatically after Razorpay confirms the first successful subscription charge."); root.append(tr);
   }
 }
 function renderQrCodes() {
