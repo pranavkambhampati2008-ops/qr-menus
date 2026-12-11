@@ -35,6 +35,8 @@ This release is a controlled pilot for a small number of independently verified 
 - [ ] Test simultaneous submissions, stale carts, sold-out items and network timeouts.
 
 ### Payments
+
+Online payment for individual table orders is intentionally disabled in this release. The only enabled Razorpay flow is recurring subscription checkout; customer final bills are issued after staff confirms counter payment.
 - [ ] Test Razorpay subscription checkout success, failure, cancellation, delayed webhook and duplicate webhook delivery in test mode.
 - [ ] Configure the signed subscription webhook endpoint at `/api/billing/webhook`, set `RAZORPAY_WEBHOOK_SECRET`, subscribe to the `subscription.*` lifecycle events documented in `BILLING-SETUP.md`, and verify provider retry behaviour.
 - [x] Keep online payment for individual table orders disabled in this release; staff-confirmed counter settlement is the only final-bill trigger. (Do not configure the retired one-time payment endpoints.)
@@ -89,7 +91,7 @@ Work completed on branch `work/functional-mvp-hardening` (not deployed):
 - Order API now requires a client idempotency key, reserves a deterministic order document, rejects key reuse with a different cart and reuses an existing Razorpay order where available.
 - Customer ordering clients retain the same idempotency key across retries and rotate it only after a confirmed order.
 - Payment verification now checks a captured payment against the stored amount, currency and Razorpay order ID, then reconciles the order in a Firestore transaction.
-- Added a signed Razorpay `payment.captured` webhook endpoint at `/api/razorpay-webhook`; it requires a separately configured `RAZORPAY_WEBHOOK_SECRET`.
+
 - Staff custom claims now include a restaurant ID; staff order queries and Firestore permissions are scoped to that restaurant.
 - Firestore order status updates now follow the allowed sequence: new → accepted → preparing → ready → completed, with cancellation permitted before completion.
 - Restaurant portal and staff controls now expose only the next valid order actions.
