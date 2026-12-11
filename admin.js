@@ -14,7 +14,7 @@ async function signIn(){
  try{await auth.signInWithPopup(provider);}
  catch(e){
   if(e.code==="auth/multi-factor-auth-required"){
-   resolver=firebase.auth.getMultiFactorResolver(auth,e);show("challengePanel");msg("challengeMsg","Enter your authenticator code.");
+   resolver=e.resolver;show("challengePanel");msg("challengeMsg","Enter your authenticator code.");
   }else msg("loginMsg",e.message);
  }
 }
@@ -33,7 +33,7 @@ $("signOut").onclick=()=>auth.signOut();
 async function beginTotpEnrollment(u){
  show("mfaPanel");msg("mfaMsg","Preparing your authenticator setup…");
  try{
-  const session=await firebase.auth.multiFactor(u).getSession();
+  const session=await u.multiFactor.getSession();
   totpSecret=await firebase.auth.TotpMultiFactorGenerator.generateSecret(session);
   const url=totpSecret.generateQrCodeUrl(u.email,ISSUER);
   $("totpQr").innerHTML="";new QRCode($("totpQr"),{text:url,width:190,height:190});
@@ -45,7 +45,7 @@ $("enrolTotp").onclick=async()=>{
  try{
   const code=$("totpCode").value.trim();if(!/^\d{6}$/.test(code))throw Error("Enter the six-digit code.");
   const assertion=firebase.auth.TotpMultiFactorGenerator.assertionForEnrollment(totpSecret,code);
-  await firebase.auth.multiFactor(user).enroll(assertion,"Google Authenticator");
+  await user.multiFactor.enroll(assertion,"Google Authenticator");
   await user.getIdToken(true);msg("mfaMsg","Two-step verification enabled.");await loadDashboard();
  }catch(e){msg("mfaMsg",e.message);}
 };
