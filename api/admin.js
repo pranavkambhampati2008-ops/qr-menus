@@ -21,6 +21,7 @@ function send(res, status, body) {
   res.end(JSON.stringify(body));
 }
 async function requireAdmin(req) {
+  db(); // Initialise the Admin SDK before verifying the Firebase ID token.
   const header = req.headers?.authorization || "";
   if (!header.startsWith("Bearer ")) throw Object.assign(new Error("Sign in with the authorised Google account and complete 2-step verification."), { status: 401 });
   const token = await admin.auth().verifyIdToken(header.slice(7), true);
@@ -53,7 +54,7 @@ module.exports = async (req, res) => {
         else if (["paused", "suspended"].includes(r.status)) counts.suspended++;
       });
       const paid = subscriptions.filter(s => s.status === "active");
-      const mrr = paid.reduce((sum, s) => sum + Number(s.baseAmountRupees || s.baseRupees || s.amountRupees || 0), 0);
+      const mrr = paid.reduce((sum, s) => sum + Number(s.baseAmount || s.baseAmountRupees || s.baseRupees || s.amountRupees || 0), 0);
       const paidInvoices = invoices.filter(i => i.status === "paid");
       const revenuePaise = paidInvoices.reduce((sum, i) => sum + Number(i.totalAmountPaise || 0), 0);
       return send(res, 200, {
