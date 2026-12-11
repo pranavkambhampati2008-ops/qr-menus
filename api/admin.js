@@ -9,7 +9,7 @@ const { isSuperAdminToken } = require("../lib/admin-auth");
 async function verifyAdminSecret(candidate) {
   const stored = process.env.ADMIN_PORTAL_SECRET_HASH || "";
   const [salt, expectedHex] = stored.split(":");
-  if (!salt || !/^[a-f0-9]{128}$/i.test(expectedHex || "") || typeof candidate !== "string" || candidate.length < 16 || candidate.length > 256) return false;
+  if (!salt || !/^[a-f0-9]{128}$/i.test(expectedHex || "") || typeof candidate !== "string" || !/^\d{8,12}$/.test(candidate)) return false;
   const actual = await scrypt(candidate, salt, 64);
   const expected = Buffer.from(expectedHex, "hex");
   return expected.length === actual.length && crypto.timingSafeEqual(actual, expected);
@@ -37,7 +37,6 @@ async function requireAdmin(req) {
   const header = req.headers?.authorization || "";
   if (!header.startsWith("Bearer ")) throw Object.assign(new Error("Sign in with the authorised Google account."), { status: 401 });
   const token = await admin.auth().verifyIdToken(header.slice(7), true);
-  if (Date.now() / 1000 - Number(token.auth_time || 0) > 8 * 60 * 60) throw Object.assign(new Error("Admin session expired. Sign in again."), { status: 401 });
   if (!isSuperAdminToken(token)) throw Object.assign(new Error("This Google account is not authorised for the Super Admin Portal."), { status: 403 });
   const suppliedSecret = req.headers?.["x-admin-secret"] || "";
   const store = db();
@@ -69,10 +68,6 @@ async function requireAdmin(req) {
   await store.runTransaction(async tx => {
     const session = await tx.get(sessionRef);
     const now = Date.now();
-    const lastSeen = session.exists ? session.data().lastSeen?.toMillis?.() || 0 : 0;
-    if (lastSeen && now - lastSeen > 30 * 60 * 1000) {
-      throw Object.assign(new Error("Admin session expired after inactivity. Sign in again."), { status: 401 });
-    }
     tx.set(sessionRef, {
       uid: token.uid, email: token.email,
       authTime: token.auth_time,
