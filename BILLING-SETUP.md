@@ -90,3 +90,36 @@ The settlement foundation does **not** yet generate a PDF or send WhatsApp/email
 - Retry and provider-webhook handling that updates the existing outbox record without issuing a second invoice.
 
 Do not tell customers that a bill has been sent until both delivery channels have actually confirmed their respective send outcomes. Missing credentials or destinations must remain visible as delivery failures/configuration gaps; they must never be treated as successful sends.
+
+
+## Final paid-bill PDF delivery configuration
+
+The customer bill-request flow collects an international-format WhatsApp number and explicit consent. The customer is told that the final receipt is sent only after staff confirms payment. The number and consent timestamp are attached to the outstanding bill snapshot; no final invoice or message is created at request time.
+
+On successful staff settlement, the server creates the invoice once, renders a PDF payment receipt, then attempts both configured delivery channels. The PDF is a payment receipt, not a GST tax invoice. Tax classification, GSTIN, seller address and other statutory invoice fields have not been validated.
+
+### Required Vercel Preview environment variables
+
+Configure these only in the **Preview** environment. Never commit credentials:
+
+- `FIREBASE_SERVICE_ACCOUNT`: existing Firebase Admin service account.
+- `FIREBASE_STORAGE_BUCKET`: Firebase Storage bucket name, for example the bucket shown in Firebase project settings. The service account needs permission to create/read objects.
+- `RESEND_API_KEY`: Resend API key.
+- `BILL_EMAIL_FROM`: sender address verified in Resend, e.g. `TableReach Receipts <receipts@your-verified-domain>`.
+- `WHATSAPP_ACCESS_TOKEN`: Meta WhatsApp Cloud API access token.
+- `WHATSAPP_PHONE_NUMBER_ID`: WhatsApp Business phone-number ID.
+- `WHATSAPP_BILL_TEMPLATE_NAME`: approved WhatsApp template name.
+- `WHATSAPP_BILL_TEMPLATE_LANGUAGE`: approved template language code; defaults to `en`.
+- `WHATSAPP_API_VERSION`: Graph API version; defaults to `v21.0`.
+
+The WhatsApp template must be approved by Meta and configured with a **document header** plus two body placeholders: invoice number and total paid. This is a business-initiated template message because submitting a bill request through the web menu does not itself open a WhatsApp customer-service conversation. Do not replace it with an unapproved free-form message.
+
+### Delivery and retries
+
+- Email uses the same PDF as an attachment. Resend receives a stable idempotency key derived from the invoice ID.
+- WhatsApp uses a short, unguessable Firebase Storage download token URL in the approved document-header template.
+- Delivery states are tracked independently for email and WhatsApp in `invoiceDeliveryOutbox/{invoiceId}`.
+- Staff can retry failed or unconfigured channels from the staff desk. A sent channel is not resent when retrying the other channel.
+- A network timeout with an ambiguous provider outcome is marked `delivery_unknown` and is deliberately not retried automatically; check provider logs before manually resolving it. This avoids blindly sending duplicate customer messages.
+- Delivery credentials are optional for the private preview. Without them, the invoice is still generated after payment, while the relevant channel remains marked unconfigured. No UI should claim delivery succeeded unless the provider accepted the message.
+- The restaurant business email is editable in the Restaurant Portal under **Business email for paid bill receipts**. It uses the restaurant's registered business email field.
