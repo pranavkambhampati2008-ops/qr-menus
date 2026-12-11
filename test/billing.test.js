@@ -2,7 +2,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { buildBill } = require("../lib/billing");
-const { getPlanCatalog } = require("../lib/subscriptions");
+const { getPlanCatalog, subscriptionCycleCount } = require("../lib/subscriptions");
 
 const order = (overrides = {}) => ({
   id: "order-1",
@@ -76,4 +76,12 @@ test("dynamic plan catalogue overrides defaults and hides archived plans from cu
   const all = await getPlanCatalog(db, { includeArchived: true });
   assert.equal(all.some(plan => plan.id === "legacy"), true);
   assert.equal(all.find(plan => plan.id === "professional").base, 699);
+});
+
+test("subscription cycle count respects the ten-year duration cap", () => {
+  assert.equal(subscriptionCycleCount("monthly", 1), 120);
+  assert.equal(subscriptionCycleCount("weekly", 1), 520);
+  assert.equal(subscriptionCycleCount("daily", 7), 521);
+  assert.equal(subscriptionCycleCount("yearly", 1), 10);
+  assert.equal(subscriptionCycleCount("yearly", 12), 1);
 });
