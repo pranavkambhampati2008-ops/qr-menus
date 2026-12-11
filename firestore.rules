@@ -97,7 +97,12 @@ service cloud.firestore {
       }
 
       match /tables/{tableId} {
-        allow read: if canOperateOrders(rid);
+        // Customers scan a public table QR without signing in. Expose only active
+        // table records for restaurants that are approved and have an active subscription.
+        allow read: if (resource.data.active == true
+            && get(/databases/$(database)/documents/restaurants/$(rid)).data.status == 'active'
+            && hasActiveSubscription(rid))
+          || canOperateOrders(rid);
         // Table registration and activation are server-only so plan limits cannot be bypassed.
         allow create, update, delete: if false;
       }
