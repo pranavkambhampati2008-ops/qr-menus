@@ -18,7 +18,7 @@ module.exports=async(req,res)=>{
   if(!restaurantId)return send(res,200,{received:true,ignored:true});
   const subRef=db.doc("subscriptions/"+restaurantId),restaurantRef=db.doc("restaurants/"+restaurantId),eventRef=db.doc("razorpayWebhookEvents/"+eventId);
   const subSnap=await subRef.get();if(!subSnap.exists||subSnap.data().razorpaySubscriptionId!==entity.id)return send(res,200,{received:true,ignored:true});
-  const statusMap={"subscription.activated":"active","subscription.charged":"active","subscription.pending":"past_due","subscription.halted":"suspended","subscription.cancelled":"suspended","subscription.paused":"suspended","subscription.completed":"suspended"};
+  const statusMap={"subscription.activated":"active","subscription.charged":"active","subscription.resumed":"active","subscription.pending":"past_due","subscription.halted":"suspended","subscription.cancelled":"suspended","subscription.paused":"suspended","subscription.completed":"suspended"};
   const nextStatus=statusMap[event.event];if(!nextStatus)return send(res,200,{received:true,ignored:true});
   await db.runTransaction(async tx=>{
    const [seen,current]=await Promise.all([tx.get(eventRef),tx.get(subRef)]);
