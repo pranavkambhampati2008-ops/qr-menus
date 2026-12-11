@@ -38,6 +38,7 @@ jobs:
           node --check api/service-requests.js
           node --check api/bills/settle.js
           node --check api/bills/retry-delivery.js
+          node --check api/webhooks/whatsapp.js
           node --check lib/invoice-pdf.js
           node --check lib/invoice-delivery.js
           node --check restaurant-menu.js
@@ -51,6 +52,8 @@ jobs:
         run: node --test test/billing.test.js
       - name: Run invoice PDF and phone validation tests
         run: node --test test/invoice-pdf.test.js
+      - name: Run WhatsApp webhook signature tests
+        run: node --test test/whatsapp-webhook.test.js
       - name: Run Firestore security rules tests
         run: npm run test:rules
       - name: Run order and table-session API integration tests
