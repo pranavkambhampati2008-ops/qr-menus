@@ -14,8 +14,8 @@ module.exports=async(req,res)=>{
    const previous=existing.data();
    if(previous.status==="active")return send(res,409,{error:"Your subscription is already active. Automated plan changes are not available yet."});
    if(previous.status==="pending"&&previous.razorpaySubscriptionId&&previous.planId===planId){
-    const plan=selectedPlan,amount=amountFor(plan);
-    return send(res,200,{keyId:process.env.RAZORPAY_KEY_ID,subscriptionId:previous.razorpaySubscriptionId,planId,planName:plan.name,baseAmount:amount.baseRupees,billingPeriod:plan.billingPeriod||"monthly",billingInterval:Number(plan.billingInterval||1),gstRate:amount.gstRate,gstAmount:(amount.gstPaise/100).toFixed(2),totalAmount:amount.totalRupees,currency:"INR"});
+    const baseAmount=Number(previous.baseAmount||previous.baseRupees||selectedPlan.base),gstRate=Number(previous.gstRate??18),gstAmountPaise=Number(previous.gstAmountPaise||0),totalAmountPaise=Number(previous.totalAmountPaise||0);
+    return send(res,200,{keyId:process.env.RAZORPAY_KEY_ID,subscriptionId:previous.razorpaySubscriptionId,planId,planName:previous.planName||selectedPlan.name,baseAmount,billingPeriod:previous.billingPeriod||"monthly",billingInterval:Number(previous.billingInterval||1),gstRate,gstAmount:(gstAmountPaise/100).toFixed(2),totalAmount:(totalAmountPaise/100).toFixed(2),currency:"INR"});
    }
    if(previous.status==="pending"&&previous.planId!==planId)return send(res,409,{error:"A checkout is already pending for a different plan. Finish or cancel that checkout before selecting another plan."});
    if(previous.status==="past_due")return send(res,409,{error:"Razorpay is retrying the existing subscription payment. Wait for its status update before starting another subscription."});
