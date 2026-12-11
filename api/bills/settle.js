@@ -96,7 +96,7 @@ module.exports = async (req, res) => {
 
       const counterSnap = await tx.get(counterRef);
       const nextNumber = (counterSnap.exists ? Number(counterSnap.data().lastNumber) || 0 : 0) + 1;
-      const invoiceNumber = "TR-" + restaurantId.toUpperCase() + "-" + String(nextNumber).padStart(6, "0");
+      const invoiceNumber = "TR-" + restaurantId + "-" + String(nextNumber).padStart(6, "0");
       const timestamp = admin.firestore.FieldValue.serverTimestamp();
       const restaurant = restaurantSnap.data();
 
