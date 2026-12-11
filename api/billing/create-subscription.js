@@ -31,7 +31,7 @@ module.exports=async(req,res)=>{
    if(previous.status==="suspended"&&!["halted","cancelled","paused","completed"].includes(previous.razorpayStatus))return send(res,409,{error:"The previous Razorpay subscription has not reached a terminal state. Contact support before creating another subscription."});
   }
   const {plan,razorpayPlanId}=await getRazorpayPlan(db,planId),amount=amountFor(plan);
-  const billingPeriod=plan.billingPeriod||"monthly",billingInterval=Number(plan.billingInterval||1),totalCount=billingPeriod==="yearly"?Math.max(1,Math.floor(100/billingInterval)):120;
+  const billingPeriod=plan.billingPeriod||"monthly",billingInterval=Number(plan.billingInterval||1),cyclesPerYear={daily:365,weekly:52,monthly:12,yearly:1}[billingPeriod]||12,totalCount=Math.max(1,Math.floor(10*cyclesPerYear/billingInterval));
   const created=await razorpay("/subscriptions","POST",{plan_id:razorpayPlanId,total_count:totalCount,quantity:1,customer_notify:true,notes:{restaurantId,planId,ownerUid:user.uid,product:"TableReach"}});
   await db.doc("subscriptions/"+restaurantId).set({restaurantId,planId,planName:plan.name,baseAmount:amount.baseRupees,billingPeriod:plan.billingPeriod||"monthly",billingInterval:Number(plan.billingInterval||1),gstRate:amount.gstRate,gstAmountPaise:amount.gstPaise,totalAmountPaise:amount.totalPaise,qrLimit:plan.qrLimit,razorpaySubscriptionId:created.id,status:"pending",createdAt:admin.firestore.FieldValue.serverTimestamp(),updatedAt:admin.firestore.FieldValue.serverTimestamp()},{merge:true});
   await restaurantRef.set({subscriptionStatus:"pending",planId,subscriptionUpdatedAt:admin.firestore.FieldValue.serverTimestamp()},{merge:true});
