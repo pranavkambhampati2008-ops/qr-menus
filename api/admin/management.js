@@ -36,7 +36,7 @@ module.exports = async (req, res) => {
           baseAmount: Number(s.baseAmount || s.baseRupees || 0),
           gstRate: Number(s.gstRate ?? 18), totalAmountPaise: Number(s.totalAmountPaise || 0),
           currentPeriodStart: jsonSafeDate(s.currentPeriodStart), currentPeriodEnd: jsonSafeDate(s.currentPeriodEnd),
-          createdAt: jsonSafeDate(s.createdAt), razorpaySubscriptionId: s.razorpaySubscriptionId || "",
+          createdAt: jsonSafeDate(s.createdAt), billingPeriod: s.billingPeriod || "monthly", billingInterval: Number(s.billingInterval || 1), razorpaySubscriptionId: s.razorpaySubscriptionId || "",
           razorpayStatus: s.razorpayStatus || "", cancelAtCycleEndRequested: s.cancelAtCycleEndRequested === true
         };
       }).sort((a,b) => String(a.restaurantName).localeCompare(String(b.restaurantName)));
@@ -118,6 +118,7 @@ module.exports = async (req, res) => {
       }
       const restaurantRef = db.collection("restaurants").doc(restaurantId);
       const tableRef = restaurantRef.collection("tables").doc(tableId);
+      const planCatalog = await getPlanCatalog(db, { includeArchived:true });
       const result = await db.runTransaction(async tx => {
         const [restaurantSnap, tableSnap, subSnap] = await Promise.all([
           tx.get(restaurantRef), tx.get(tableRef), tx.get(db.collection("subscriptions").doc(restaurantId))
@@ -129,8 +130,7 @@ module.exports = async (req, res) => {
             throw Object.assign(new Error("A paid active subscription is required before reactivating QR tables."), { status: 409 });
           }
           const planId = sub.planId || restaurant.planId || "starter";
-          const catalog = await getPlanCatalog(db, { includeArchived:true });
-          const plan = catalog.find(item => item.id === planId) || PLANS.starter;
+          const plan = planCatalog.find(item => item.id === planId) || PLANS.starter;
           if (plan.qrLimit !== null) {
             const activeSnap = await tx.get(restaurantRef.collection("tables").where("active", "==", true));
             if (!tableSnap.data().active && activeSnap.size >= plan.qrLimit) {
