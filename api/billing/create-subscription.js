@@ -1,11 +1,12 @@
 "use strict";
 const admin=require("firebase-admin");
-const {PLANS,ownerContext,send,amountFor,razorpay,getRazorpayPlan}=require("../../lib/subscriptions");
+const {ownerContext,send,amountFor,razorpay,getPlanCatalog,getRazorpayPlan}=require("../../lib/subscriptions");
 module.exports=async(req,res)=>{
  if(req.method!=="POST")return send(res,405,{error:"Method not allowed"});
  try{
   const {db,user,restaurantId}=await ownerContext(req),planId=String(req.body?.planId||"");
-  if(!PLANS[planId])return send(res,400,{error:"Choose Starter, Professional or Premium."});
+  const catalog=await getPlanCatalog(db),selectedPlan=catalog.find(p=>p.id===planId);
+  if(!selectedPlan)return send(res,400,{error:"Choose an active subscription plan."});
   const restaurantRef=db.doc("restaurants/"+restaurantId),restaurant=await restaurantRef.get();
   if(!restaurant.exists)return send(res,404,{error:"Restaurant not found."});
   const existing=await db.doc("subscriptions/"+restaurantId).get();
@@ -13,8 +14,8 @@ module.exports=async(req,res)=>{
    const previous=existing.data();
    if(previous.status==="active")return send(res,409,{error:"Your subscription is already active. Automated plan changes are not available yet."});
    if(previous.status==="pending"&&previous.razorpaySubscriptionId&&previous.planId===planId){
-    const plan=PLANS[planId],amount=amountFor(plan);
-    return send(res,200,{keyId:process.env.RAZORPAY_KEY_ID,subscriptionId:previous.razorpaySubscriptionId,planId,planName:plan.name,baseAmount:amount.baseRupees,gstRate:amount.gstRate,gstAmount:(amount.gstPaise/100).toFixed(2),totalAmount:amount.totalRupees,currency:"INR"});
+    const plan=selectedPlan,amount=amountFor(plan);
+    return send(res,200,{keyId:process.env.RAZORPAY_KEY_ID,subscriptionId:previous.razorpaySubscriptionId,planId,planName:plan.name,baseAmount:amount.baseRupees,billingPeriod:plan.billingPeriod||"monthly",billingInterval:Number(plan.billingInterval||1),gstRate:amount.gstRate,gstAmount:(amount.gstPaise/100).toFixed(2),totalAmount:amount.totalRupees,currency:"INR"});
    }
    if(previous.status==="pending"&&previous.planId!==planId)return send(res,409,{error:"A checkout is already pending for a different plan. Finish or cancel that checkout before selecting another plan."});
    if(previous.status==="past_due")return send(res,409,{error:"Razorpay is retrying the existing subscription payment. Wait for its status update before starting another subscription."});
@@ -22,7 +23,7 @@ module.exports=async(req,res)=>{
   }
   const {plan,razorpayPlanId}=await getRazorpayPlan(db,planId),amount=amountFor(plan);
   const created=await razorpay("/subscriptions","POST",{plan_id:razorpayPlanId,total_count:120,quantity:1,customer_notify:true,notes:{restaurantId,planId,ownerUid:user.uid,product:"TableReach"}});
-  await db.doc("subscriptions/"+restaurantId).set({restaurantId,planId,planName:plan.name,baseAmount:amount.baseRupees,gstRate:amount.gstRate,gstAmountPaise:amount.gstPaise,totalAmountPaise:amount.totalPaise,qrLimit:plan.qrLimit,razorpaySubscriptionId:created.id,status:"pending",createdAt:admin.firestore.FieldValue.serverTimestamp(),updatedAt:admin.firestore.FieldValue.serverTimestamp()},{merge:true});
+  await db.doc("subscriptions/"+restaurantId).set({restaurantId,planId,planName:plan.name,baseAmount:amount.baseRupees,billingPeriod:plan.billingPeriod||"monthly",billingInterval:Number(plan.billingInterval||1),gstRate:amount.gstRate,gstAmountPaise:amount.gstPaise,totalAmountPaise:amount.totalPaise,qrLimit:plan.qrLimit,billingPeriod:plan.billingPeriod||"monthly",billingInterval:Number(plan.billingInterval||1),razorpaySubscriptionId:created.id,status:"pending",createdAt:admin.firestore.FieldValue.serverTimestamp(),updatedAt:admin.firestore.FieldValue.serverTimestamp()},{merge:true});
   await restaurantRef.set({subscriptionStatus:"pending",planId,subscriptionUpdatedAt:admin.firestore.FieldValue.serverTimestamp()},{merge:true});
   return send(res,201,{keyId:process.env.RAZORPAY_KEY_ID,subscriptionId:created.id,planId,planName:plan.name,baseAmount:amount.baseRupees,gstRate:amount.gstRate,gstAmount:(amount.gstPaise/100).toFixed(2),totalAmount:amount.totalRupees,currency:"INR"});
  }catch(e){return send(res,e.status||500,{error:e.message||"Could not start subscription."});}
