@@ -140,3 +140,16 @@ test("waiter request is idempotent and cannot be added after bill request", asyn
   });
   assert.equal(afterBill.status, 409);
 });
+
+test("inactive subscription blocks new orders and table service", async () => {
+  await db.doc("restaurants/r1").update({ subscriptionStatus: "inactive" });
+  const blockedOrder = await invoke(createOrder, orderBody("order_key_00000009"));
+  assert.equal(blockedOrder.status, 404);
+  await db.doc("restaurants/r1/tableSessions/01").set({
+    restaurantId: "r1", tableId: "01", sessionId: "01-1", sequence: 1, status: "open"
+  });
+  const blockedRequest = await invoke(createServiceRequest, {
+    restaurantId: "r1", tableId: "01", type: "waiter", idempotencyKey: "waiter_key_0000009"
+  });
+  assert.equal(blockedRequest.status, 404);
+});
