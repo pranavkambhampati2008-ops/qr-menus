@@ -1,7 +1,7 @@
 "use strict";
 const admin = require("firebase-admin");
 const adminApi = require("../admin");
-const { PLANS, razorpay } = require("../../lib/subscriptions");
+const { PLANS, razorpay, amountFor } = require("../../lib/subscriptions");
 
 const validId = value => typeof value === "string" && /^[A-Za-z0-9_-]{1,100}$/.test(value);
 const stamp = () => admin.firestore.FieldValue.serverTimestamp();
@@ -60,6 +60,11 @@ module.exports = async (req, res) => {
       }).sort((a,b) => a.restaurantName.localeCompare(b.restaurantName) || a.tableNumber-b.tableNumber);
       return adminApi.send(res, 200, {
         subscriptions, invoices, qrCodes,
+        planCatalog: Object.entries(PLANS).map(([id, plan]) => {
+          const amount = amountFor(plan);
+          return { id, name: plan.name, baseAmount: amount.baseRupees, gstRate: amount.gstRate,
+            gstAmount: amount.gstPaise / 100, monthlyTotal: amount.totalPaise / 100, qrLimit: plan.qrLimit };
+        }),
         totals: {
           subscriptions: subscriptions.length,
           activeSubscriptions: subscriptions.filter(x => x.status === "active").length,
