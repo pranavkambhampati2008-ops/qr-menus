@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><meta name="theme-color" content="#0b1118">
+<title>TableReach · Super Admin</title>
+<link rel="manifest" href="/admin.webmanifest">
+<style>
+:root{color-scheme:dark;--bg:#0b1118;--panel:#121d29;--line:#293b4c;--text:#edf3f8;--muted:#9aabba;--gold:#e0bd79;--green:#75d3a3;--red:#e58b82}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 20% 0,#1a2b3a 0,transparent 42%),var(--bg);color:var(--text);font:14px Inter,system-ui,sans-serif}
+header{height:72px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;padding:0 28px;background:#0b141d}header strong{letter-spacing:.16em;color:var(--gold)}header small{color:var(--muted)}
+main{max-width:1440px;margin:auto;padding:28px}.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:22px;margin-bottom:18px}
+.auth{max-width:520px;margin:8vh auto}.hidden{display:none!important}h1{font-size:27px;margin:5px 0 10px}h2{font-size:18px;margin:0 0 16px}.muted{color:var(--muted);line-height:1.6}
+button{border:0;border-radius:8px;padding:10px 14px;background:var(--gold);color:#15120b;font-weight:750;cursor:pointer}button:disabled{opacity:.5;cursor:wait}.secondary{background:#1a2a39;color:var(--text);border:1px solid #3a5064}.danger{background:#572f32;color:#ffe4e0}.good{background:#1c513d;color:#d9ffeb}
+input{width:100%;padding:12px;border-radius:8px;border:1px solid #405568;background:#0b141d;color:var(--text);margin:8px 0 14px}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}.stat{background:#0c1620;border:1px solid var(--line);padding:16px;border-radius:11px}.stat b{font-size:28px;color:var(--gold);display:block}.stat span{color:var(--muted);font-size:12px}
+.toolbar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:space-between;margin-bottom:16px}.toolbar input{max-width:340px;margin:0}
+table{width:100%;border-collapse:collapse;min-width:780px}th,td{text-align:left;padding:13px 11px;border-bottom:1px solid var(--line);vertical-align:middle}th{font-size:11px;letter-spacing:.1em;color:var(--muted);text-transform:uppercase}
+.table-wrap{overflow:auto}.badge{display:inline-block;border-radius:30px;padding:5px 9px;background:#273646;color:#d5e1ec;font-size:11px}.pending{background:#514323;color:#ffdf94}.active{background:#17432f;color:#9cf0c0}.rejected,.paused{background:#512e31;color:#ffb8b1}
+.actions{display:flex;gap:6px;flex-wrap:wrap}.actions button{padding:7px 9px;font-size:11px}.msg{color:var(--gold);white-space:pre-wrap;margin-top:12px}.eyebrow{color:var(--gold);font-size:10px;letter-spacing:.2em;font-weight:800}
+#totpQr{background:white;padding:12px;display:inline-block;border-radius:8px;margin:8px 0}#totpQr img,#totpQr canvas{display:block}
+@media(max-width:800px){main{padding:16px}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}header{padding:0 16px}}
+@media(max-width:440px){.stats{grid-template-columns:1fr 1fr}.stat b{font-size:23px}}
+</style>
+</head>
+<body>
+<header><strong>TABLE REACH <small>/ SUPER ADMIN</small></strong><div><small id="adminIdentity">Private control centre</small> <button id="signOut" class="secondary hidden">Sign out</button></div></header>
+<main>
+<section id="loginPanel" class="panel auth"><div class="eyebrow">Restricted access · single administrator</div><h1>Platform control centre</h1><p class="muted">Sign in using the authorised Google account. Google Authenticator TOTP is mandatory before any platform data or controls are available.</p><button id="googleSignIn">Continue with Google</button><div id="loginMsg" class="msg"></div></section>
+<section id="mfaPanel" class="panel auth hidden"><div class="eyebrow">Second-factor setup</div><h1>Secure this admin account</h1><p class="muted">Scan this QR code in Google Authenticator, then enter the six-digit code. Keep your authenticator private.</p><div id="totpQr"></div><p id="manualKey" class="muted"></p><label for="totpCode">Authenticator code</label><input id="totpCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000"><button id="enrolTotp">Enable two-step verification</button><div id="mfaMsg" class="msg"></div></section>
+<section id="challengePanel" class="panel auth hidden"><div class="eyebrow">Second-factor verification</div><h1>Verify it's you</h1><p class="muted">Enter the current six-digit code from Google Authenticator.</p><input id="challengeCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000"><button id="verifyTotp">Verify and continue</button><div id="challengeMsg" class="msg"></div></section>
+<section id="dashboard" class="hidden">
+<div class="toolbar"><div><div class="eyebrow">Platform overview</div><h1>Command centre</h1><div class="muted">Private administrator session · no public registration</div></div><button id="refresh" class="secondary">Refresh data</button></div>
+<div id="stats" class="stats"></div>
+<section class="panel"><div class="toolbar"><div><h2>Restaurant applications & accounts</h2><div class="muted">Approve, reject, suspend or reactivate restaurant accounts.</div></div><input id="search" placeholder="Search restaurant, city, email…"></div><div class="table-wrap"><table><thead><tr><th>Restaurant</th><th>Location</th><th>Owner contact</th><th>Status</th><th>Subscription</th><th>Registered</th><th>Actions</th></tr></thead><tbody id="restaurantRows"></tbody></table></div><div id="restaurantMsg" class="msg"></div></section>
+<section class="panel"><h2>Subscription snapshot</h2><div class="table-wrap"><table><thead><tr><th>Restaurant ID</th><th>Plan</th><th>Status</th><th>Renewal</th></tr></thead><tbody id="subscriptionRows"></tbody></table></div></section>
+<section class="panel"><h2>Recent orders</h2><div class="table-wrap"><table><thead><tr><th>Order</th><th>Restaurant</th><th>Total</th><th>Status</th><th>Created</th></tr></thead><tbody id="orderRows"></tbody></table></div></section>
+</section>
+</main>
+<script src="https://www.gstatic.com/firebasejs/11.10.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/11.10.0/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore-compat.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+<script src="/firebase-config.js"></script><script src="/admin.js"></script>
+</body></html>
