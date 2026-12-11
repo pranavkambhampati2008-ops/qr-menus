@@ -14,7 +14,7 @@ service cloud.firestore {
     function canManage(rid) {
       return isMember(rid) && memberRole(rid) in ['owner', 'manager'];
     }
-    function isOwner(rid) {
+    function hasActiveSubscription(rid) {\n      let restaurant = get(/databases/$(database)/documents/restaurants/$(rid)).data;\n      return !('subscriptionStatus' in restaurant) || restaurant.subscriptionStatus == 'active';\n    }\n    function isOwner(rid) {
       return isMember(rid) && memberRole(rid) == 'owner';
     }
     function isAssignedStaff(rid) {
@@ -61,8 +61,8 @@ service cloud.firestore {
       allow delete: if false;
 
       match /greetingSettings/{settingId} {
-        allow read: if settingId == 'public' && (get(/databases/$(database)/documents/restaurants/$(rid)).data.status == 'active' || isMember(rid));
-        allow create, update: if settingId == 'public' && canManage(rid)
+        allow read: if settingId == 'public' && ((get(/databases/$(database)/documents/restaurants/$(rid)).data.status == 'active' && hasActiveSubscription(rid)) || isMember(rid));
+        allow create, update: if settingId == 'public' && canManage(rid) && hasActiveSubscription(rid)
           && request.resource.data.keys().hasOnly(['enabled','stateCode','region','timezone','timeMessages','festivals','updatedAt'])
           && request.resource.data.enabled is bool
           && request.resource.data.stateCode is string && request.resource.data.stateCode.size() <= 3
@@ -93,22 +93,8 @@ service cloud.firestore {
 
       match /tables/{tableId} {
         allow read: if canOperateOrders(rid);
-        allow create: if canManage(rid)
-          && request.resource.data.keys().hasOnly(['tableId', 'tableNumber', 'active', 'createdAt', 'updatedAt', 'createdBy'])
-          && request.resource.data.tableId == tableId
-          && request.resource.data.tableNumber is int
-          && request.resource.data.tableNumber >= 1
-          && request.resource.data.tableNumber <= 999
-          && request.resource.data.active == true;
-        // A registered table's identity and number are immutable. Only activation can change.
-        allow update: if canManage(rid)
-          && request.resource.data.tableId == resource.data.tableId
-          && request.resource.data.tableNumber == resource.data.tableNumber
-          && request.resource.data.createdAt == resource.data.createdAt
-          && request.resource.data.createdBy == resource.data.createdBy
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['active', 'updatedAt'])
-          && request.resource.data.active is bool;
-        allow delete: if false;
+        // Table registration and activation are server-only so plan limits cannot be bypassed.
+        allow create, update, delete: if false;
       }
 
       match /tableSessions/{tableId} {
