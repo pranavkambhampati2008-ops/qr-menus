@@ -1,7 +1,7 @@
 "use strict";
 const admin = require("firebase-admin");
 const adminApi = require("../admin");
-const { PLANS, razorpay, amountFor } = require("../../lib/subscriptions");
+const { PLANS, razorpay, amountFor, getPlanCatalog } = require("../../lib/subscriptions");
 
 const validId = value => typeof value === "string" && /^[A-Za-z0-9_-]{1,100}$/.test(value);
 const stamp = () => admin.firestore.FieldValue.serverTimestamp();
@@ -19,11 +19,12 @@ module.exports = async (req, res) => {
     const db = adminApi.db();
 
     if (req.method === "GET") {
-      const [restaurantsSnap, subscriptionsSnap, invoicesSnap, tablesSnap] = await Promise.all([
+      const [restaurantsSnap, subscriptionsSnap, invoicesSnap, tablesSnap, catalog] = await Promise.all([
         db.collection("restaurants").get(),
         db.collection("subscriptions").get(),
         db.collection("subscriptionInvoices").orderBy("createdAt", "desc").limit(500).get(),
-        db.collectionGroup("tables").get()
+        db.collectionGroup("tables").get(),
+        getPlanCatalog(db, { includeArchived: true })
       ]);
       const restaurants = new Map(restaurantsSnap.docs.map(doc => [doc.id, doc.data()]));
       const subscriptions = subscriptionsSnap.docs.map(doc => {
@@ -60,10 +61,11 @@ module.exports = async (req, res) => {
       }).sort((a,b) => a.restaurantName.localeCompare(b.restaurantName) || a.tableNumber-b.tableNumber);
       return adminApi.send(res, 200, {
         subscriptions, invoices, qrCodes,
-        planCatalog: Object.entries(PLANS).map(([id, plan]) => {
+        planCatalog: catalog.map(plan => {
           const amount = amountFor(plan);
-          return { id, name: plan.name, baseAmount: amount.baseRupees, gstRate: amount.gstRate,
-            gstAmount: amount.gstPaise / 100, monthlyTotal: amount.totalPaise / 100, qrLimit: plan.qrLimit };
+          return { id: plan.id, name: plan.name, baseAmount: amount.baseRupees, gstRate: amount.gstRate,
+            gstAmount: amount.gstPaise / 100, totalAmount: amount.totalPaise / 100, qrLimit: plan.qrLimit,
+            billingPeriod: plan.billingPeriod || "monthly", billingInterval: Number(plan.billingInterval || 1), active: plan.active !== false };
         }),
         totals: {
           subscriptions: subscriptions.length,
@@ -77,6 +79,38 @@ module.exports = async (req, res) => {
     }
 
     const body = req.body || {};
+    if (body.action === "save-plan") {
+      const id = String(body.id || "").trim().toLowerCase();
+      const name = String(body.name || "").trim();
+      const base = Number(body.base);
+      const rawLimit = body.qrLimit;
+      const qrLimit = rawLimit === null || rawLimit === "" || Number(rawLimit) === 0 ? null : Number(rawLimit);
+      const billingPeriod = String(body.billingPeriod || "monthly");
+      const billingInterval = Number(body.billingInterval || 1);
+      if (!/^[a-z0-9][a-z0-9-]{1,39}$/.test(id) || !name || name.length > 50 || !Number.isFinite(base) || base < 1 || base > 1000000 || (qrLimit !== null && (!Number.isInteger(qrLimit) || qrLimit < 1 || qrLimit > 10000)) || !["daily","weekly","monthly","yearly"].includes(billingPeriod) || !Number.isInteger(billingInterval) || billingInterval < 1 || billingInterval > 12) {
+        return adminApi.send(res, 400, { error: "Enter a valid plan ID, name, price, QR allowance and billing frequency (interval 1–12)." });
+      }
+      const ref = db.collection("systemBillingPlans").doc(id), prior = await ref.get();
+      const existing = prior.exists ? prior.data() : {};
+      const plan = { planId:id, name, base, qrLimit, billingPeriod, billingInterval, active:true,
+        version:Number(existing.version || 0)+1, razorpayPlanId:null,
+        createdAt:existing.createdAt || stamp(), updatedAt:stamp(), updatedBy:token.email };
+      await ref.set(plan, { merge:true });
+      await db.collection("adminActivityLogs").add({ action:prior.exists?"plan-updated":"plan-created", planId:id, planName:name, adminEmail:token.email, createdAt:stamp() });
+      return adminApi.send(res, 200, { success:true, plan:{id,...plan} });
+    }
+    if (body.action === "archive-plan") {
+      const id = String(body.id || "").trim().toLowerCase();
+      if (!/^[a-z0-9][a-z0-9-]{1,39}$/.test(id)) return adminApi.send(res, 400, { error:"A valid plan ID is required." });
+      const ref = db.collection("systemBillingPlans").doc(id), snap = await ref.get();
+      if (!snap.exists && !PLANS[id]) return adminApi.send(res, 404, { error:"Plan not found." });
+      const activeSubs = await db.collection("subscriptions").get();
+      const inUse = activeSubs.docs.some(doc => doc.data().planId === id && ["active","pending","past_due"].includes(doc.data().status));
+      if (inUse) return adminApi.send(res, 409, { error:"This plan has active or pending subscriptions. Keep it available until those subscriptions end; create a replacement plan instead." });
+      await ref.set({ planId:id, active:false, archivedAt:stamp(), archivedBy:token.email, updatedAt:stamp() }, { merge:true });
+      await db.collection("adminActivityLogs").add({ action:"plan-archived", planId:id, adminEmail:token.email, createdAt:stamp() });
+      return adminApi.send(res, 200, { success:true, archived:true });
+    }
     if (body.action === "set-qr-active") {
       const { restaurantId, tableId, active } = body;
       if (!validId(restaurantId) || typeof tableId !== "string" || !/^\d{2,3}$/.test(tableId) || typeof active !== "boolean") {
@@ -95,7 +129,8 @@ module.exports = async (req, res) => {
             throw Object.assign(new Error("A paid active subscription is required before reactivating QR tables."), { status: 409 });
           }
           const planId = sub.planId || restaurant.planId || "starter";
-          const plan = PLANS[planId] || PLANS.starter;
+          const catalog = await getPlanCatalog(db, { includeArchived:true });
+          const plan = catalog.find(item => item.id === planId) || PLANS.starter;
           if (plan.qrLimit !== null) {
             const activeSnap = await tx.get(restaurantRef.collection("tables").where("active", "==", true));
             if (!tableSnap.data().active && activeSnap.size >= plan.qrLimit) {
