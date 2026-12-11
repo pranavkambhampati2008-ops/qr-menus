@@ -46,14 +46,15 @@ $("enrolTotp").onclick=async()=>{
   const code=$("totpCode").value.trim();if(!/^\d{6}$/.test(code))throw Error("Enter the six-digit code.");
   const assertion=firebase.auth.TotpMultiFactorGenerator.assertionForEnrollment(totpSecret,code);
   await user.multiFactor.enroll(assertion,"Google Authenticator");
-  await user.getIdToken(true);msg("mfaMsg","Two-step verification enabled.");await loadDashboard();
+  msg("mfaMsg","Authenticator enrolled. Sign in again so Firebase can verify the second factor.");
+  await auth.signOut();show("loginPanel");msg("loginMsg","Authenticator setup is complete. Sign in again and enter your Google Authenticator code.");
  }catch(e){msg("mfaMsg",e.message);}
 };
 $("verifyTotp").onclick=async()=>{
  try{
   const code=$("challengeCode").value.trim();if(!/^\d{6}$/.test(code))throw Error("Enter the six-digit code.");
   const hint=resolver.hints.find(x=>x.factorId==="totp");if(!hint)throw Error("No enrolled authenticator was found.");
-  const assertion=firebase.auth.TotpMultiFactorGenerator.assertionForSignIn(hint,code);
+  const assertion=firebase.auth.TotpMultiFactorGenerator.assertionForSignIn(hint.uid,code);
   await resolver.resolveSignIn(assertion);resolver=null;
  }catch(e){msg("challengeMsg",e.message);}
 };
