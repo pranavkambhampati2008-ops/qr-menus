@@ -157,7 +157,7 @@ function listenBilling(){
   docs.slice(0,50).forEach(x=>{
    const row=document.createElement('div');row.className='ops-row';const info=document.createElement('div');const strong=document.createElement('strong');strong.textContent='Table '+x.tableId+' · ₹'+Number(x.total||0).toLocaleString('en-IN');
    const small=document.createElement('small');small.textContent=(x.status||'unknown').toUpperCase()+' · '+(x.orderCount||0)+' orders · '+(x.createdAt?.toDate?.().toLocaleString('en-IN')||'date unavailable');info.append(strong,small);row.append(info);
-   if(x.status==='outstanding'){const btn=document.createElement('button');btn.textContent='Mark settled';btn.onclick=async()=>{if(!confirm('Confirm that the payment for Table '+x.tableId+' has been received?'))return;btn.disabled=true;try{await db.collection('bills').doc(x.id).update({status:'settled',settledAt:firebase.firestore.FieldValue.serverTimestamp()});}catch(e){setMsg('menuMsg','Could not settle bill: '+e.message);btn.disabled=false;}};row.append(btn);}
+   if(x.status==='outstanding'){const note=document.createElement('small');note.textContent='Payment confirmation and final receipt issuance must be completed in the secure Staff Order Desk.';note.style.maxWidth='320px';row.append(note);const link=document.createElement('a');link.href='/staff.html';link.textContent='Open Staff Order Desk';link.style.color='var(--gold)';link.style.fontWeight='700';row.append(link);}
    root.appendChild(row);
   });
  },e=>{$('billingList').textContent='Billing data unavailable: '+e.message;});
