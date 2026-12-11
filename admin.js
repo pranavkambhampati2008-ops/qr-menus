@@ -308,7 +308,7 @@ function renderManagedSubscriptions() {
   root.innerHTML = "";
   managementData.subscriptions.forEach(sub => {
     const tr = document.createElement("tr");
-    cell(tr, sub.restaurantName + "\\n" + sub.id + (sub.restaurantEmail ? "\\n" + sub.restaurantEmail : ""));
+    cell(tr, sub.restaurantName + "\n" + sub.id + (sub.restaurantEmail ? "\n" + sub.restaurantEmail : ""));
     cell(tr, sub.planName);
     cell(tr, money(sub.baseAmount) + " + GST / " + (sub.billingInterval || 1) + " " + (sub.billingPeriod || "monthly"));
     cell(tr, badge(sub.status));
@@ -363,7 +363,7 @@ function renderQrCodes() {
   const root = $("qrRows"); root.innerHTML = "";
   managementData.qrCodes.forEach(qr => {
     const tr = document.createElement("tr");
-    cell(tr, qr.restaurantName + "\\n" + qr.restaurantId);
+    cell(tr, qr.restaurantName + "\n" + qr.restaurantId);
     cell(tr, String(qr.tableNumber).padStart(2, "0"));
     const url = location.origin + "/restaurant-menu.html?restaurant=" + encodeURIComponent(qr.restaurantId) + "&table=" + encodeURIComponent(String(qr.tableNumber).padStart(2, "0"));
     const link = document.createElement("a"); link.href = url; link.target = "_blank"; link.rel = "noopener"; link.textContent = "Open permanent URL";
@@ -399,7 +399,7 @@ function exportInvoices() {
     (x.baseAmountPaise / 100).toFixed(2), (x.gstAmountPaise / 100).toFixed(2),
     (x.totalAmountPaise / 100).toFixed(2), x.paymentId, x.status
   ]));
-  const csv = rows.map(row => row.map(value => '"' + String(value ?? "").replace(/"/g, '""') + '"').join(",")).join("\\r\\n");
+  const csv = rows.map(row => row.map(value => '"' + String(value ?? "").replace(/"/g, '""') + '"').join(",")).join("\r\n");
   const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
   const link = document.createElement("a"); link.href = url; link.download = "tablereach-subscription-invoices.csv"; link.click();
   URL.revokeObjectURL(url);
