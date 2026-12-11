@@ -1,7 +1,7 @@
 (function(){
 "use strict";
 const $=id=>document.getElementById(id),ADMIN_EMAIL="pranavkambhampati2008@gmail.com",ISSUER="TableReach Admin";
-let auth,user,totpSecret,resolver,latestData;
+let auth,user,totpSecret,resolver,latestData,idleTimer,hardTimer;
 if(!window.FIREBASE_CONFIG){$("loginMsg").textContent="Firebase configuration is missing.";return;}
 firebase.initializeApp(window.FIREBASE_CONFIG);auth=firebase.auth();
 const provider=new firebase.auth.GoogleAuthProvider();
@@ -11,7 +11,7 @@ function msg(id,text){$(id).textContent=text||"";}
 function isTotpUser(u){return u.multiFactor.enrolledFactors.some(x=>x.factorId==="totp");}
 async function signIn(){
  msg("loginMsg","Opening Google sign-in…");
- try{await auth.signInWithPopup(provider);}
+ try{await auth.setPersistence(firebase.auth.Auth.Persistence.SESSION);await auth.signInWithPopup(provider);}
  catch(e){
   if(e.code==="auth/multi-factor-auth-required"){
    resolver=e.resolver;show("challengePanel");msg("challengeMsg","Enter your authenticator code.");
@@ -26,10 +26,12 @@ auth.onAuthStateChanged(async u=>{
  if((u.email||"").toLowerCase()!==ADMIN_EMAIL||!u.emailVerified){msg("loginMsg","This Google account is not the authorised administrator.");await auth.signOut();return;}
  $("adminIdentity").textContent=u.email;
  if(!isTotpUser(u)){await beginTotpEnrollment(u);return;}
- await u.getIdToken(true);
+ const tokenResult=await u.getIdTokenResult(true);
+ if(tokenResult.claims.firebase?.sign_in_second_factor!=="totp"){await auth.signOut();show("loginPanel");msg("loginMsg","A fresh Google Authenticator verification is required. Sign in again.");return;}
+ startSessionLimits();
  try{await loadDashboard();}catch(e){show("loginPanel");msg("loginMsg",e.message);}
 });
-$("signOut").onclick=()=>auth.signOut();
+$("signOut").onclick=()=>{clearTimeout(idleTimer);clearTimeout(hardTimer);auth.signOut();};
 async function beginTotpEnrollment(u){
  show("mfaPanel");msg("mfaMsg","Preparing your authenticator setup…");
  try{
@@ -58,6 +60,13 @@ $("verifyTotp").onclick=async()=>{
   await resolver.resolveSignIn(assertion);resolver=null;
  }catch(e){msg("challengeMsg",e.message);}
 };
+function startSessionLimits(){
+ clearTimeout(idleTimer);clearTimeout(hardTimer);
+ const expire=()=>auth.signOut();
+ const resetIdle=()=>{clearTimeout(idleTimer);idleTimer=setTimeout(expire,30*60*1000);};
+ ["pointerdown","keydown","touchstart"].forEach(event=>window.addEventListener(event,resetIdle,{passive:true}));
+ resetIdle();hardTimer=setTimeout(expire,8*60*60*1000);
+}
 async function api(method="GET",body){
  const token=await auth.currentUser.getIdToken();
  const response=await fetch("/api/admin",{method,headers:{"Authorization":"Bearer "+token,"Content-Type":"application/json"},body:body?JSON.stringify(body):undefined,cache:"no-store"});
