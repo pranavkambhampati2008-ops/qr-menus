@@ -7,8 +7,8 @@ The Super Admin interface is served at `/admin.html`. It is a private preview fe
 - One allowlisted identity: `pranavkambhampati2008@gmail.com`.
 - Google Sign-In is the first factor.
 - Firebase Authentication TOTP MFA is the second factor; use Google Authenticator.
-- The API verifies Firebase ID tokens server-side, requires the exact email, verified email, Google as the first provider, a `totp` second-factor claim, and an authentication age under eight hours.
-- The browser uses session-only persistence and signs out after 30 minutes of inactivity or eight hours maximum.
+- The API verifies Firebase ID tokens server-side, requires the exact email, verified email, Google as the first provider, a `totp` second-factor claim, an authentication age under eight hours, and a server-tracked inactivity window of 30 minutes.
+- The browser uses session-only persistence and signs out after 30 minutes of inactivity or eight hours maximum. The API independently enforces the 30-minute inactivity window and eight-hour absolute authentication lifetime.
 - No admin signup or client-side admin privilege is available.
 - All privileged reads and writes go through `/api/admin` using Firebase Admin SDK. The client never writes approval status or audit records directly.
 - Restaurant decisions are written to `adminActivityLogs`.
