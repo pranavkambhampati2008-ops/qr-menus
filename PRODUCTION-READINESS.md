@@ -1,117 +1,119 @@
-# QR Menus — production readiness gate (pilot release)
+# QR Menus / TableReach: controlled-pilot release gate
 
-Last reviewed: 2026-12-11
+This branch prepares the application for a limited pilot. **Do not accept live
+orders or charges until staging acceptance and the release owner sign-off below.**
+A green CI run proves the repository checks passed; it does not prove that
+Firebase, provider credentials, backups, or monitoring are configured.
 
-## Release definition
+## What the release candidate changes
 
-This release is a controlled pilot for a small number of independently verified restaurants. It is not a five-star hotel group / POS-integrated enterprise release. Do not accept live customer payments until all P0 gates below pass.
+- Pending-owner registration atomically creates the restaurant, owner membership
+  and user profile. Firebase email verification and password reset are available
+  in the portal. No online ordering is enabled by signup.
+- Super Admin approval requires an enabled, verified Firebase Auth owner and a
+  manual legal-ownership review reference. The same check is used for older
+  restaurants and reactivation. Public operations require **active** status,
+  **active** subscription, and a server-written owner verification timestamp.
+- Order processing confirms displayed prices and availability inside the order
+  transaction. Idempotent retries for new orders work across closed visits and
+  return the original order. A guest can review the last order in the same
+  browser tab using a private, expiring receipt. Receipt status contains no
+  phone, table, staff or customer details. No receipt token is placed in a URL.
+  A guest menu returns only public presentation fields; it does not reveal the
+  underlying restaurant workspace or its owner/contact records.
+- Guest ordering and table service have shared, transactional rate budgets. The
+  staff desk flags new orders and identifies orders unaccepted for three minutes.
+  Counter billing works without a phone or WhatsApp consent. If consent is given,
+  a paid-receipt PDF is rendered from Firestore behind a 15-minute signed,
+  no-cache link, with no Firebase Storage bucket dependency.
+  Signed test subscription webhooks use provider event IDs, tolerate delayed
+  delivery, and reconcile duplicate capture notices to one invoice.
+- The lockfile pins dependencies and CI runs a repository preflight, production
+  dependency audit and emulator suites. The branch uses Node.js 24.x
+  (at least 24.12) and stays within the current 12-function Vercel Hobby limit.
 
-## P0 — blockers before any live pilot
+## Run the local checks (no production account)
 
-### Platform and configuration
-- [ ] Register a Firebase Web App and replace the placeholders in `firebase-config.js`.
-- [ ] Enable Firebase Email/Password authentication and email verification.
-- [ ] Confirm the Firestore database is provisioned in the intended region.
-- [ ] Deploy `firestore.rules` to Firebase project `qr-menus-02kmp`.
-- [ ] Add `FIREBASE_SERVICE_ACCOUNT` to Vercel Production and Preview environment scopes.
-- [ ] Add Razorpay test credentials to Preview only; do not enable live keys until test sign-off.
-- [ ] Configure a production domain, HTTPS, monitoring and a support contact.
-- [ ] Confirm Firestore backups / point-in-time recovery and a tested restore procedure.
+```sh
+npm ci
+npm run release:check
+npm run test:all
+# Before the browser test, install Chromium in the Playwright cache or use
+# CHROMIUM_PATH with a local compatible Chromium executable.
+npx playwright-core install chromium
+npm run test:browser
+```
 
-### Identity, ownership and tenant isolation
-- [ ] Require verified email before a restaurant can publish a menu or receive orders.
-- [ ] Manually approve restaurant ownership and legal business identity before public listing / live ordering.
-- [ ] Separate account approval state from menu publication state. Restaurant signup creates a `pending` application; the Super Admin must approve it before the public menu is visible. Email verification and legal-entity verification are still required before accepting live customer orders.
-- [ ] Test two unrelated restaurant accounts: each can only see and modify its own profile, menu and orders.
-- [ ] Test that a manager cannot promote itself or another account to owner.
-- [x] Add owner-only, expiring email-bound staff invitations and membership-based access revocation. (Code implemented; end-to-end browser acceptance test pending.)
+Firebase emulator tests need Java 21. They use an isolated `demo-` project.
+Browser smoke intercepts external scripts and routes all Firebase operations
+to local Auth and Firestore. It does not send real email or invoke payment or
+receipt delivery providers. If available, test the target staging browser
+separately; the local smoke test is not mobile Safari or network acceptance.
 
-### Order integrity
-- [x] Add server-side idempotency to order creation; browser button disabling alone does not prevent duplicate orders. (Code implemented; acceptance tests pending.)
-- [ ] Add API rate limiting / abuse controls.
-- [x] Validate restaurant, table, item availability, quantity, price and order total on the server. (Code implemented; acceptance tests pending.)
-- [x] Define order state transitions and prevent invalid state jumps. (Firestore rules and portal controls updated; emulator tests pending.)
-- [ ] Add a guest order confirmation / order lookup path that does not expose other guests' data.
-- [ ] Test simultaneous submissions, stale carts, sold-out items and network timeouts.
+## Operator rollout (staging first)
 
-### Payments
+1. **Freeze the deployment target.** Create/identify a separate staging Firebase
+   project, Web App, Auth and Firestore. Give the staging build its own Web App
+   config, database and service credential. Use FIREBASE_WEB_CONFIG for the
+   allowlisted public browser config; require it to match the service account.
+   The staging setup refuses the live Firebase project. Verify the existing
+   production Web App config without overwriting it with staging values.
+   Use managed secret fields, not checked-in files or chat. Set Node.js 24.x in
+   the intended Vercel project and use environment scopes that match the project.
+2. **Review migration before publishing rules or code.** Back up the current
+   Firestore data and rules. Inventory active restaurants lacking
+   `ownerVerifiedAt`; they will no longer expose public menus or accept new
+   guest requests. In the updated Super Admin portal, use **Verify owner** only
+   after confirming legal ownership and a verified Firebase Auth account. Do not
+   bulk-mark old tenants as verified. If pending registration was interrupted
+   before this release, let the existing account finish signup, then reconcile
+   any orphan pending record before removal. Drain existing table visits before
+   switching the order API and client together. The legacy dedupe bridge applies
+   to the current unclosed visit only.
+3. **Set release secrets and retention.** Copy names from `.env.example` into
+   the staging scopes. Generate `GUEST_RATE_LIMIT_KEY` as 32 cryptographically
+   random bytes, hex-encoded, and keep it stable for that environment. Ensure
+   Vercel's system environment variables are exposed so the server can recognise
+   the platform-managed client IP header. Test the real staging proxy, including
+   shared restaurant Wi-Fi. Receipt access expires in code. Managed Firestore
+   TTL, managed backup/PITR and Cloud Storage require billing and are not
+   dependencies of this release. Rate-limit records reuse one slot per subject.
+   Monitor storage; approve any separate expiry cleanup procedure before deleting
+   anything. Do not enable paid services just to complete this checklist.
+   Configure and test the
+   authorised domain for Firebase email verification and password reset.
+4. **Run configuration checks without printing values.** In an authorised
+   environment with the correct Web App config and scopes, run
+   `npm run release:check -- --scope=preview`. For final production configuration
+   review use `--scope=production` with the intended production Web App config.
+   A passing check validates configuration shape and project consistency, not
+   credentials, provider delivery, DNS or permissions. Keep subscription
+   checkout on Razorpay **test keys**; this build deliberately rejects live keys.
+   Configure the test subscription events and signing secret for
+   `/api/billing/webhook`; never mix keys or webhooks from different modes.
+5. **Run actual staging acceptance and record evidence.** Use two unrelated
+   restaurant tenants and a staff invite; test approval, verified owner sign-in,
+   role revocation, public QR and live menu updates, stale pricing, duplicate
+   sends, a simultaneous two-table service run, order escalation, a phone-free
+   counter bill, and one staff-confirmed simulated settlement. Check Razorpay
+   test subscriptions for successful/failed/cancelled checkouts, payment
+   reconciliation, delayed and duplicate signed webhook events. Test the
+   verified receipt sender, signed PDF route (including expiry) and approved
+   Meta template with authorised test recipients. The protected preview is not
+   a public document-service origin for Meta; test signed delivery separately
+   on an approved isolated host before commercial launch. Test current Android
+   Chrome and iOS Safari, slow network, reload, restaurant suspension, invalid
+   table and provider outage. No real payments and no sending to real guests.
+6. **Approve operations.** Record DNS/TLS checks, status and alerts, support
+   contact, privacy/terms and cancellation/refund policy owner sign-off,
+   backup schedule and a completed restore drill. Use `PILOT-OPERATIONS.md`.
+   Publish only after the release owner authorises the rollout and every
+   applicable check is recorded. Subscription live billing requires a separate
+   implementation decision and release approval.
 
-Online payment for individual table orders is intentionally disabled in this release. The only enabled Razorpay flow is recurring subscription checkout; customer final bills are issued after staff confirms counter payment.
-- [ ] Test Razorpay subscription checkout success, failure, cancellation, delayed webhook and duplicate webhook delivery in test mode.
-- [ ] Configure the signed subscription webhook endpoint at `/api/billing/webhook`, set `RAZORPAY_WEBHOOK_SECRET`, subscribe to the `subscription.*` lifecycle events documented in `BILLING-SETUP.md`, and verify provider retry behaviour.
-- [x] Keep online payment for individual table orders disabled in this release; staff-confirmed counter settlement is the only final-bill trigger. (Do not configure the retired one-time payment endpoints.)
-- [ ] Add refund / cancellation states and reconciliation procedures before taking real payments.
-- [ ] Keep counter payment as the fallback when online payment is unavailable.
-- [ ] Never ask a guest to pay again until staff can confirm the previous payment state.
+## Explicitly outside this pilot
 
-### Operations and observability
-- [ ] Add staff alerting for new orders and an escalation path for unaccepted orders.
-- [ ] Add structured logs, error monitoring, uptime checks and an incident contact.
-- [ ] Add daily export / backup of orders and a documented recovery process.
-- [ ] Test a full restaurant service simulation with multiple tables and concurrent orders.
-- [ ] Publish support, privacy, terms, cancellation and payment/refund policies.
-
-## P1 — strongly recommended before expanding beyond the first pilots
-- Menu preview and publish workflow, audit history and rollback of price changes.
-- Persistent carts and explicit price-change confirmation at checkout.
-- Password reset, email verification, account recovery and session management UX.
-- [x] Permanent table registry with active/inactive state, stable QR identity and plan-based active-table limits. (Cross-plan acceptance test pending.)
-- GST / service-charge configuration with transparent itemised totals.
-- Allergen and dietary labels with restaurant responsibility notice.
-- Image upload/storage with type, size and content validation; avoid arbitrary third-party image URLs.
-- Multi-language menus, accessibility review and low-bandwidth handling.
-- CSV sales reports, payment reconciliation and menu-performance reports.
-- [x] Owner-only staff invitation links, role management and membership-based revocation. (End-to-end acceptance test pending.)
-- Guest help / call-staff workflow and order correction/cancellation policy.
-
-## P2 — enterprise hotel roadmap
-- Hotel group / multi-property / multi-outlet hierarchy.
-- Outlet-specific menus, schedules, pricing, taxes and permissions.
-- POS/PMS integration, kitchen display / printer integration and webhooks.
-- SSO, audit exports, vendor security pack, SLA, support rota and incident reporting.
-- Custom domains, brand templates, procurement and legal onboarding.
-- Advanced analytics, inventory / recipe costing and revenue reporting.
-
-## Minimum acceptance test matrix
-
-1. New owner signup, login, logout, email verification and password reset.
-2. Owner creates a restaurant, adds dishes, edits prices, pauses/publishes menu.
-3. Public QR displays the right restaurant/table; updates appear on an already-open menu.
-4. Two tenants are isolated in both browser reads and direct Firestore/API attempts.
-5. Sold-out item, stale price, invalid item ID, excessive quantity and excessive total are rejected.
-6. Counter order appears exactly once in the correct restaurant dashboard.
-7. Online payment success is reconciled exactly once; failed/cancelled/duplicate callbacks do not create paid orders.
-8. Unauthorized users cannot read orders, alter menu data, change ownership or change payment state.
-9. Mobile Safari/Chrome, Android Chrome, poor network, reload and back-button flows are checked.
-10. Backup restore, monitoring alert and manual restaurant fallback procedure are demonstrated.
-
-## Engineering hardening update — 2026-12-10
-
-Work completed on branch `work/functional-mvp-hardening` (not deployed):
-- Order API now requires a client idempotency key, reserves a deterministic order document, rejects key reuse with a different cart and reuses an existing Razorpay order where available.
-- Customer ordering clients retain the same idempotency key across retries and rotate it only after a confirmed order.
-- Payment verification now checks a captured payment against the stored amount, currency and Razorpay order ID, then reconciles the order in a Firestore transaction.
-
-- Staff custom claims now include a restaurant ID; staff order queries and Firestore permissions are scoped to that restaurant.
-- Firestore order status updates now follow the allowed sequence: new → accepted → preparing → ready → completed, with cancellation permitted before completion.
-- Restaurant portal and staff controls now expose only the next valid order actions.
-
-These are code changes, not verified production controls. The branch has not been deployed, Firebase rules have not been deployed, and no payment or end-to-end tests have been run against the live Firebase/Razorpay projects.
-
-## Remaining release blockers
-- Firebase Web App configuration is still placeholder in the repository; Firebase Authentication and Firestore setup must be confirmed.
-- Firebase rules must be deployed and tested with two independent restaurant accounts and assigned staff accounts.
-- Razorpay webhook URL and `RAZORPAY_WEBHOOK_SECRET` still need to be configured in the provider dashboard / Vercel; the endpoint code alone does not activate webhook delivery.
-- Vercel must receive the Firebase service account and Razorpay test credentials in the correct environment scopes; configure `RAZORPAY_WEBHOOK_SECRET` and the webhook subscription before payment tests.
-- Signup still activates a restaurant immediately. Manual business verification / approval is an operational requirement before accepting a pilot restaurant; do not interpret account creation as verified ownership.
-- API rate limiting / abuse controls, customer-safe order status lookup, backup/restore evidence, monitoring, privacy/terms/refund policies and a full service simulation remain outstanding.
-- Do not merge, deploy or accept real customer orders until the acceptance matrix below passes.
-
-## Known current release limitations
-- Firebase Web configuration is still placeholder in the repository.
-- Vercel environment-variable configuration has not been re-verified during this branch review; verify all required variables in the target project and deployment scopes before testing.
-- Firebase service-account and Razorpay credentials are therefore not configured in the inspected Vercel project.
-- Razorpay webhook endpoint code exists, but webhook delivery and its signing secret are not configured until the provider dashboard and Vercel environment are updated.
-- Signup currently creates an active restaurant immediately; legal business / hotel ownership is not verified.
-- No staff invitation UI, multi-outlet support, POS/PMS integration, GST/service-charge engine, refunds, inventory, audit log or SLA operations.
-- Do not merge this branch into production or accept live orders until the P0 gates pass.
+Individual table orders are paid at the counter. No online table-order
+checkout, automated refund, tax compliance sign-off, POS integration, or
+enterprise hotel features are part of this release. A migration or a deployment
+is an operator action; local tests do not perform either.

@@ -1,17 +1,17 @@
 "use strict";
 const { before, beforeEach, after, test } = require("node:test");
 const assert = require("node:assert/strict");
-const admin = require("firebase-admin");
+const admin = require("../lib/firebase-admin");
 
 process.env.GCLOUD_PROJECT = process.env.GCLOUD_PROJECT || "demo-qr-menus-rules";
 if (!process.env.FIRESTORE_EMULATOR_HOST) throw new Error("Run this suite with the Firestore Emulator.");
-if (!admin.apps.length) admin.initializeApp({ projectId: process.env.GCLOUD_PROJECT });
-const db = admin.firestore();
+if (!admin.getApps().length) admin.initializeApp({ projectId: process.env.GCLOUD_PROJECT });
+const db = admin.getFirestore();
 const createOrder = require("../api/orders");
 const createServiceRequest = require("../api/service-requests");
 
 async function invoke(handler, body) {
-  const req = { method: "POST", body };
+  const req = { method: "POST", body, socket: { remoteAddress: "127.0.0.1" } };
   const res = {
     statusCode: 200,
     headers: {},
@@ -20,7 +20,7 @@ async function invoke(handler, body) {
     end(value) { this.body = JSON.parse(value); }
   };
   await handler(req, res);
-  return { status: res.statusCode, body: res.body };
+  return { status: res.statusCode, body: res.body, headers: res.headers };
 }
 
 async function clearCollection(name) {
@@ -29,21 +29,21 @@ async function clearCollection(name) {
 
 before(async () => {});
 beforeEach(async () => {
-  for (const name of ["orders", "serviceRequests", "bills", "restaurants"]) await clearCollection(name);
-  await db.doc("restaurants/r1").set({ name: "Test Restaurant", status: "active" });
+  for (const name of ["orders", "serviceRequests", "bills", "restaurants", "guestRateLimits", "guestOrderReceipts"]) await clearCollection(name);
+  await db.doc("restaurants/r1").set({ name: "Test Restaurant", status: "active", subscriptionStatus: "active", ownerVerifiedAt: admin.Timestamp.now() });
   await db.doc("restaurants/r1/tables/01").set({ tableId: "01", tableNumber: 1, active: true });
   await db.doc("restaurants/r1/menuItems/dish1").set({
     name: "Test Dish", category: "Mains", price: 100, available: true
   });
-  await db.doc("restaurants/r2").set({ name: "Other Restaurant", status: "active" });
+  await db.doc("restaurants/r2").set({ name: "Other Restaurant", status: "active", subscriptionStatus: "active", ownerVerifiedAt: admin.Timestamp.now() });
   await db.doc("restaurants/r2/tables/01").set({ tableId: "01", tableNumber: 1, active: true });
 });
 
-after(async () => { await admin.app().delete(); });
+after(async () => { await admin.deleteApp(admin.getApp()); });
 
 const orderBody = (key, quantity = 1) => ({
   restaurantId: "r1", tableId: "01",
-  items: [{ id: "dish1", quantity }],
+  items: [{ id: "dish1", quantity, expectedUnitPrice: 100 }],
   idempotencyKey: key
 });
 
@@ -153,4 +153,126 @@ test("inactive subscription blocks new orders and table service", async () => {
     restaurantId: "r1", tableId: "01", type: "waiter", idempotencyKey: "waiter_key_0000009"
   });
   assert.equal(blockedRequest.status, 404);
+});
+
+test("retry retrieves original receipt even after table visit closes and menu price changes", async () => {
+  const body = orderBody("closed_visit_retry_00000001");
+  const first = await invoke(createOrder, body);
+  assert.equal(first.status, 201);
+  await db.doc("restaurants/r1/tableSessions/01").update({ status: "closed" });
+  await db.doc("restaurants/r1/menuItems/dish1").update({ price: 120 });
+  const retry = await invoke(createOrder, body);
+  assert.equal(retry.status, 200);
+  assert.equal(retry.body.receiptToken, first.body.receiptToken);
+  assert.equal(retry.body.orderId, first.body.orderId);
+  assert.equal((await db.collection("orders").get()).size, 1);
+});
+test("normal concurrent repeat submits create one order with one stable receipt", async () => {
+  const body = orderBody("concurrent_submit_000001");
+  const replies = await Promise.all([invoke(createOrder, body), invoke(createOrder, body)]);
+  assert.deepEqual(replies.map(x => x.status).sort(), [200, 201]);
+  assert.equal(replies[0].body.receiptToken, replies[1].body.receiptToken);
+  assert.equal((await db.collection("orders").get()).size, 1);
+});
+test("stale customer-visible price is rejected before creating an order", async () => {
+  const body = orderBody("price_confirmation_000001");
+  await db.doc("restaurants/r1/menuItems/dish1").update({price: 125});
+  const first = await invoke(createOrder, body);
+  assert.equal(first.status, 409);
+  assert.equal(first.body.code, "PRICE_CHANGED");
+  assert.equal((await db.collection("orders").get()).size, 0);
+  body.items[0].expectedUnitPrice = 125;
+  const reviewed = await invoke(createOrder, body);
+  assert.equal(reviewed.status, 201);
+  assert.equal(reviewed.body.total, 125);
+});
+test("guest receipt returns only safe order fields and stops working at expiration", async () => {
+  const created = await invoke(createOrder, orderBody("receipt_lifecycle_000001"));
+  const { orderId, receiptToken } = created.body;
+  const body = { action: "status", orderId, receiptToken };
+  await db.collection("orders").doc(orderId).update({status:"ready"});
+  const seen = await invoke(createOrder, body);
+  assert.equal(seen.status, 200);
+  assert.deepEqual(Object.keys(seen.body).sort(), ["currency","orderId","paymentStatus","status","total"].sort());
+  assert.equal(seen.body.status, "ready");
+  await db.collection("guestOrderReceipts").doc(orderId).update({ expiresAt: new Date(0) });
+  assert.equal((await invoke(createOrder, body)).status, 404);
+});
+test("active subscription without recorded verified ownership does not open guest ordering", async () => {
+  await db.doc("restaurants/r1").update({ ownerVerifiedAt: admin.FieldValue.delete() });
+  const denied = await invoke(createOrder, orderBody("needs_verified_owner_0001"));
+  assert.equal(denied.status, 404);
+});
+test("a shared table budget has a hard atomic limit across separate requests", async () => {
+  const { checkGuestLimit } = require("../lib/guest-controls");
+  const now = 1_800_000_000_000;
+  const request = { socket: { remoteAddress: "127.0.0.1" } };
+  const all = await Promise.all(Array.from({ length: 13 }, () => checkGuestLimit(db, request, "order", "r1", "01", now)));
+  assert.equal(all.filter(result => result.allowed).length, 12);
+  assert.equal((await checkGuestLimit(db, request, "order", "r1", "01", now)).allowed, false);
+  assert.equal((await checkGuestLimit(db, request, "order", "r1", "01", now + 60_000)).allowed, true);
+});
+
+test("simultaneous legitimate bill requests yield a single bill and usable confirmations", async () => {
+  await invoke(createOrder, orderBody("visit_concurrent_bill_001"));
+  const p = { restaurantId: "r1", tableId: "01", type: "bill", customerPhone: "+919876543210", whatsappConsent: true };
+  const results = await Promise.all([
+    invoke(createServiceRequest, {...p,idempotencyKey:"simultaneous_bill_001"}),
+    invoke(createServiceRequest, {...p,idempotencyKey:"simultaneous_bill_002"})
+  ]);
+  assert.deepEqual(results.map(x => x.status).sort(),[200,201]);
+  assert.equal(results[0].body.billId,results[1].body.billId);
+  assert.equal((await db.collection("bills").get()).size,1);
+});
+
+test("a guest can request a counter bill without providing a phone or WhatsApp consent", async () => {
+  const created = await invoke(createOrder, orderBody("counter_only_order_0001"));
+  assert.equal(created.status, 201);
+  const result = await invoke(createServiceRequest, {restaurantId:"r1",tableId:"01",type:"bill",idempotencyKey:"counter_only_bill_00001"});
+  assert.equal(result.status,201);
+  const bill=(await db.collection("bills").doc(result.body.billId).get()).data();
+  assert.equal(bill.customerPhone,null);
+  assert.equal(bill.whatsappConsent,false);
+});
+
+test("signed provider events identify retries, preserve newer state, and reconcile one captured payment", async () => {
+  const { createHmac } = require("node:crypto");
+  const { Readable } = require("node:stream");
+  const webhook = require("../api/billing/webhook");
+  const prior = process.env.RAZORPAY_WEBHOOK_SECRET;
+  const secret = "isolated-emulator-webhook-fixture";
+  process.env.RAZORPAY_WEBHOOK_SECRET = secret;
+  await db.doc("subscriptions/r1").set({razorpaySubscriptionId:"sub_test_correct",status:"pending",planId:"starter",gstRate:18});
+  async function provider(eventId,event,created,payment) {
+    const bytes = Buffer.from(JSON.stringify({event,created_at:created,payload:{
+      subscription:{entity:{id:"sub_test_correct",notes:{restaurantId:"r1"}}},
+      ...(payment?{payment:{entity:{id:"pay_test_fixture",amount:47082,status:"captured",currency:"INR"}}}:{})
+    }}));
+    const req=Readable.from([bytes]);
+    req.method="POST";req.headers={"x-razorpay-event-id":eventId,"x-razorpay-signature":createHmac("sha256",secret).update(bytes).digest("hex")};
+    const res={status(n){this.statusCode=n;return this;},setHeader(){return this;},end(value){this.body=JSON.parse(value);}};
+    await webhook(req,res);
+    assert.equal(res.statusCode,200);
+    return res.body;
+  }
+  try{
+    await provider("emulator_cancel","subscription.cancelled",1_800_000_010);
+    const laterDelivery=await provider("emulator_charge","subscription.charged",1_800_000_005,true);
+    assert.equal(laterDelivery.stale,true);
+    assert.equal((await provider("emulator_charge","subscription.charged",1_800_000_005,true)).duplicate,true);
+    await provider("emulator_payment_repeat","subscription.charged",1_800_000_005,true);
+    assert.equal((await db.doc("subscriptions/r1").get()).data().status,"suspended");
+    assert.equal((await db.doc("restaurants/r1").get()).data().subscriptionStatus,"suspended");
+    assert.equal((await db.collection("subscriptionInvoices").get()).size,1);
+  }finally{
+    if(prior===undefined)delete process.env.RAZORPAY_WEBHOOK_SECRET;else process.env.RAZORPAY_WEBHOOK_SECRET=prior;
+  }
+});
+
+test("public menu metadata is a narrow projection for a valid table", async () => {
+  await db.doc("restaurants/r1").update({ownerUid:"private-owner",phone:"+919000000000",email:"private@example.com"});
+  const shown=await invoke(createOrder,{action:"menu-info",restaurantId:"r1",tableId:"01"});
+  assert.equal(shown.status,200);
+  assert.deepEqual(Object.keys(shown.body).sort(),["brandColor","name","propertyType"]);
+  assert.equal((await invoke(createOrder,{action:"menu-info",restaurantId:"r1",tableId:"99"})).status,404);
 });

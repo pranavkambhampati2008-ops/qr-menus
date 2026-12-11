@@ -1,15 +1,15 @@
 "use strict";
-const admin = require("firebase-admin");
+const admin = require("../../lib/firebase-admin");
 const { dispatchInvoice } = require("../../lib/invoice-delivery");
 function database() {
-  if (!admin.apps.length) {
+  if (!admin.getApps().length) {
     if (process.env.FIRESTORE_EMULATOR_HOST) admin.initializeApp({ projectId: process.env.GCLOUD_PROJECT || "demo-qr-menus-rules" });
     else {
       if (!process.env.FIREBASE_SERVICE_ACCOUNT) throw new Error("FIREBASE_SERVICE_ACCOUNT is not configured");
-      admin.initializeApp({ credential: admin.credential.cert(JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT)) });
+      admin.initializeApp({ credential: admin.cert(JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT)) });
     }
   }
-  return admin.firestore();
+  return admin.getFirestore();
 }
 function json(res,status,body){res.status(status).setHeader("Content-Type","application/json");res.setHeader("Cache-Control","no-store");res.end(JSON.stringify(body));}
 module.exports=async(req,res)=>{
@@ -17,7 +17,7 @@ module.exports=async(req,res)=>{
  try{
   const match=/^Bearer (.+)$/.exec(req.headers?.authorization||"");
   if(!match)return json(res,401,{error:"Staff sign-in is required."});
-  const db=database(),user=await admin.auth().verifyIdToken(match[1],true);
+  const db=database(),user=await admin.getAuth().verifyIdToken(match[1],true);
   if(user.staff!==true||typeof user.restaurantId!=="string")return json(res,403,{error:"This account cannot retry invoice delivery."});
   const membership=await db.doc("restaurants/"+user.restaurantId+"/members/"+user.uid).get();
   if(!membership.exists||!["staff","manager"].includes(membership.data().role))return json(res,403,{error:"Your restaurant team access has been removed or is inactive."});

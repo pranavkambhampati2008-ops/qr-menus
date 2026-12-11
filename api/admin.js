@@ -1,10 +1,11 @@
 "use strict";
 
-const admin = require("firebase-admin");
+const admin = require("../lib/firebase-admin");
 const crypto = require("node:crypto");
 const { promisify } = require("node:util");
 const scrypt = promisify(crypto.scrypt);
 const { isSuperAdminToken } = require("../lib/admin-auth");
+const { lookupVerifiedOwner } = require("../lib/pilot-access");
 
 async function getStoredPinHash(store) {
   const envHash = process.env.ADMIN_PORTAL_SECRET_HASH || "";
@@ -25,7 +26,7 @@ async function verifyIdentity(req) {
   db();
   const header = req.headers?.authorization || "";
   if (!header.startsWith("Bearer ")) throw Object.assign(new Error("Sign in with the authorised Google account."), { status: 401 });
-  const token = await admin.auth().verifyIdToken(header.slice(7), true);
+  const token = await admin.getAuth().verifyIdToken(header.slice(7), true);
   if (!isSuperAdminToken(token)) throw Object.assign(new Error("This Google account is not authorised for the Super Admin Portal."), { status: 403 });
   return token;
 }
@@ -52,7 +53,7 @@ async function handlePinSetup(req, res, store) {
     if (snap.exists && snap.data().pinHash) return false;
     tx.set(configRef, {
       pinHash,
-      pinConfiguredAt: admin.firestore.FieldValue.serverTimestamp(),
+      pinConfiguredAt: admin.FieldValue.serverTimestamp(),
       pinConfiguredBy: req.adminToken.email
     });
     return true;
@@ -62,16 +63,16 @@ async function handlePinSetup(req, res, store) {
 }
 
 function db() {
-  if (!admin.apps.length) {
+  if (!admin.getApps().length) {
     if (process.env.FIRESTORE_EMULATOR_HOST) {
       admin.initializeApp({ projectId: process.env.GCLOUD_PROJECT || "demo-qr-menus-rules" });
     } else {
       const raw = process.env.FIREBASE_SERVICE_ACCOUNT;
       if (!raw) throw new Error("FIREBASE_SERVICE_ACCOUNT is not configured");
-      admin.initializeApp({ credential: admin.credential.cert(JSON.parse(raw)) });
+      admin.initializeApp({ credential: admin.cert(JSON.parse(raw)) });
     }
   }
-  return admin.firestore();
+  return admin.getFirestore();
 }
 function send(res, status, body) {
   res.status(status).setHeader("Content-Type", "application/json");
@@ -82,7 +83,7 @@ async function requireAdmin(req) {
   db(); // Initialise the Admin SDK before verifying the Firebase ID token.
   const header = req.headers?.authorization || "";
   if (!header.startsWith("Bearer ")) throw Object.assign(new Error("Sign in with the authorised Google account."), { status: 401 });
-  const token = await admin.auth().verifyIdToken(header.slice(7), true);
+  const token = await admin.getAuth().verifyIdToken(header.slice(7), true);
   if (!isSuperAdminToken(token)) throw Object.assign(new Error("This Google account is not authorised for the Super Admin Portal."), { status: 403 });
   const suppliedSecret = req.headers?.["x-admin-secret"] || "";
   const store = db();
@@ -102,8 +103,8 @@ async function requireAdmin(req) {
       const failures = (inWindow ? Number(data.failures || 0) : 0) + 1;
       tx.set(attemptRef, {
         failures,
-        windowStartedAt: inWindow ? data.windowStartedAt : admin.firestore.Timestamp.fromMillis(nowMs),
-        blockedUntil: failures >= 5 ? admin.firestore.Timestamp.fromMillis(nowMs + 15 * 60 * 1000) : null,
+        windowStartedAt: inWindow ? data.windowStartedAt : admin.Timestamp.fromMillis(nowMs),
+        blockedUntil: failures >= 5 ? admin.Timestamp.fromMillis(nowMs + 15 * 60 * 1000) : null,
         updatedAt: stamp()
       });
     });
@@ -117,13 +118,13 @@ async function requireAdmin(req) {
     tx.set(sessionRef, {
       uid: token.uid, email: token.email,
       authTime: token.auth_time,
-      lastSeen: admin.firestore.Timestamp.fromMillis(now),
-      updatedAt: admin.firestore.FieldValue.serverTimestamp()
+      lastSeen: admin.Timestamp.fromMillis(now),
+      updatedAt: admin.FieldValue.serverTimestamp()
     }, { merge: true });
   });
   return token;
 }
-const stamp = () => admin.firestore.FieldValue.serverTimestamp();
+const stamp = () => admin.FieldValue.serverTimestamp();
 async function snapshotRows(query) {
   const snap = await query.get();
   return snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
@@ -172,7 +173,7 @@ module.exports = async (req, res) => {
           contactName: r.contactName || "", status: r.status || "unknown",
           subscriptionStatus: r.subscriptionStatus || "inactive",
           planId: r.planId || "", createdAt: r.createdAt || null,
-          adminDecisionReason: r.adminDecisionReason || ""
+          adminDecisionReason: r.adminDecisionReason || "", ownerVerified: Boolean(r.ownerVerifiedAt)
         })).sort((a,b) => String(b.createdAt?.seconds || 0).localeCompare(String(a.createdAt?.seconds || 0))),
         subscriptions: subscriptions.map(s => ({
           id: s.id, planId: s.planId || "", planName: s.planName || "",
@@ -192,7 +193,7 @@ module.exports = async (req, res) => {
       });
     }
 
-    const { action, restaurantId, reason, fields } = req.body || {};
+    const { action, restaurantId, reason, fields, ownershipConfirmed } = req.body || {};
     const validEmail = value => /^\\S+@\\S+\\.\\S+$/.test(value);
     if (action === "add-restaurant") {
       const f=fields||{}, name=String(f.name||"").trim(), email=String(f.email||"").trim().toLowerCase();
@@ -231,10 +232,21 @@ module.exports = async (req, res) => {
       });
       return send(res,200,{success:true,...result});
     }
-    if (!["approve", "reject", "suspend", "reactivate"].includes(action)) return send(res, 400, { error: "Unsupported restaurant action." });
+    if (!["approve", "reject", "suspend", "reactivate", "verify-owner"].includes(action)) return send(res, 400, { error: "Unsupported restaurant action." });
     if (["reject", "suspend"].includes(action) && (typeof reason !== "string" || reason.trim().length < 3 || reason.trim().length > 500)) return send(res, 400, { error: "Enter a reason between 3 and 500 characters." });
 
     const restaurantRef = store.collection("restaurants").doc(restaurantId);
+    const approval = ["approve", "reactivate", "verify-owner"].includes(action);
+    let approvedOwner;
+    let ownerCheck;
+    if (approval) {
+      if (ownershipConfirmed !== true || typeof reason !== "string" || reason.trim().length < 3 || reason.trim().length > 500) {
+        return send(res, 400, { error: "Confirm business ownership and include a short approval evidence reference." });
+      }
+      ownerCheck = (await restaurantRef.get()).data();
+      if (!ownerCheck) return send(res, 404, { error: "Restaurant not found." });
+      approvedOwner = await lookupVerifiedOwner(admin.getAuth(), ownerCheck);
+    }
     const outcome = await store.runTransaction(async tx => {
       const snap = await tx.get(restaurantRef);
       if (!snap.exists) throw Object.assign(new Error("Restaurant not found."), { status: 404 });
@@ -248,14 +260,33 @@ module.exports = async (req, res) => {
         nextStatus = "rejected";
       } else if (action === "suspend") {
         if (current.status !== "active") throw Object.assign(new Error("Only active restaurants can be suspended."), { status: 409 });
-        nextStatus = "paused";
-      } else {
+        nextStatus = "suspended";
+      } else if (action === "reactivate") {
         if (!["paused", "suspended"].includes(current.status)) throw Object.assign(new Error("Only suspended restaurants can be reactivated."), { status: 409 });
         nextStatus = "active";
+      } else {
+        if (current.status !== "active") throw Object.assign(new Error("Use the ordinary approval flow for a non-active restaurant."), { status: 409 });
+        nextStatus = current.status;
+      }
+      if (approvedOwner) {
+        if (current.ownerUid !== ownerCheck.ownerUid || (!current.ownerUid && current.email !== ownerCheck.email)) {
+          throw Object.assign(new Error("Restaurant owner changed. Review ownership again."), { status: 409 });
+        }
+        const profileRef = store.collection("userProfiles").doc(approvedOwner.uid);
+        const memberRef = restaurantRef.collection("members").doc(approvedOwner.uid);
+        const [profile, member] = await Promise.all([tx.get(profileRef), tx.get(memberRef)]);
+        if ((profile.exists && profile.data().restaurantId !== restaurantId) ||
+            (member.exists && member.data().role !== "owner")) {
+          throw Object.assign(new Error("This account is already linked elsewhere or has a different role."), { status: 409 });
+        }
+        if (!profile.exists) tx.create(profileRef, { restaurantId, createdAt: stamp() });
+        if (!member.exists) tx.create(memberRef, { uid: approvedOwner.uid, email: approvedOwner.email,
+          displayName: current.contactName || "Owner", role: "owner", createdAt: stamp() });
       }
       tx.update(restaurantRef, {
         status: nextStatus,
-        adminDecisionReason: reason?.trim() || (action === "approve" || action === "reactivate" ? "" : undefined),
+        ...(approval ? { ownerUid: approvedOwner.uid, ownerVerifiedAt: stamp() } : {}),
+        adminDecisionReason: "", // private review references remain in the server-only activity log
         adminUpdatedAt: stamp(), adminUpdatedBy: token.email, updatedAt: stamp()
       });
       const logRef = store.collection("adminActivityLogs").doc();

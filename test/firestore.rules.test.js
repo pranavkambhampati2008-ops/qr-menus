@@ -3,7 +3,7 @@ const { after, before, test } = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const { initializeTestEnvironment, assertSucceeds, assertFails } = require("@firebase/rules-unit-testing");
-const { doc, getDoc, setDoc, updateDoc, writeBatch } = require("firebase/firestore");
+const { doc, getDoc, setDoc, updateDoc, writeBatch, Timestamp } = require("firebase/firestore");
 
 let env;
 const projectId = "demo-qr-menus-rules";
@@ -15,10 +15,10 @@ before(async () => {
   });
   await env.withSecurityRulesDisabled(async context => {
     const db = context.firestore();
-    await setDoc(doc(db, "restaurants/r1"), { name: "Test Restaurant", status: "active", ownerUid: "owner1" });
+    await setDoc(doc(db, "restaurants/r1"), { name: "Test Restaurant", status: "active", ownerUid: "owner1", ownerVerifiedAt: Timestamp.now(), subscriptionStatus: "active" });
     await setDoc(doc(db, "restaurants/r1/members/owner1"), { uid: "owner1", role: "owner" });
     await setDoc(doc(db, "restaurants/r1/members/staff1"), { uid: "staff1", email: "staff1@example.com", role: "staff" });
-    await setDoc(doc(db, "restaurants/r2"), { name: "Other Restaurant", status: "active" });
+    await setDoc(doc(db, "restaurants/r2"), { name: "Other Restaurant", status: "active", ownerVerifiedAt: Timestamp.now(), subscriptionStatus: "active" });
     await setDoc(doc(db, "restaurants/r2/members/staff2"), { uid: "staff2", email: "staff2@example.com", role: "staff" });
     await setDoc(doc(db, "restaurants/r1/tables/01"), { tableId: "01", tableNumber: 1, active: true });
     await setDoc(doc(db, "restaurants/r1/tables/02"), { tableId: "02", tableNumber: 2, active: false });
@@ -122,4 +122,34 @@ test("staff claims alone do not grant access after restaurant membership is remo
     await context.firestore().doc("restaurants/r1/members/staff1").delete();
   });
   await assertFails(getDoc(doc(staffDb(), "serviceRequests/request1")));
+});
+
+test("first-time owner creates the pending, unpaid workspace and its two links together", async () => {
+  const owner = env.authenticatedContext("new-owner").firestore();
+  const batch = writeBatch(owner);
+  batch.set(doc(owner,"restaurants/new-r"),{ownerUid:"new-owner", name:"New kitchen", status:"pending",subscriptionStatus:"inactive"});
+  batch.set(doc(owner,"restaurants/new-r/members/new-owner"),{uid:"new-owner",role:"owner",email:"new-owner@example.com"});
+  batch.set(doc(owner,"userProfiles/new-owner"),{restaurantId:"new-r"});
+  await assertSucceeds(batch.commit());
+  await assertSucceeds(getDoc(doc(owner,"restaurants/new-r")));
+  await assertFails(getDoc(doc(guestDb(),"restaurants/new-r")));
+});
+test("old active records need explicit pilot approval before guest reads", async () => {
+  await env.withSecurityRulesDisabled(ctx => setDoc(doc(ctx.firestore(),"restaurants/legacy"),
+    {name:"Legacy",status:"active",subscriptionStatus:"active"}));
+  await assertFails(getDoc(doc(guestDb(),"restaurants/legacy")));
+});
+test("private receipt and throttle records are not client-accessible", async () => {
+  await env.withSecurityRulesDisabled(async ctx => {
+    await setDoc(doc(ctx.firestore(),"guestOrderReceipts/fixture"),{token:"non-production-fixture"});
+    await setDoc(doc(ctx.firestore(),"guestRateLimits/fixture"),{count:1});
+  });
+  await assertFails(getDoc(doc(guestDb(),"guestOrderReceipts/fixture")));
+  await assertFails(getDoc(doc(ownerDb(),"guestRateLimits/fixture")));
+});
+
+test("private restaurant identity is member-only while the eligible table stays guest-readable", async () => {
+  await assertFails(getDoc(doc(guestDb(),"restaurants/r1")));
+  await assertSucceeds(getDoc(doc(ownerDb(),"restaurants/r1")));
+  await assertSucceeds(getDoc(doc(guestDb(),"restaurants/r1/tables/01")));
 });

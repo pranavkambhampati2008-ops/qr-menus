@@ -1,5 +1,5 @@
 "use strict";
-const admin=require("firebase-admin");
+const admin=require("../../lib/firebase-admin");
 const {store,ownerContext,send,amountFor,razorpay,getPlanCatalog,getRazorpayPlan,subscriptionCycleCount}=require("../../lib/subscriptions");
 module.exports=async(req,res)=>{
  if(req.method==="GET"){
@@ -33,8 +33,8 @@ module.exports=async(req,res)=>{
   const {plan,razorpayPlanId}=await getRazorpayPlan(db,planId),amount=amountFor(plan);
   const billingPeriod=plan.billingPeriod||"monthly",billingInterval=Number(plan.billingInterval||1),totalCount=subscriptionCycleCount(billingPeriod,billingInterval);
   const created=await razorpay("/subscriptions","POST",{plan_id:razorpayPlanId,total_count:totalCount,quantity:1,customer_notify:true,notes:{restaurantId,planId,ownerUid:user.uid,product:"TableReach"}});
-  await db.doc("subscriptions/"+restaurantId).set({restaurantId,planId,planName:plan.name,baseAmount:amount.baseRupees,billingPeriod:plan.billingPeriod||"monthly",billingInterval:Number(plan.billingInterval||1),gstRate:amount.gstRate,gstAmountPaise:amount.gstPaise,totalAmountPaise:amount.totalPaise,qrLimit:plan.qrLimit,razorpaySubscriptionId:created.id,status:"pending",createdAt:admin.firestore.FieldValue.serverTimestamp(),updatedAt:admin.firestore.FieldValue.serverTimestamp()},{merge:true});
-  await restaurantRef.set({subscriptionStatus:"pending",planId,subscriptionUpdatedAt:admin.firestore.FieldValue.serverTimestamp()},{merge:true});
+  await db.doc("subscriptions/"+restaurantId).set({restaurantId,planId,planName:plan.name,baseAmount:amount.baseRupees,billingPeriod:plan.billingPeriod||"monthly",billingInterval:Number(plan.billingInterval||1),gstRate:amount.gstRate,gstAmountPaise:amount.gstPaise,totalAmountPaise:amount.totalPaise,qrLimit:plan.qrLimit,razorpaySubscriptionId:created.id,status:"pending",createdAt:admin.FieldValue.serverTimestamp(),updatedAt:admin.FieldValue.serverTimestamp()},{merge:true});
+  await restaurantRef.set({subscriptionStatus:"pending",planId,subscriptionUpdatedAt:admin.FieldValue.serverTimestamp()},{merge:true});
   return send(res,201,{keyId:process.env.RAZORPAY_KEY_ID,subscriptionId:created.id,planId,planName:plan.name,baseAmount:amount.baseRupees,billingPeriod:plan.billingPeriod||"monthly",billingInterval:Number(plan.billingInterval||1),gstRate:amount.gstRate,gstAmount:(amount.gstPaise/100).toFixed(2),totalAmount:amount.totalRupees,currency:"INR"});
  }catch(e){return send(res,e.status||500,{error:e.message||"Could not start subscription."});}
 };

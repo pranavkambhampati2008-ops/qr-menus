@@ -199,7 +199,10 @@ function renderRestaurants() {
       addAction("Approve", "approve", "good");
       addAction("Reject", "reject", "danger");
     }
-    if (restaurant.status === "active") addAction("Suspend", "suspend", "danger");
+    if (restaurant.status === "active") {
+      if (!restaurant.ownerVerified) addAction("Verify owner", "verify-owner", "good");
+      addAction("Suspend", "suspend", "danger");
+    }
     if (["paused", "suspended"].includes(restaurant.status)) addAction("Reactivate", "reactivate", "good");
     actionsCell.append(actions);
     $("restaurantRows").append(tr);
@@ -245,6 +248,12 @@ async function performAction(restaurant, action) {
     return;
   }
   let reason = "";
+  const ownershipConfirmed = ["approve", "reactivate", "verify-owner"].includes(action);
+  if (ownershipConfirmed) {
+    if (!confirm("Have you independently verified the legal business and this person's authority to operate " + restaurant.name + "?")) return;
+    reason = prompt("Enter a short internal verification reference. Do not include identity documents or personal data:");
+    if (!reason || reason.trim().length < 3 || reason.trim().length > 500) return;
+  }
   if (["reject", "suspend"].includes(action)) {
     reason = prompt("Enter the reason for " + action + "ing " + restaurant.name + ":");
     if (reason === null) return;
@@ -255,7 +264,7 @@ async function performAction(restaurant, action) {
   }
   if (!confirm("Confirm " + action + " for " + restaurant.name + "?")) return;
   try {
-    await api("POST", { action, restaurantId: restaurant.id, reason });
+    await api("POST", { action, restaurantId: restaurant.id, reason: reason.trim(), ownershipConfirmed });
     await loadDashboard();
   } catch (error) {
     msg("restaurantMsg", error.message);

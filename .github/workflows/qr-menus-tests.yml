@@ -6,9 +6,11 @@ on:
       - work/functional-mvp-hardening
       - feature/super-admin-portal
       - work/production-readiness
+      - work/qr-pilot-staging
   pull_request:
     branches:
       - work/functional-mvp-hardening
+      - feature/super-admin-portal
       - work/production-readiness
 
 permissions:
@@ -18,51 +20,18 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - name: Check out branch
-        uses: actions/checkout@v4
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
         with:
-          node-version: 22
-      - name: Set up Java for Firebase Emulator
-        uses: actions/setup-java@v4
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 21
-      - name: Install dependencies
-        run: npm install --no-audit --no-fund
-      - name: Check server JavaScript syntax
-        run: |
-          node --check api/admin.js
-          node --check api/admin/management.js
-          node --check api/bills/settle.js
-          node --check api/bills/retry-delivery.js
-          node --check api/team.js
-          node --check api/tables.js
-          node --check api/billing/create-subscription.js
-          node --check api/billing/webhook.js
-          node --check api/whatsapp-webhook.js
-          node --check staff-join.js
-          node --check greetings-portal.js
-          node --check lib/invoice-delivery.js
-          node --check lib/invoice-pdf.js
-          node --check lib/admin-auth.js
-          node --check admin.js
-          node --check restaurant-portal.js
-          node --check api/orders.js
-          node --check api/service-requests.js
-          node --check lib/billing.js
-      - name: Run WhatsApp webhook signature tests
-        run: node --test test/whatsapp-webhook.test.js
-      - name: Run team invitation authorization unit tests
-        run: node --test test/team.test.js
-      - name: Run Super Admin authorization unit tests
-        run: node --test test/admin-auth.test.js
-      - name: Run billing unit tests
-        run: node --test test/billing.test.js
-      - name: Run invoice PDF tests
-        run: node --test test/invoice-pdf.test.js
-      - name: Run Firestore security rules tests
-        run: npm run test:rules
-      - name: Run order and table-session API integration tests
-        run: npm run test:api
+      - run: npm ci --no-audit --no-fund
+      - run: npm run release:check
+      - run: npm audit --omit=dev --audit-level=high
+      - run: npm run test:all
+      - run: npx playwright-core install --with-deps --only-shell chromium
+      - run: npm run test:browser

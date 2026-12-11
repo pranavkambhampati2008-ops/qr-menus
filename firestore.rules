@@ -18,6 +18,16 @@ service cloud.firestore {
       let restaurant = get(/databases/$(database)/documents/restaurants/$(rid)).data;
       return !('subscriptionStatus' in restaurant) || restaurant.subscriptionStatus == 'active';
     }
+    function restaurantPath(rid) {
+      return /databases/$(database)/documents/restaurants/$(rid);
+    }
+    function acceptsGuests(rid) {
+      let r = get(restaurantPath(rid)).data;
+      return r.status == 'active' && r.ownerVerifiedAt is timestamp && r.subscriptionStatus == 'active';
+    }
+    function profilePath(uid) {
+      return /databases/$(database)/documents/userProfiles/$(uid);
+    }
     function isOwner(rid) {
       return isMember(rid) && memberRole(rid) == 'owner';
     }
@@ -44,11 +54,19 @@ service cloud.firestore {
       allow create: if signedIn()
         && request.resource.data.ownerUid == request.auth.uid
         && request.resource.data.status == 'pending'
+        && request.resource.data.subscriptionStatus == 'inactive'
+        && request.resource.data.keys().hasOnly([
+          'ownerUid', 'name', 'contactName', 'email', 'phone', 'city', 'propertyType',
+          'status', 'subscriptionStatus', 'brandColor', 'createdAt', 'updatedAt'
+        ])
+        && getAfter(profilePath(request.auth.uid)).data.restaurantId == rid
+        && getAfter(memberPath(rid, request.auth.uid)).data.role == 'owner'
         && request.resource.data.name is string
         && request.resource.data.name.size() > 0
         && request.resource.data.name.size() <= 120;
-      allow read: if (resource.data.status == 'active' && hasActiveSubscription(rid))
-        || (signedIn() && (resource.data.ownerUid == request.auth.uid || isMember(rid)));
+      // Public menu metadata is projected by /api/orders; the underlying
+      // record contains owner identity and private contact details.
+      allow read: if signedIn() && (resource.data.ownerUid == request.auth.uid || isMember(rid));
       allow update: if canManage(rid)
         && request.resource.data.ownerUid == resource.data.ownerUid
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
@@ -61,12 +79,13 @@ service cloud.firestore {
         && (
           (resource.data.status == 'pending' && request.resource.data.status == 'pending')
           || (resource.data.status in ['active', 'paused']
-            && request.resource.data.status in ['active', 'paused'])
+            && request.resource.data.status in ['active', 'paused']
+            && (request.resource.data.status != 'active' || resource.data.ownerVerifiedAt is timestamp))
         );
       allow delete: if false;
 
       match /greetingSettings/{settingId} {
-        allow read: if settingId == 'public' && ((get(/databases/$(database)/documents/restaurants/$(rid)).data.status == 'active' && hasActiveSubscription(rid)) || isMember(rid));
+        allow read: if settingId == 'public' && (acceptsGuests(rid) || isMember(rid));
         allow create, update: if settingId == 'public' && canManage(rid) && hasActiveSubscription(rid)
           && request.resource.data.keys().hasOnly(['enabled','stateCode','region','timezone','timeMessages','festivals','updatedAt'])
           && request.resource.data.enabled is bool
@@ -79,12 +98,14 @@ service cloud.firestore {
       }
       match /members/{uid} {
         allow read: if signedIn() && (request.auth.uid == uid || canManage(rid));
-        allow create: if signedIn() && hasActiveSubscription(rid) && (
+        allow create: if signedIn() && (
           (request.auth.uid == uid
             && request.resource.data.uid == request.auth.uid
             && request.resource.data.role == 'owner'
-            && get(/databases/$(database)/documents/restaurants/$(rid)).data.ownerUid == request.auth.uid)
-          || (isOwner(rid)
+            && request.resource.data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'createdAt'])
+            && getAfter(restaurantPath(rid)).data.ownerUid == request.auth.uid
+            && getAfter(profilePath(uid)).data.restaurantId == rid)
+          || (isOwner(rid) && hasActiveSubscription(rid)
             && request.resource.data.uid == uid
             && request.resource.data.role in ['manager', 'staff']
             && request.resource.data.email is string)
@@ -99,9 +120,7 @@ service cloud.firestore {
       match /tables/{tableId} {
         // Customers scan a public table QR without signing in. Expose only active
         // table records for restaurants that are approved and have an active subscription.
-        allow read: if (resource.data.active == true
-            && get(/databases/$(database)/documents/restaurants/$(rid)).data.status == 'active'
-            && hasActiveSubscription(rid))
+        allow read: if (resource.data.active == true && acceptsGuests(rid))
           || canOperateOrders(rid);
         // Table registration and activation are server-only so plan limits cannot be bypassed.
         allow create, update, delete: if false;
@@ -114,7 +133,7 @@ service cloud.firestore {
       }
 
       match /menuItems/{itemId} {
-        allow read: if (get(/databases/$(database)/documents/restaurants/$(rid)).data.status == 'active' && hasActiveSubscription(rid)) || isMember(rid);
+        allow read: if acceptsGuests(rid) || isMember(rid);
         allow create, update: if canManage(rid) && hasActiveSubscription(rid)
           && request.resource.data.keys().hasOnly([
             'name', 'category', 'price', 'available', 'description',
@@ -168,9 +187,13 @@ service cloud.firestore {
       allow create: if signedIn()
         && request.auth.uid == uid
         && request.resource.data.keys().hasOnly(['restaurantId', 'createdAt'])
-        && request.resource.data.restaurantId is string;
+        && request.resource.data.restaurantId is string
+        && getAfter(restaurantPath(request.resource.data.restaurantId)).data.ownerUid == uid
+        && getAfter(memberPath(request.resource.data.restaurantId, uid)).data.role == 'owner';
       allow update, delete: if false;
     }
+    match /guestRateLimits/{bucketId} { allow read, write: if false; }
+    match /guestOrderReceipts/{orderId} { allow read, write: if false; }
 
     match /bills/{billId} {
       allow read: if resource.data.restaurantId is string

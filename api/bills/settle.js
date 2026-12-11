@@ -1,18 +1,19 @@
 "use strict";
-const admin = require("firebase-admin");
-const { dispatchInvoice } = require("../../lib/invoice-delivery");
+const admin = require("../../lib/firebase-admin");
+const { dispatchInvoice, buildInvoicePdf } = require("../../lib/invoice-delivery");
+const { authorized } = require("../../lib/receipt-link");
 
 function store() {
-  if (!admin.apps.length) {
+  if (!admin.getApps().length) {
     if (process.env.FIRESTORE_EMULATOR_HOST) {
       admin.initializeApp({ projectId: process.env.GCLOUD_PROJECT || "demo-qr-menus-rules" });
     } else {
       const raw = process.env.FIREBASE_SERVICE_ACCOUNT;
       if (!raw) throw new Error("FIREBASE_SERVICE_ACCOUNT is not configured");
-      admin.initializeApp({ credential: admin.credential.cert(JSON.parse(raw)) });
+      admin.initializeApp({ credential: admin.cert(JSON.parse(raw)) });
     }
   }
-  return admin.firestore();
+  return admin.getFirestore();
 }
 function json(res, status, body) {
   res.status(status).setHeader("Content-Type", "application/json");
@@ -24,6 +25,21 @@ function safeId(value) {
 }
 
 module.exports = async (req, res) => {
+  if (req.method === "GET") {
+    try {
+      const params = new URL(req.url || "/", "http://localhost").searchParams;
+      const id = authorized(params);
+      if (!id) return json(res, 404, { error: "Receipt link is unavailable." });
+      const invoice = (await store().collection("invoices").doc(id).get()).data();
+      if (!invoice || !invoice.whatsappConsent || invoice.paymentStatus !== "paid") return json(res,404,{error:"Receipt link is unavailable."});
+      res.status(200);
+      res.setHeader("Content-Type","application/pdf");
+      res.setHeader("Cache-Control","private, no-store");
+      res.setHeader("Referrer-Policy","no-referrer");
+      res.end(buildInvoicePdf(invoice));
+    } catch { return json(res, 404, { error: "Receipt link is unavailable." }); }
+    return;
+  }
   if (req.method !== "POST") return json(res, 405, { error: "Method not allowed" });
   try {
     const authorization = req.headers?.authorization || req.headers?.Authorization || "";
@@ -31,7 +47,7 @@ module.exports = async (req, res) => {
     if (!match) return json(res, 401, { error: "Staff sign-in is required." });
 
     const db = store();
-    const decoded = await admin.auth().verifyIdToken(match[1], true);
+    const decoded = await admin.getAuth().verifyIdToken(match[1], true);
     const { billId, paymentMethod } = req.body || {};
     if (!safeId(billId) || !["cash", "card", "upi", "other"].includes(paymentMethod)) {
       return json(res, 400, { error: "Select a valid payment method and bill." });
@@ -99,7 +115,7 @@ module.exports = async (req, res) => {
       const counterSnap = await tx.get(counterRef);
       const nextNumber = (counterSnap.exists ? Number(counterSnap.data().lastNumber) || 0 : 0) + 1;
       const invoiceNumber = "TR-" + restaurantId.toUpperCase().slice(0, 8) + "-" + String(nextNumber).padStart(6, "0");
-      const timestamp = admin.firestore.FieldValue.serverTimestamp();
+      const timestamp = admin.FieldValue.serverTimestamp();
       const restaurant = restaurantSnap.data();
 
       tx.update(billRef, { status: "settled", settledAt: timestamp, paymentMethod, settledBy: decoded.uid, invoiceId: billId });

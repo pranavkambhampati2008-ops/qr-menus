@@ -1,6 +1,6 @@
 "use strict";
 const crypto=require("node:crypto");
-const admin=require("firebase-admin");
+const admin=require("../lib/firebase-admin");
 const {store}=require("../lib/subscriptions");
 async function rawBody(req){
  const chunks=[];
@@ -28,7 +28,7 @@ async function applyStatus(db,status){
  const matches=await db.collection("invoiceDeliveryOutbox").where("whatsapp.providerId","==",messageId).limit(1).get();
  if(matches.empty)return;
  const outboxRef=matches.docs[0].ref,invoiceId=matches.docs[0].id,invoiceRef=db.collection("invoices").doc(invoiceId);
- const unix=Number(status.timestamp),providerTimestamp=Number.isFinite(unix)&&unix>0?admin.firestore.Timestamp.fromMillis(unix*1000):null;
+ const unix=Number(status.timestamp),providerTimestamp=Number.isFinite(unix)&&unix>0?admin.Timestamp.fromMillis(unix*1000):null;
  const providerError=Array.isArray(status.errors)&&status.errors.length
   ?String(status.errors[0].title||status.errors[0].message||"WhatsApp delivery failed").slice(0,500):null;
  await db.runTransaction(async tx=>{
@@ -36,7 +36,7 @@ async function applyStatus(db,status){
   if(!outboxSnap.exists)return;
   const current=outboxSnap.data().whatsapp||{};
   if(statusRank(incoming)<statusRank(current.status))return;
-  const now=admin.firestore.FieldValue.serverTimestamp();
+  const now=admin.FieldValue.serverTimestamp();
   tx.update(outboxRef,{
    "whatsapp.status":incoming,
    "whatsapp.providerStatus":incoming,

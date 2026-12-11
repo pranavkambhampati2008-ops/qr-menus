@@ -1,0 +1,75 @@
+"use strict";
+const fs = require("node:fs");
+const path = require("node:path");
+const { targetConfig } = require("../lib/firebase-target");
+const crypto = require("node:crypto");
+const { execFileSync } = require("node:child_process");
+const ROOT = path.resolve(__dirname, "..");
+const truth = value => typeof value === "string" && value.trim().length > 0;
+const LAUNCH_KEYS = [
+  "APP_BASE_URL", "FIREBASE_SERVICE_ACCOUNT", "FIREBASE_WEB_CONFIG", "QR_DEPLOYMENT_MODE", "QR_LIVE_FIREBASE_PROJECT", "GUEST_RATE_LIMIT_KEY",
+  "RAZORPAY_KEY_ID", "RAZORPAY_KEY_SECRET", "RAZORPAY_WEBHOOK_SECRET",
+  "RESEND_API_KEY", "BILL_EMAIL_FROM", "WHATSAPP_ACCESS_TOKEN", "WHATSAPP_PHONE_NUMBER_ID",
+  "WHATSAPP_BILL_TEMPLATE_NAME", "WHATSAPP_APP_SECRET", "WHATSAPP_WEBHOOK_VERIFY_TOKEN"
+];
+function walk(folder) {
+  return fs.readdirSync(folder, { withFileTypes: true }).flatMap(dir => {
+    const target = path.join(folder,dir.name);
+    return dir.isDirectory() ? walk(target) : [target];
+  });
+}
+function configIssues({ env, browser, productionProject, scope }) {
+  const issues=[];
+  if (!["preview","production"].includes(scope)) return ["Use --scope=preview or --scope=production."];
+  for (const key of LAUNCH_KEYS) if (!truth(env[key])) issues.push(key+" is not set.");
+  if (env.FIRESTORE_EMULATOR_HOST || env.FIREBASE_AUTH_EMULATOR_HOST) issues.push("Remove emulator environment variables.");
+  if (truth(env.APP_BASE_URL)) {
+    try {
+      const u=new URL(env.APP_BASE_URL);
+      if (u.protocol!=="https:"||u.username||u.password||!u.hostname.includes(".")||u.pathname!=="/"||u.search||u.hash) throw Error();
+    } catch { issues.push("APP_BASE_URL must be a public HTTPS origin with no path or credentials."); }
+  }
+  if (truth(env.GUEST_RATE_LIMIT_KEY)&&!/^[a-f0-9]{64}$/i.test(env.GUEST_RATE_LIMIT_KEY)) issues.push("GUEST_RATE_LIMIT_KEY must be 32 random bytes written as 64 hex characters.");
+  if (scope==="preview"&&browser.projectId===productionProject) issues.push("This browser config points at production. Use a separate staging Firebase Web App.");
+  if (scope==="production"&&browser.projectId!==productionProject) issues.push("Set the approved production Firebase Web App before a production rollout.");
+  if (truth(env.FIREBASE_SERVICE_ACCOUNT)) {
+    try {
+      const a=JSON.parse(env.FIREBASE_SERVICE_ACCOUNT);
+      if (a.type!=="service_account"||!truth(a.client_email)||!truth(a.project_id)) throw Error();
+      crypto.createPrivateKey(a.private_key);
+      if (a.project_id!==browser.projectId) issues.push("The Firebase service account and Web App project IDs differ.");
+    } catch { issues.push("FIREBASE_SERVICE_ACCOUNT is not a valid service-account JSON credential."); }
+  }
+  if (truth(env.RAZORPAY_KEY_ID)) {
+    if (!/^rzp_test_/.test(env.RAZORPAY_KEY_ID)) issues.push("This release accepts Razorpay test keys only.");
+  }
+  if(env.ALLOW_LIVE_SUBSCRIPTIONS==="1") issues.push("This pilot build cannot allow live subscriptions.");
+  return issues;
+}
+function main(){
+  const issues=[];
+  const [major,minor]=process.versions.node.split(".").map(Number);
+  if (major!==24||minor<12) issues.push("Use Node.js 24.12 or later within major 24.");
+  if(!fs.existsSync(path.join(ROOT,"package-lock.json"))) issues.push("The dependency lockfile is missing.");
+  const endpoints=walk(path.join(ROOT,"api")).filter(p=>p.endsWith(".js"));
+  if(endpoints.length>12) issues.push("Vercel Hobby allows at most 12 functions in this repository layout.");
+  for(const file of [...fs.readdirSync(ROOT).filter(n=>n.endsWith(".js")).map(n=>path.join(ROOT,n)),
+    ...["api","lib","scripts","test"].flatMap(folder=>walk(path.join(ROOT,folder)).filter(p=>p.endsWith(".js")))]){
+    try{execFileSync(process.execPath,["--check",file],{stdio:"pipe"});}
+    catch{issues.push("JavaScript syntax check failed: "+path.relative(ROOT,file));}
+  }
+  const scopeArg=process.argv.find(s=>s.startsWith("--scope="));
+  if(scopeArg){
+    const scope=scopeArg.split("=")[1];
+    const fix=JSON.parse(fs.readFileSync(path.join(ROOT,".firebaserc"),"utf8"));
+    let web={};
+    try{web=targetConfig(process.env);}catch(error){issues.push(error.message);}
+    issues.push(...configIssues({env:process.env,browser:web,productionProject:fix.projects.default,scope}));
+  }
+  console.log(JSON.stringify({ repositoryChecks: issues.length ? "blocked" : "passed", apiFunctions:endpoints.length,
+    configuration:scopeArg ? "checked for presence and scope only" : "not checked (pass --scope=preview or --scope=production)",
+    providerChecks:"not performed",issues},null,2));
+  if(issues.length)process.exitCode=1;
+}
+if(require.main===module)main();
+module.exports={configIssues};

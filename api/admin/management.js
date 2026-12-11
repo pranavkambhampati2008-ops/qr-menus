@@ -1,10 +1,10 @@
 "use strict";
-const admin = require("firebase-admin");
+const admin = require("../../lib/firebase-admin");
 const adminApi = require("../admin");
 const { PLANS, razorpay, amountFor, getPlanCatalog } = require("../../lib/subscriptions");
 
 const validId = value => typeof value === "string" && /^[A-Za-z0-9_-]{1,100}$/.test(value);
-const stamp = () => admin.firestore.FieldValue.serverTimestamp();
+const stamp = () => admin.FieldValue.serverTimestamp();
 function jsonSafeDate(value) {
   if (!value) return null;
   if (typeof value.toDate === "function") return value.toDate().toISOString();

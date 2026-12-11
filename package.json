@@ -3,19 +3,23 @@
   "version": "1.0.0",
   "private": true,
   "engines": {
-    "node": "22.x"
+    "node": "24.x"
   },
   "dependencies": {
-    "firebase-admin": "^13.0.0"
+    "firebase-admin": "14.6.0"
   },
   "scripts": {
-    "test": "node --test test/*.test.js",
+    "test": "node --test test/admin-auth.test.js test/billing.test.js test/invoice-pdf.test.js test/pilot-access.test.js test/preflight.test.js test/team.test.js test/whatsapp-webhook.test.js",
     "test:rules": "firebase emulators:exec --only firestore --project demo-qr-menus-rules \"node --test test/firestore.rules.test.js\"",
-    "test:api": "firebase emulators:exec --only firestore --project demo-qr-menus-rules \"node --test test/api.workflow.test.js\""
+    "test:api": "firebase emulators:exec --only firestore --project demo-qr-menus-rules \"node --test test/api.workflow.test.js\"",
+    "test:all": "firebase emulators:exec --only firestore --project demo-qr-menus-rules \"node --test --test-concurrency=1 test/*.test.js\"",
+    "release:check": "node scripts/release-preflight.js",
+    "test:browser": "firebase emulators:exec --only firestore,auth --project demo-qr-menus-rules \"node scripts/browser-smoke.js\""
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^4.0.1",
     "firebase": "^11.10.0",
-    "firebase-tools": "^14.22.0"
+    "firebase-tools": "^14.22.0",
+    "playwright-core": "1.66.0"
   }
 }

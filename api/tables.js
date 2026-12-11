@@ -1,5 +1,5 @@
 "use strict";
-const admin=require("firebase-admin");
+const admin=require("../lib/firebase-admin");
 const {PLANS,ownerContext,send,getPlanCatalog}=require("../lib/subscriptions");
 module.exports=async(req,res)=>{
  if(req.method!=="POST")return send(res,405,{error:"Method not allowed"});
@@ -23,7 +23,7 @@ module.exports=async(req,res)=>{
     const existing=await Promise.all(refs.map(ref=>tx.get(ref)));
     const newTables=refs.map((ref,i)=>({ref,n:nums[i]})).filter((x,i)=>!existing[i].exists);
     if(limit!==null&&activeSnap.size+newTables.length>limit)throw Object.assign(new Error("Your "+plan.name+" plan allows "+limit+" active QR tables. You currently have "+activeSnap.size+" active tables."),{status:409});
-    const now=admin.firestore.FieldValue.serverTimestamp();
+    const now=admin.FieldValue.serverTimestamp();
     newTables.forEach(({ref,n})=>tx.create(ref,{tableId:ref.id,tableNumber:n,active:true,createdAt:now,updatedAt:now,createdBy:user.uid}));
     return {created:newTables.length,activeCount:activeSnap.size+newTables.length};
    }
@@ -32,7 +32,7 @@ module.exports=async(req,res)=>{
     const tableRef=tableCol.doc(tableId),tableSnap=await tx.get(tableRef);
     if(!tableSnap.exists)throw Object.assign(new Error("Registered table not found."),{status:404});
     if(body.active&&!tableSnap.data().active&&limit!==null&&activeSnap.size>=limit)throw Object.assign(new Error("Your "+plan.name+" plan is already at its "+limit+" active QR limit."),{status:409});
-    tx.update(tableRef,{active:body.active,updatedAt:admin.firestore.FieldValue.serverTimestamp()});
+    tx.update(tableRef,{active:body.active,updatedAt:admin.FieldValue.serverTimestamp()});
     return {active:body.active,activeCount:activeSnap.size+(body.active?1:-1)};
    }
    throw Object.assign(new Error("Unknown table action."),{status:400});

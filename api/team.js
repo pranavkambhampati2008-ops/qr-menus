@@ -1,12 +1,12 @@
 "use strict";
-const admin=require("firebase-admin");
+const admin=require("../lib/firebase-admin");
 const crypto=require("node:crypto");
 function database(){
- if(!admin.apps.length){
+ if(!admin.getApps().length){
   if(process.env.FIRESTORE_EMULATOR_HOST)admin.initializeApp({projectId:process.env.GCLOUD_PROJECT||"demo-qr-menus-rules"});
-  else{const raw=process.env.FIREBASE_SERVICE_ACCOUNT;if(!raw)throw new Error("FIREBASE_SERVICE_ACCOUNT is not configured");admin.initializeApp({credential:admin.credential.cert(JSON.parse(raw))});}
+  else{const raw=process.env.FIREBASE_SERVICE_ACCOUNT;if(!raw)throw new Error("FIREBASE_SERVICE_ACCOUNT is not configured");admin.initializeApp({credential:admin.cert(JSON.parse(raw))});}
  }
- return admin.firestore();
+ return admin.getFirestore();
 }
 function send(res,status,body){res.status(status).setHeader("Content-Type","application/json");res.setHeader("Cache-Control","no-store");res.end(JSON.stringify(body));}
 function fail(message,status=400){return Object.assign(new Error(message),{status});}
@@ -16,7 +16,7 @@ module.exports=async(req,res)=>{
  const match=/^Bearer (.+)$/.exec(req.headers?.authorization||"");
  if(!match)return send(res,401,{error:"Sign in as the restaurant owner or invited team member."});
  try{
-  const db=database(),actor=await admin.auth().verifyIdToken(match[1],true),body=req.body||{};
+  const db=database(),actor=await admin.getAuth().verifyIdToken(match[1],true),body=req.body||{};
   if(body.action==="accept-invite"){
    if(actor.email_verified!==true||typeof actor.email!=="string")return send(res,403,{error:"Verify your email address before accepting this invitation."});
    const inviteToken=String(body.inviteToken||"");
@@ -31,9 +31,9 @@ module.exports=async(req,res)=>{
    if(profile.exists&&profile.data().restaurantId!==restaurantId)return send(res,409,{error:"This account is already linked to another restaurant."});
    if(member.exists)return send(res,409,{error:"This account is already a member of the restaurant."});
    const claims=actor;
-   const authUser=await admin.auth().getUser(actor.uid),previousClaims=authUser.customClaims||{};
+   const authUser=await admin.getAuth().getUser(actor.uid),previousClaims=authUser.customClaims||{};
    if(previousClaims.restaurantId&&previousClaims.restaurantId!==restaurantId)return send(res,409,{error:"This account is already assigned to another restaurant."});
-   await admin.auth().setCustomUserClaims(actor.uid,{...previousClaims,staff:true,restaurantId});
+   await admin.getAuth().setCustomUserClaims(actor.uid,{...previousClaims,staff:true,restaurantId});
    try{
     await db.runTransaction(async tx=>{
      const [freshInvite,freshProfile,freshMember]=await Promise.all([tx.get(inviteRef),tx.get(profileRef),tx.get(memberRef)]);
@@ -42,12 +42,12 @@ module.exports=async(req,res)=>{
      if(freshInvite.data().email.toLowerCase()!==String(actor.email).toLowerCase())throw fail("Invitation email does not match this account.",403);
      if(freshProfile.exists&&freshProfile.data().restaurantId!==restaurantId)throw fail("This account is already linked to another restaurant.",409);
      if(freshMember.exists)throw fail("This account is already a member of the restaurant.",409);
-     const now=admin.firestore.FieldValue.serverTimestamp();
+     const now=admin.FieldValue.serverTimestamp();
      tx.create(memberRef,{uid:actor.uid,email:actor.email,displayName:freshInvite.data().displayName||authUser.displayName||actor.email,role:freshInvite.data().role,createdAt:now,invitedBy:freshInvite.data().createdBy});
      tx.set(profileRef,{restaurantId,createdAt:now},{merge:true});
      tx.delete(inviteRef);
     });
-   }catch(error){await admin.auth().setCustomUserClaims(actor.uid,previousClaims).catch(()=>{});throw error;}
+   }catch(error){await admin.getAuth().setCustomUserClaims(actor.uid,previousClaims).catch(()=>{});throw error;}
    return send(res,200,{success:true,restaurantId,role:invite.role,message:"Invitation accepted. Your restaurant access is ready."});
   }
 
@@ -61,7 +61,7 @@ module.exports=async(req,res)=>{
   if(body.action==="invite"){
    const email=String(body.email||"").trim().toLowerCase(),displayName=String(body.displayName||"").trim().slice(0,80),role=body.role;
    if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||!["manager","staff"].includes(role))return send(res,400,{error:"Enter a valid email and choose Manager or Staff."});
-   const existingUsers=await admin.auth().getUserByEmail(email).catch(error=>error.code==="auth/user-not-found"?null:Promise.reject(error));
+   const existingUsers=await admin.getAuth().getUserByEmail(email).catch(error=>error.code==="auth/user-not-found"?null:Promise.reject(error));
    if(existingUsers){
     if(existingUsers.uid===actor.uid)return send(res,409,{error:"The restaurant owner cannot be invited as a team member."});
     const existingProfile=await db.doc("userProfiles/"+existingUsers.uid).get();
@@ -70,7 +70,7 @@ module.exports=async(req,res)=>{
     if(await restaurantRef.collection("members").doc(existingUsers.uid).get().then(s=>s.exists))return send(res,409,{error:"This person is already on your team."});
    }
    const token=crypto.randomBytes(32).toString("base64url"),inviteRef=db.doc("teamInvites/"+digest(token));
-   await inviteRef.create({restaurantId,email,displayName,role,createdBy:actor.uid,status:"pending",createdAt:admin.firestore.FieldValue.serverTimestamp(),expiresAt:admin.firestore.Timestamp.fromMillis(Date.now()+7*24*60*60*1000)});
+   await inviteRef.create({restaurantId,email,displayName,role,createdBy:actor.uid,status:"pending",createdAt:admin.FieldValue.serverTimestamp(),expiresAt:admin.Timestamp.fromMillis(Date.now()+7*24*60*60*1000)});
    const base=String(process.env.APP_BASE_URL||"https://qr-menus-private-preview.vercel.app").replace(/\/$/,"");
    return send(res,200,{success:true,email,role,expiresInDays:7,inviteUrl:base+"/staff-join.html?invite="+encodeURIComponent(token)+"&email="+encodeURIComponent(email)});
   }
@@ -79,17 +79,17 @@ module.exports=async(req,res)=>{
   if(!/^[A-Za-z0-9_-]{1,128}$/.test(uid)||uid===actor.uid)return send(res,400,{error:"Select a valid team member."});
   const memberRef=restaurantRef.collection("members").doc(uid),memberSnap=await memberRef.get();
   if(!memberSnap.exists||memberSnap.data().role==="owner")return send(res,404,{error:"Team member not found."});
-  const target=await admin.auth().getUser(uid),claims=target.customClaims||{};
+  const target=await admin.getAuth().getUser(uid),claims=target.customClaims||{};
   if(body.action==="set-role"){
    if(!["manager","staff"].includes(body.role))return send(res,400,{error:"Role must be Manager or Staff."});
-   await db.runTransaction(async tx=>{const fresh=await tx.get(memberRef);if(!fresh.exists||fresh.data().role==="owner")throw fail("Team member not found.",404);tx.update(memberRef,{role:body.role,updatedAt:admin.firestore.FieldValue.serverTimestamp(),updatedBy:actor.uid});});
-   await admin.auth().setCustomUserClaims(uid,{...claims,staff:true,restaurantId});
+   await db.runTransaction(async tx=>{const fresh=await tx.get(memberRef);if(!fresh.exists||fresh.data().role==="owner")throw fail("Team member not found.",404);tx.update(memberRef,{role:body.role,updatedAt:admin.FieldValue.serverTimestamp(),updatedBy:actor.uid});});
+   await admin.getAuth().setCustomUserClaims(uid,{...claims,staff:true,restaurantId});
    return send(res,200,{success:true,uid,role:body.role,message:"Role updated. The member must sign in again."});
   }
   if(body.action==="remove"){
    const profileRef=db.doc("userProfiles/"+uid);
    await db.runTransaction(async tx=>{const [fresh,profile]=await Promise.all([tx.get(memberRef),tx.get(profileRef)]);if(!fresh.exists||fresh.data().role==="owner")throw fail("Team member not found.",404);tx.delete(memberRef);if(profile.exists&&profile.data().restaurantId===restaurantId)tx.delete(profileRef);});
-   if(claims.restaurantId===restaurantId){const next={...claims};delete next.staff;delete next.restaurantId;await admin.auth().setCustomUserClaims(uid,next);}
+   if(claims.restaurantId===restaurantId){const next={...claims};delete next.staff;delete next.restaurantId;await admin.getAuth().setCustomUserClaims(uid,next);}
    return send(res,200,{success:true,uid,message:"Team access removed. Their next sign-in will no longer have access."});
   }
   return send(res,400,{error:"Unsupported team action."});
