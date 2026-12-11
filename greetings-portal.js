@@ -1,16 +1,16 @@
 (function(){
  const app=document.getElementById('appView');if(!app||!window.firebase)return;
- const card=document.createElement('section');card.className='card';card.id='greetingSettingsCard';
+ const card=document.createElement('section');card.className='card hidden';card.id='greetingSettingsCard';
  card.innerHTML='<div class="eyebrow">Customer experience</div><h2>Welcome & festival greetings</h2><p class="muted">Set the restaurant location and timezone. Festival messages override time-of-day greetings. Add dates for each year; lunar festival dates should be checked and updated annually.</p><div class="grid"><label>State / UT code<input id="gState" maxlength="3" placeholder="e.g. TS"></label><label>District / city / region<input id="gRegion" maxlength="80" placeholder="e.g. Hyderabad"></label><label class="wide">Restaurant timezone (IANA)<input id="gTimezone" value="Asia/Kolkata" placeholder="Asia/Kolkata"></label><label class="wide">Enable greetings<select id="gEnabled"><option value="true">Enabled</option><option value="false">Disabled</option></select></label><label>Morning message<input id="gMorning" maxlength="160" value="Good morning! Welcome."></label><label>Afternoon message<input id="gAfternoon" maxlength="160" value="Good afternoon! Welcome."></label><label>Evening message<input id="gEvening" maxlength="160" value="Good evening! Welcome."></label><label class="wide">Festival calendar (one per line)<textarea id="gFestivals" rows="7" placeholder="2026-12-25|national|Christmas|Merry Christmas!\n2026-11-01|state|Telangana Formation Day|Greetings on Telangana Formation Day!\n2026-08-25|region|Bonalu|Happy Bonalu!"></textarea></label><div class="wide muted">Format: YYYY-MM-DD|national|Name|Message OR YYYY-MM-DD|state|STATE_CODE|Name|Message OR YYYY-MM-DD|region|Region name|Name|Message. Dates are exact for that year; no automatic lunar-date prediction is used.</div><div class="wide"><button id="saveGreetings">Save greeting settings</button><div id="greetingMsg" class="msg"></div></div></div>';
  const anchor=app.querySelector('.card');if(anchor)anchor.after(card);else app.appendChild(card);
  const $=id=>document.getElementById(id);let db,auth;
  try{db=firebase.firestore();auth=firebase.auth();}catch(e){$('greetingMsg').textContent='Firebase is not ready.';return;}
  let activeRestaurant=null;
- auth.onAuthStateChanged(async user=>{if(!user){card.classList.add('hidden');return;}try{
-  const profile=await db.collection('userProfiles').doc(user.uid).get();if(!profile.exists)return;
+ auth.onAuthStateChanged(async user=>{activeRestaurant=null;if(!user){card.classList.add('hidden');return;}try{
+  const profile=await db.collection('userProfiles').doc(user.uid).get();if(!profile.exists){card.classList.add('hidden');return;}
   const rid=profile.data().restaurantId,member=await db.collection('restaurants').doc(rid).collection('members').doc(user.uid).get();
   if(!member.exists||!['owner','manager'].includes(member.data().role)){card.classList.add('hidden');return;}
-  activeRestaurant=rid;const snap=await db.collection('restaurants').doc(rid).collection('greetingSettings').doc('public').get();
+  card.classList.remove('hidden');activeRestaurant=rid;const snap=await db.collection('restaurants').doc(rid).collection('greetingSettings').doc('public').get();
   if(!snap.exists)return;const c=snap.data();$('gState').value=c.stateCode||'';$('gRegion').value=c.region||'';$('gTimezone').value=c.timezone||'Asia/Kolkata';$('gEnabled').value=c.enabled===false?'false':'true';
   $('gMorning').value=c.timeMessages?.morning||'Good morning! Welcome.';$('gAfternoon').value=c.timeMessages?.afternoon||'Good afternoon! Welcome.';$('gEvening').value=c.timeMessages?.evening||'Good evening! Welcome.';
   $('gFestivals').value=(c.festivals||[]).map(f=>f.scope==='national'?[f.date,'national',f.name,f.message].join('|'):f.scope==='state'?[f.date,'state',f.stateCode,f.name,f.message].join('|'):[f.date,'region',f.region,f.name,f.message].join('|')).join('\n');
