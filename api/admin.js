@@ -6,13 +6,58 @@ const { promisify } = require("node:util");
 const scrypt = promisify(crypto.scrypt);
 const { isSuperAdminToken } = require("../lib/admin-auth");
 
-async function verifyAdminSecret(candidate) {
-  const stored = process.env.ADMIN_PORTAL_SECRET_HASH || "";
+async function getStoredPinHash(store) {
+  const envHash = process.env.ADMIN_PORTAL_SECRET_HASH || "";
+  if (envHash) return envHash;
+  const snap = await store.collection("adminConfig").doc("portalSecurity").get();
+  const data = snap.exists ? snap.data() : {};
+  return data.pinHash || "";
+}
+async function verifyAdminSecret(candidate, store) {
+  const stored = await getStoredPinHash(store);
   const [salt, expectedHex] = stored.split(":");
   if (!salt || !/^[a-f0-9]{128}$/i.test(expectedHex || "") || typeof candidate !== "string" || !/^\d{8,12}$/.test(candidate)) return false;
   const actual = await scrypt(candidate, salt, 64);
   const expected = Buffer.from(expectedHex, "hex");
   return expected.length === actual.length && crypto.timingSafeEqual(actual, expected);
+}
+async function verifyIdentity(req) {
+  db();
+  const header = req.headers?.authorization || "";
+  if (!header.startsWith("Bearer ")) throw Object.assign(new Error("Sign in with the authorised Google account."), { status: 401 });
+  const token = await admin.auth().verifyIdToken(header.slice(7), true);
+  if (!isSuperAdminToken(token)) throw Object.assign(new Error("This Google account is not authorised for the Super Admin Portal."), { status: 403 });
+  return token;
+}
+async function handlePinSetup(req, res, store) {
+  const { action, pin } = req.body || {};
+  const configRef = store.collection("adminConfig").doc("portalSecurity");
+  if (action === "pin-status") {
+    const configured = Boolean(process.env.ADMIN_PORTAL_SECRET_HASH || (await configRef.get()).exists);
+    return send(res, 200, { configured });
+  }
+  if (action !== "setup-pin") return null;
+  if (process.env.ADMIN_PORTAL_SECRET_HASH) {
+    return send(res, 409, { error: "A server-managed administrator PIN is already configured." });
+  }
+  if (typeof pin !== "string" || !/^\d{8,12}$/.test(pin)) {
+    return send(res, 400, { error: "PIN must contain 8–12 digits." });
+  }
+  const salt = crypto.randomBytes(16).toString("hex");
+  const derived = await scrypt(pin, salt, 64);
+  const pinHash = salt + ":" + derived.toString("hex");
+  const result = await store.runTransaction(async tx => {
+    const snap = await tx.get(configRef);
+    if (snap.exists && snap.data().pinHash) return false;
+    tx.set(configRef, {
+      pinHash,
+      pinConfiguredAt: admin.firestore.FieldValue.serverTimestamp(),
+      pinConfiguredBy: req.adminToken.email
+    });
+    return true;
+  });
+  if (!result) return send(res, 409, { error: "Administrator PIN has already been set. Use the PIN unlock screen." });
+  return send(res, 200, { success: true });
 }
 
 function db() {
@@ -46,7 +91,7 @@ async function requireAdmin(req) {
   const attemptData = attemptSnap.exists ? attemptSnap.data() : {};
   const blockedUntil = attemptData.blockedUntil?.toMillis?.() || 0;
   if (blockedUntil > nowMs) throw Object.assign(new Error("Too many incorrect passphrase attempts. Try again later."), { status: 429 });
-  const secretValid = await verifyAdminSecret(suppliedSecret);
+  const secretValid = await verifyAdminSecret(suppliedSecret, store);
   if (!secretValid) {
     await store.runTransaction(async tx => {
       const snap = await tx.get(attemptRef);
@@ -85,8 +130,13 @@ async function snapshotRows(query) {
 module.exports = async (req, res) => {
   if (!["GET", "POST"].includes(req.method)) return send(res, 405, { error: "Method not allowed" });
   try {
-    const token = await requireAdmin(req);
+    const identityToken = await verifyIdentity(req);
     const store = db();
+    if (req.method === "POST" && ["pin-status", "setup-pin"].includes(req.body?.action)) {
+      req.adminToken = identityToken;
+      return await handlePinSetup(req, res, store);
+    }
+    const token = await requireAdmin(req);
     if (req.method === "GET") {
       const [restaurants, subscriptions, invoices, orders, tables] = await Promise.all([
         snapshotRows(store.collection("restaurants")),
