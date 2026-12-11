@@ -52,3 +52,14 @@ Checkout callback signature verification is not enough to activate an account. T
 - QR registry actions can deactivate or reactivate registered tables. The table document and its URL identity are never deleted or reassigned. Reactivation checks the restaurant's active subscription and the applicable plan QR limit.
 - QR activation/deactivation and subscription cancellation requests are written to the administrator activity log.
 - Plan upgrades/downgrades and refunds are intentionally withheld until a provider-synchronised workflow, proration rules and refund reconciliation are implemented.
+
+
+## Super Admin plan catalogue
+
+The private Super Admin portal includes a plan editor backed by Firestore `systemBillingPlans`.
+
+- Create plans with a stable lowercase plan ID, display name, base price, QR allowance, billing period (daily, weekly, monthly or yearly), and interval (1–12).
+- Edit a plan to change the terms used for future subscriptions. A changed plan invalidates its cached Razorpay Plan ID so the next checkout creates a provider plan with the updated amount and frequency.
+- Existing active subscriptions are not migrated or repriced by editing a catalogue plan. Their stored amount, frequency, QR allowance and Razorpay subscription remain unchanged.
+- Archive is the supported removal operation. Hard deletion is deliberately avoided to preserve historical billing references. A plan with active, pending or past-due subscriptions cannot be archived.
+- The plan editor changes the catalogue and checkout behaviour; it does not yet implement automated upgrades/downgrades for existing subscribers.
