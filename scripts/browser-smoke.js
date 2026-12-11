@@ -105,13 +105,16 @@ async function run(){
   assert.equal(settled.total,125);
   assert.equal(settled.whatsappConsent,false);
   await page.locator("#signOut").click();
+  await page.locator("#login").waitFor({state:"visible"});
+  await ctx.clearCookies();
   await page.goto(origin+"/restaurant-portal.html");
   await page.locator("#showSignup").click();
   for(const [id,value] of Object.entries({restaurantName:"Pending Smoke Kitchen",signupEmail:"fixture@qrmenus.example",signupPassword:"emulator-only-password1",contactName:"Test owner",city:"Fixture City"})) {
     await page.locator("#"+id).fill(value);
   }
   await page.locator("#signup").click();
-  await page.getByText(/APPROVAL PENDING/).waitFor();
+  try { await page.getByText(/APPROVAL PENDING/).waitFor(); }
+  catch (error) { console.error("Owner signup fixture:", await page.locator("#authMsg").textContent()); throw error; }
   await page.getByText(/Verification email sent/).waitFor();
   assert.equal((await db.collection("restaurants").where("name","==","Pending Smoke Kitchen").get()).docs[0].data().status,"pending");
   assert.deepEqual(pageErrors,[]);
