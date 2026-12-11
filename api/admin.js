@@ -192,8 +192,45 @@ module.exports = async (req, res) => {
       });
     }
 
-    const { action, restaurantId, reason } = req.body || {};
+    const { action, restaurantId, reason, fields } = req.body || {};
+    const validEmail = value => /^\\S+@\\S+\\.\\S+$/.test(value);
+    if (action === "add-restaurant") {
+      const f=fields||{}, name=String(f.name||"").trim(), email=String(f.email||"").trim().toLowerCase();
+      if(!name||name.length>120||!validEmail(email)||email.length>254) return send(res,400,{error:"A valid restaurant name and email are required."});
+      const ref=store.collection("restaurants").doc();
+      await ref.create({name,email,contactName:String(f.contactName||"").trim().slice(0,120),phone:String(f.phone||"").trim().slice(0,30),city:String(f.city||"").trim().slice(0,100),state:String(f.state||"").trim().slice(0,100),status:"pending",subscriptionStatus:"inactive",createdAt:stamp(),createdBy:token.email,adminUpdatedAt:stamp(),adminUpdatedBy:token.email});
+      await store.collection("adminActivityLogs").add({action:"restaurant-created",restaurantId:ref.id,restaurantName:name,adminEmail:token.email,createdAt:stamp()});
+      return send(res,201,{success:true,restaurantId:ref.id,status:"pending"});
+    }
     if (typeof restaurantId !== "string" || !/^[A-Za-z0-9_-]{1,100}$/.test(restaurantId)) return send(res, 400, { error: "A valid restaurant ID is required." });
+    if (action === "edit-restaurant") {
+      const f=fields||{}, update={};
+      for(const key of ["name","contactName","email","phone","city","state"]) if(f[key]!==undefined) {
+        const value=String(f[key]||"").trim();
+        if(value.length>(key==="name"?120:key==="email"?254:120)) return send(res,400,{error:"A restaurant field exceeds its allowed length."});
+        update[key]=key==="email"?value.toLowerCase():value;
+      }
+      if(!update.name||!validEmail(update.email)) return send(res,400,{error:"Restaurant name and a valid email are required."});
+      const ref=store.collection("restaurants").doc(restaurantId), snap=await ref.get();
+      if(!snap.exists) return send(res,404,{error:"Restaurant not found."});
+      await ref.update({...update,updatedAt:stamp(),adminUpdatedAt:stamp(),adminUpdatedBy:token.email});
+      await store.collection("adminActivityLogs").add({action:"restaurant-updated",restaurantId,restaurantName:update.name,adminEmail:token.email,createdAt:stamp()});
+      return send(res,200,{success:true,restaurantId});
+    }
+    if (action === "remove-restaurant") {
+      if(typeof reason!=="string"||reason.trim().length<3||reason.trim().length>500) return send(res,400,{error:"A removal reason between 3 and 500 characters is required."});
+      const ref=store.collection("restaurants").doc(restaurantId), subRef=store.collection("subscriptions").doc(restaurantId);
+      const result=await store.runTransaction(async tx=>{
+        const [r,s]=await Promise.all([tx.get(ref),tx.get(subRef)]);
+        if(!r.exists) throw Object.assign(new Error("Restaurant not found."),{status:404});
+        if(s.exists&&["active","pending","past_due"].includes(s.data().status)) throw Object.assign(new Error("This restaurant has an active or pending subscription. Resolve it before removal."),{status:409});
+        const current=r.data();
+        tx.update(ref,{status:"removed",removedAt:stamp(),removedBy:token.email,removalReason:reason.trim(),adminUpdatedAt:stamp(),adminUpdatedBy:token.email,updatedAt:stamp()});
+        tx.create(store.collection("adminActivityLogs").doc(),{action:"restaurant-removed",restaurantId,restaurantName:current.name||"",reason:reason.trim(),adminEmail:token.email,createdAt:stamp()});
+        return {restaurantId,status:"removed"};
+      });
+      return send(res,200,{success:true,...result});
+    }
     if (!["approve", "reject", "suspend", "reactivate"].includes(action)) return send(res, 400, { error: "Unsupported restaurant action." });
     if (["reject", "suspend"].includes(action) && (typeof reason !== "string" || reason.trim().length < 3 || reason.trim().length > 500)) return send(res, 400, { error: "Enter a reason between 3 and 500 characters." });
 
