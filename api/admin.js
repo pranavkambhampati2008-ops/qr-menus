@@ -27,6 +27,22 @@ async function requireAdmin(req) {
   const token = await admin.auth().verifyIdToken(header.slice(7), true);
   if (Date.now() / 1000 - Number(token.auth_time || 0) > 8 * 60 * 60) throw Object.assign(new Error("Admin session expired. Sign in again."), { status: 401 });
   if (!isSuperAdminToken(token)) throw Object.assign(new Error("This account is not authorised for the Super Admin Portal. Google sign-in and Google Authenticator verification are required."), { status: 403 });
+  const store = db();
+  const sessionRef = store.collection("adminSessions").doc(token.uid + "_" + token.auth_time);
+  await store.runTransaction(async tx => {
+    const session = await tx.get(sessionRef);
+    const now = Date.now();
+    const lastSeen = session.exists ? session.data().lastSeen?.toMillis?.() || 0 : 0;
+    if (lastSeen && now - lastSeen > 30 * 60 * 1000) {
+      throw Object.assign(new Error("Admin session expired after inactivity. Sign in again."), { status: 401 });
+    }
+    tx.set(sessionRef, {
+      uid: token.uid, email: token.email,
+      authTime: token.auth_time,
+      lastSeen: admin.firestore.Timestamp.fromMillis(now),
+      updatedAt: admin.firestore.FieldValue.serverTimestamp()
+    }, { merge: true });
+  });
   return token;
 }
 const stamp = () => admin.firestore.FieldValue.serverTimestamp();
