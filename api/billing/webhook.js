@@ -3,6 +3,7 @@ const crypto = require("node:crypto");
 const { FieldValue, Timestamp } = require("../../lib/firebase-admin");
 const { store, send } = require("../../lib/subscriptions");
 const { logFailure } = require("../../lib/guest-controls");
+const { sandboxBillingEnabled } = require("../../lib/manual-subscriptions");
 
 const validId = value => typeof value === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(value);
 const states = {
@@ -28,6 +29,7 @@ function seconds(value) {
 }
 async function webhook(req, res) {
   if (req.method !== "POST") return send(res, 405, { error: "Method not allowed" });
+  if (!sandboxBillingEnabled()) return send(res, 404, { error: "Subscription webhook disabled." });
   try {
     const secret = process.env.RAZORPAY_WEBHOOK_SECRET;
     if (!secret) return send(res, 503, { error: "Webhook verification is not configured." });
@@ -69,7 +71,7 @@ async function webhook(req, res) {
       ]);
       if (seen.exists) return { duplicate: true };
       const sub = current.data();
-      if (!restaurant.exists || !sub || sub.razorpaySubscriptionId !== entity.id) return { ignored: true };
+      if (!restaurant.exists || !sub || sub.billingMode === "manual" || sub.razorpaySubscriptionId !== entity.id) return { ignored: true };
       const previousTime = Number(sub.lastWebhookCreated || 0);
       const stale = created < previousTime ||
         (created === previousTime && priority[nextStatus] < (priority[sub.status] ?? -1));

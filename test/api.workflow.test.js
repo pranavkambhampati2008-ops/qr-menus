@@ -311,11 +311,14 @@ test("signed provider events identify retries, preserve newer state, and reconci
   const { createHmac } = require("node:crypto");
   const { Readable } = require("node:stream");
   const webhook = require("../api/billing/webhook");
-  const prior = process.env.RAZORPAY_WEBHOOK_SECRET;
   const secret = "isolated-emulator-webhook-fixture";
-  process.env.RAZORPAY_WEBHOOK_SECRET = secret;
+  const sandbox={RAZORPAY_WEBHOOK_SECRET:secret,RAZORPAY_KEY_ID:"rzp_test_fixture",RAZORPAY_KEY_SECRET:"test-secret",TABLEREACH_BILLING_MODE:"sandbox",
+    VERCEL_ENV:"preview",QR_DEPLOYMENT_MODE:"staging",QR_LIVE_FIREBASE_PROJECT:"live-fixture",
+    FIREBASE_WEB_CONFIG:JSON.stringify({projectId:"demo-qr-menus-rules",apiKey:"fixture",authDomain:"localhost",appId:"fixture"})};
+  const saved=new Map(Object.keys(sandbox).map(key=>[key,process.env[key]]));
+  Object.assign(process.env,sandbox);
   await db.doc("subscriptions/r1").set({razorpaySubscriptionId:"sub_test_correct",status:"pending",planId:"starter",gstRate:18});
-  async function provider(eventId,event,created,payment) {
+  async function provider(eventId,event,created,payment,expected=200) {
     const bytes = Buffer.from(JSON.stringify({event,created_at:created,payload:{
       subscription:{entity:{id:"sub_test_correct",notes:{restaurantId:"r1"}}},
       ...(payment?{payment:{entity:{id:"pay_test_fixture",amount:47082,status:"captured",currency:"INR"}}}:{})
@@ -324,10 +327,17 @@ test("signed provider events identify retries, preserve newer state, and reconci
     req.method="POST";req.headers={"x-razorpay-event-id":eventId,"x-razorpay-signature":createHmac("sha256",secret).update(bytes).digest("hex")};
     const res={status(n){this.statusCode=n;return this;},setHeader(){return this;},end(value){this.body=JSON.parse(value);}};
     await webhook(req,res);
-    assert.equal(res.statusCode,200);
+    assert.equal(res.statusCode,expected);
     return res.body;
   }
   try{
+    process.env.VERCEL_ENV="production";
+    await provider("emulator_disabled","subscription.charged",1_800_000_020,true,404);
+    assert.equal((await invoke(require("../api/billing/verify-checkout"),{})).status,409);
+    assert.equal((await invoke(require("../api/billing/create-subscription"),{})).status,409);
+    assert.equal((await db.doc("subscriptions/r1").get()).data().status,"pending");
+    assert.equal((await db.collection("subscriptionInvoices").get()).size,0);
+    process.env.VERCEL_ENV="preview";
     await provider("emulator_cancel","subscription.cancelled",1_800_000_010);
     const laterDelivery=await provider("emulator_charge","subscription.charged",1_800_000_005,true);
     assert.equal(laterDelivery.stale,true);
@@ -337,7 +347,7 @@ test("signed provider events identify retries, preserve newer state, and reconci
     assert.equal((await db.doc("restaurants/r1").get()).data().subscriptionStatus,"suspended");
     assert.equal((await db.collection("subscriptionInvoices").get()).size,1);
   }finally{
-    if(prior===undefined)delete process.env.RAZORPAY_WEBHOOK_SECRET;else process.env.RAZORPAY_WEBHOOK_SECRET=prior;
+    for(const [key,value] of saved)if(value===undefined)delete process.env[key];else process.env[key]=value;
   }
 });
 

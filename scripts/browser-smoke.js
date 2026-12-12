@@ -6,7 +6,10 @@ const http=require("node:http");
 const { chromium }=require("playwright-core");
 const admin=require("../lib/firebase-admin");
 
+const {outputDir,publicFiles}=require("./build-public");
 const root=path.resolve(__dirname,"..");
+const artifact=path.join(root,outputDir);
+const safeStatic=new Set(publicFiles.map(name=>"/"+name));
 const projectId="demo-qr-menus-rules";
 const firestore=process.env.FIRESTORE_EMULATOR_HOST;
 const auth=process.env.FIREBASE_AUTH_EMULATOR_HOST;
@@ -18,7 +21,6 @@ for(const name of ["RESEND_API_KEY","WHATSAPP_ACCESS_TOKEN","WHATSAPP_PHONE_NUMB
 admin.initializeApp({projectId});
 const db=admin.getFirestore();
 const handlers={"/api/orders":require("../api/orders"),"/api/tables":require("../api/tables"),"/api/service-requests":require("../api/service-requests"),"/api/bills/settle":require("../api/bills/settle"),"/api/billing/create-subscription":require("../api/billing/create-subscription")};
-const safeStatic=/^\/(index\.html|restaurant-portal\.html|restaurant-portal\.js|record-history\.js|venue-photos\.js|restaurant-menu\.html|restaurant-menu\.js|greeting-clock\.js|staff\.html|customer-greetings\.js|greetings-portal\.js|firebase-config\.js|menu-designs\.css|hotel-portal\.css|admin\.html|admin\.js|admin-sw\.js|admin-icon\.svg|admin\.webmanifest|control-room\.css)$/;
 const server=http.createServer(async(req,res)=>{
  try{
   const url=new URL(req.url,"http://localhost");
@@ -32,7 +34,7 @@ const server=http.createServer(async(req,res)=>{
     await handlers[url.pathname](req,res);
     return;
   }
-  if(!webConfig&&url.pathname!=="/vendor/qrcode.min.js"&&!safeStatic.test(url.pathname)){res.writeHead(404);res.end();return;}
+  if(!webConfig&&!safeStatic.has(url.pathname)){res.writeHead(404);res.end();return;}
   const type=webConfig||url.pathname.endsWith(".js")?"application/javascript":url.pathname.endsWith(".css")?"text/css":url.pathname.endsWith(".svg")?"image/svg+xml":url.pathname.endsWith(".webmanifest")?"application/manifest+json":"text/html; charset=utf-8";
   res.setHeader("content-type",type);
   if(webConfig){
@@ -45,10 +47,18 @@ const server=http.createServer(async(req,res)=>{
         firebase.firestore().useEmulator(${JSON.stringify(host)}, ${Number(port)});
         return app;
       };`);
-  }else res.end(await fs.readFile(path.join(root,url.pathname.slice(1))));
+  }else res.end(await fs.readFile(path.join(artifact,url.pathname.slice(1))));
  }catch(e){res.statusCode=500;res.end(JSON.stringify({error:e.message}));}
 });
 
+async function assertFits(page,screen) {
+  for(const width of [320,390,768,1440]){
+    await page.setViewportSize({width,height:width<=390?844:1050});
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),
+      screen+" must not scroll horizontally at "+width+"px");
+  }
+  await page.setViewportSize({width:390,height:844});
+}
 async function testAdminInterface(browser, origin) {
  const ctx=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:"block"});
  const testPin="01234567890123";
@@ -155,6 +165,7 @@ async function testAdminInterface(browser, origin) {
  await page.locator("#manualHistory").click();
  await page.locator("#manualHistoryRows").getByText(/fixture-receipt/).waitFor();
  assert.equal(await page.locator("#planForm").isVisible(),false);
+ await assertFits(page,"Super Admin Control Room");
  expired=true;
  await page.locator("#refresh").click();
  await page.locator("#secretMsg").filter({hasText:"Unlock the Super Admin Portal with your PIN."}).waitFor();
@@ -201,6 +212,10 @@ async function run(){
     return route.abort();
   });
   await mockNetwork(ctx);
+  for(const internal of ["/lib/admin-auth.js","/firestore.rules","/test/api.workflow.test.js","/ops/owner-renewal-google/RenewalOwnerMail.gs","/package.json","/.env.example"]){
+    assert.equal((await ctx.request.get(origin+internal)).status(),404,"not a public asset: "+internal);
+  }
+  console.log("PASS static distribution: candidate public pages served from the built artifact; internal files are not routable.");
   const page=await ctx.newPage();
   const pageErrors=[];
   page.on("pageerror",e=>pageErrors.push(e.message));
@@ -290,6 +305,7 @@ async function run(){
   await venue.update({planId:"premium"});
   await page.reload();
   await waitForTheme("noir",false);
+  await assertFits(page,"Guest menu");
   await page.locator(".dish").filter({hasText:"Rice bowl"}).getByRole("button",{name:"Add",exact:true}).click();
   await page.locator("#cartButton").click();
   await page.keyboard.press("Escape");
@@ -539,9 +555,7 @@ async function run(){
   const billHistory=page.locator("#ops-billing .record-history");
   await billHistory.getByRole("button",{name:"Load history",exact:true}).click();
   await billHistory.getByText("24 records loaded.").waitFor();
-  await page.setViewportSize({width:320,height:700});
-  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),true,"operations fit narrow mobile layout");
-  await page.setViewportSize({width:390,height:844});
+  await assertFits(page,"Restaurant operations");
   console.log("PASS phone-sized history: 2 open orders and 1 old outstanding bill loaded before history from 56 orders and 61 bills in the tenant fixture; tied dates page without overlap; undated and foreign rows handled; exact counts and recorded revenue preserved.");
 
   await recoveryVenue.update({status:"suspended"});
@@ -552,6 +566,7 @@ async function run(){
   console.log("PASS tenant table entitlements: registration and activation are server-checked, IDs remain stable, and repeat deactivation is harmless.");
   await testAdminInterface(browser, origin);
   assert.deepEqual(pageErrors,[]);
+  console.log("PASS responsive layout: guest menu, restaurant operations, and Super Admin fit 320, 390, 768 and 1440px Chromium viewports.");
   console.log("PASS local Chromium: three guest designs, Base watermark, Premium watermark removal, keyboard cart, stale price review, idempotent order, receipt reload, counter bill, staff settlement, pending owner signup, and persisted hotel menu design.");
  }finally{await browser.close();}
 }

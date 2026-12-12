@@ -46,7 +46,10 @@ describe the provider-side authentication and duplicate protection used by this 
 The following historical instructions describe the preserved Razorpay test
 workflow and guest bill settlement. The old subscription prices, checkout and
 statuses are legacy references, not the current manual subscription workflow.
-Use `TABLEREACH_BILLING_MODE=sandbox` only in an isolated, approved Preview.
+Use `TABLEREACH_BILLING_MODE=sandbox` only in an isolated, approved Preview. Checkout creation, verification and the
+legacy provider webhook require `QR_DEPLOYMENT_MODE=staging`,
+`VERCEL_ENV=preview`, and complete test-only credentials. Production defaults
+to the manual ledger; do not configure or activate a gateway for this release.
 
 ## Confirmed commercial terms
 - Starter: ₹399/month + applicable GST; 7 active registered QR tables.

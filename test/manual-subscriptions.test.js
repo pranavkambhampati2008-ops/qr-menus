@@ -35,8 +35,19 @@ test("owner renewal reminders use a stable seven-day window; only recorded INR c
   const summary=subscriptionMetrics([due],[paid,{...paid,status:"unpaid"},{...paid,currency:"USD"}],now);
   assert.equal(summary.overdueSubscriptions,1);
   assert.equal(summary.monthSubscriptionRevenueRupees,399);
-  assert.equal(sandboxBillingEnabled({QR_DEPLOYMENT_MODE:"production",TABLEREACH_BILLING_MODE:"sandbox"}),false);
-  assert.equal(sandboxBillingEnabled({QR_DEPLOYMENT_MODE:"preview",TABLEREACH_BILLING_MODE:"sandbox"}),true);
+});
+test("gateway sandbox fails closed unless correctly configured in isolated Preview",()=>{
+  const app={projectId:"demo-qr-menus-rules",apiKey:"fixture",authDomain:"fixture.invalid",appId:"app-fixture"};
+  const env={QR_DEPLOYMENT_MODE:"staging",VERCEL_ENV:"preview",TABLEREACH_BILLING_MODE:"sandbox",
+    QR_LIVE_FIREBASE_PROJECT:"qr-menus-live-fixture",FIREBASE_WEB_CONFIG:JSON.stringify(app),
+    RAZORPAY_KEY_ID:"rzp_test_fixture",RAZORPAY_KEY_SECRET:"fixture-secret",RAZORPAY_WEBHOOK_SECRET:"fixture-webhook"};
+  assert.equal(sandboxBillingEnabled(env),true);
+  for(const override of [
+    {QR_DEPLOYMENT_MODE:"production"},{QR_DEPLOYMENT_MODE:"preview"},{VERCEL_ENV:"production"},
+    {VERCEL_ENV:undefined},{TABLEREACH_BILLING_MODE:"manual"},{RAZORPAY_KEY_ID:"rzp_live_fixture"},
+    {RAZORPAY_KEY_SECRET:" "},{RAZORPAY_WEBHOOK_SECRET:undefined},{QR_LIVE_FIREBASE_PROJECT:app.projectId},
+    {FIREBASE_WEB_CONFIG:"broken"}
+  ])assert.equal(sandboxBillingEnabled({...env,...override}),false);
 });
 
 test("scheduled owner digest is opt-in, production-only and private",async()=>{

@@ -23,5 +23,7 @@
     "deploymentEnabled": {
       "work/qr-pilot-staging": false
     }
-  }
+  },
+  "buildCommand": "npm run build",
+  "outputDirectory": "tablereach-static"
 }

@@ -6,3 +6,6 @@ firestore-debug.log
 .env
 .env.*
 !.env.example
+
+/tablereach-static/
+/.tablereach-static-*/

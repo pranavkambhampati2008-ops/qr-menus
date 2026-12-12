@@ -2,6 +2,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { targetConfig } = require("../lib/firebase-target");
+const { sandboxBillingEnabled } = require("../lib/manual-subscriptions");
 const crypto = require("node:crypto");
 const { execFileSync } = require("node:child_process");
 const ROOT = path.resolve(__dirname, "..");
@@ -23,8 +24,11 @@ function configIssues({ env, browser, productionProject, scope }) {
   const issues=[];
   if (!["preview","production"].includes(scope)) return ["Use --scope=preview or --scope=production."];
   for (const key of LAUNCH_KEYS) if (!truth(env[key])) issues.push(key+" is not set.");
+  if (env.QR_DEPLOYMENT_MODE !== (scope==="preview" ? "staging" : "production")) issues.push("Firebase release mode does not match the requested deployment scope.");
+  if (env.VERCEL_ENV && env.VERCEL_ENV!==scope) issues.push("Vercel environment does not match the requested deployment scope.");
+  if (truth(env.QR_LIVE_FIREBASE_PROJECT) && env.QR_LIVE_FIREBASE_PROJECT!==productionProject) issues.push("The live Firebase project marker does not match this repository.");
   if(env.TABLEREACH_BILLING_MODE==="sandbox"){
-    if(scope!=="preview"||env.QR_DEPLOYMENT_MODE!=="preview")issues.push("Sandbox billing is only permitted in Preview.");
+    if(scope!=="preview"||!sandboxBillingEnabled({...env,VERCEL_ENV:env.VERCEL_ENV||scope}))issues.push("Sandbox billing requires an isolated Preview and test credentials.");
     for(const key of ["RAZORPAY_KEY_ID","RAZORPAY_KEY_SECRET","RAZORPAY_WEBHOOK_SECRET"]){
       if(!truth(env[key]))issues.push(key+" is not set for the sandbox.");
     }
@@ -66,6 +70,21 @@ function configIssues({ env, browser, productionProject, scope }) {
   if(env.ALLOW_LIVE_SUBSCRIPTIONS==="1") issues.push("This pilot build cannot allow live subscriptions.");
   return issues;
 }
+function inlineScripts(html){
+  const scripts=[];
+  const types=new Set(["","module","text/javascript","application/javascript","text/ecmascript","application/ecmascript"]);
+  const script=/<script\b((?:"[^"]*"|'[^']*'|[^"'<>])*)>([\s\S]*?)<\/script\s*>/gi;
+  for(const m of html.replace(/<!--([\s\S]*?)-->/g,s=>s.replace(/[^\n]/g," ")).matchAll(script)){
+    const attrs=new Map(Array.from(m[1].matchAll(/(?:^|\s)([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g),
+      a=>[a[1].toLowerCase(),a[2]??a[3]??a[4]??""]));
+    const type=(attrs.get("type")||"").trim().toLowerCase();
+    if(!attrs.has("src") && types.has(type) && m[2].trim())scripts.push({code:m[2],module:type==="module",line:html.slice(0,m.index).split("\n").length});
+  }
+  return scripts;
+}
+function checkSource(source,module=false){
+  execFileSync(process.execPath,["--check",...(module?["--input-type=module"]:[]),"-"],{input:source,stdio:"pipe"});
+}
 function main(){
   const issues=[];
   const [major,minor]=process.versions.node.split(".").map(Number);
@@ -78,6 +97,18 @@ function main(){
     try{execFileSync(process.execPath,["--check",file],{stdio:"pipe"});}
     catch{issues.push("JavaScript syntax check failed: "+path.relative(ROOT,file));}
   }
+  let inlineCount=0;
+  for(const name of fs.readdirSync(ROOT).filter(n=>n.endsWith(".html"))){
+    for(const script of inlineScripts(fs.readFileSync(path.join(ROOT,name),"utf8"))){
+      ++inlineCount;
+      try{checkSource(script.code,script.module);}
+      catch{issues.push("Inline JavaScript syntax check failed: "+name+":"+script.line);}
+    }
+  }
+  for(const file of walk(path.join(ROOT,"ops")).filter(p=>p.endsWith(".gs"))){
+    try{checkSource(fs.readFileSync(file,"utf8"));}
+    catch{issues.push("Apps Script syntax check failed: "+path.relative(ROOT,file));}
+  }
   const scopeArg=process.argv.find(s=>s.startsWith("--scope="));
   if(scopeArg){
     const scope=scopeArg.split("=")[1];
@@ -86,10 +117,10 @@ function main(){
     try{web=targetConfig(process.env);}catch(error){issues.push(error.message);}
     issues.push(...configIssues({env:process.env,browser:web,productionProject:fix.projects.default,scope}));
   }
-  console.log(JSON.stringify({ repositoryChecks: issues.length ? "blocked" : "passed", apiFunctions:endpoints.length,
+  console.log(JSON.stringify({ repositoryChecks: issues.length ? "blocked" : "passed", apiFunctions:endpoints.length,inlineScripts:inlineCount,
     configuration:scopeArg ? "checked for presence and scope only" : "not checked (pass --scope=preview or --scope=production)",
     providerChecks:"not performed",issues},null,2));
   if(issues.length)process.exitCode=1;
 }
 if(require.main===module)main();
-module.exports={configIssues};
+module.exports={configIssues,inlineScripts,checkSource};
