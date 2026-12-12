@@ -124,6 +124,28 @@ security findings, live record contents, and credentials.
 - Live deployment, Firebase, alias and billing unchanged. Next: Phase 6 guest
   ordering and service requests.
 
+## Phase 6 — Guest ordering and table service (local candidate)
+
+- The guest menu now puts waiter, water, assistance and bill controls before the
+  dishes. Guests can request staff help before ordering, with no account.
+  The final bill still requires an unpaid order. Outstanding requests are
+  deduplicated by table and type; staff can accept and complete each one.
+- Menu search runs in the browser. Venues may label items vegetarian or
+  non-vegetarian; old items with no explicit label are not inferred.
+- Staff progression was tested from pending through served. Orders already on
+  a final bill cannot be cancelled from the staff UI. Bill confirmation and
+  browser sign-out addressed earlier CI contention and timing failures; wait for
+  fresh CI on this exact candidate before treating those as cleared.
+- Changed the guest, operator and staff views, ordering/service server and
+  rule helpers, source indexes and local tests. [Phase 6 commit](https://github.com/pranavkambhampati2008-ops/qr-menus/commit/a51bec46627887c6570d325480ebdfc08575b20b).
+- Preflight passed, **76/76** local tests passed, and Chromium verified search,
+  optional diet labels, pre-order water and assistance, staff accept/complete,
+  service status, order progression, receipt and counter bill settlement.
+- Original hosted Preview, true mobile scans, real provider sign-in, new live
+  indexes/rules and production remain unverified or unchanged.
+- Next: Phase 7 local greetings and managed festival calendar, then Phase 8
+  manual-only subscriptions and renewal reminders. No fees or live changes approved.
+
 ## Remaining phases
 
 | Phase | Status |
@@ -132,8 +154,8 @@ security findings, live record contents, and credentials.
 | 3. Backend and security | Candidate verified locally; hosted pending |
 | 4. Restaurant operations | Candidate verified locally; uploads and hosted checks pending |
 | 5. Platform administration | Candidate verified locally; hosted pending |
-| 6. Guest ordering and table service | Next |
-| 7. Local greetings and festival calendars | Pending |
+| 6. Guest ordering and table service | Candidate verified locally; hosted pending |
+| 7. Local greetings and festival calendars | Next |
 | 8. Manual subscriptions and renewal reminders | Pending |
 | 9. Usability and performance | Pending |
 | 10. Final automation and security verification | Pending |
