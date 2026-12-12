@@ -173,9 +173,41 @@ security findings, live record contents, and credentials.
   working menu/service, and the Super Admin form's create/edit/deactivate
   controls (mock admin session; emulator API tests covered authorization and data).
 - No original hosting, rules, indexes, credentials or venue data were changed.
-  GitHub run on this candidate, real phones, and hosted Preview are not yet
-  verified. Next: Phase 8, manual subscriptions, paid records and owner renewal
+  [GitHub CI](https://github.com/pranavkambhampati2008-ops/qr-menus/actions/runs/48929211101) passed on the exact Phase 7 candidate. Real phones and hosted Preview are not yet verified. Next: Phase 8, manual subscriptions, paid records and owner renewal
   reminders. No gateway activation or automatic charges.
+
+## Phase 8 — Manual subscriptions and owner renewal reminders
+
+- Inspected the legacy pricing catalog, checkout/webhook, payment records,
+  Super Admin authorization, dashboard revenue calculations and the shared
+  server/Firestore access checks. Preserved legacy contracts, QR identifiers,
+  transactions and historical context.
+- The Super Admin candidate can assign Basic ₹399, Standard ₹699 or Premium
+  ₹999 per month; configure table limits and grace days for new terms; enter a
+  verified payment without initiating a charge; queue a tier change; extend
+  the expiry, suspend or reactivate remaining coverage; and review private
+  notes and payment history. Same-receipt retries do not double-book.
+- Manual coverage honors the venue's billing dates in IST and blocks new
+  guest orders, access and table activation after expiry plus grace. It does
+  not invalidate printed QR IDs or automatically modify legacy subscriptions.
+  Production defaults to manual-only checkout; historical Razorpay test
+  checkout is isolated behind a Preview-only opt-in.
+- The owner dashboard shows renewals due within seven days and overdue
+  subscriptions. The optional email path sends counts only to the owner,
+  deduplicates daily and is disabled until production release configuration.
+  No real email, schedule, charge, payment provider or key was activated.
+- Changed the Super Admin and property billing views, existing billing/admin
+  API handlers, manual ledger and renewal helper, access rules, preflight,
+  setup documentation, browser and emulator tests.
+  [Code commit](https://github.com/pranavkambhampati2008-ops/qr-menus/commit/2cf5bf8d88bb75a91b1b7450c32d0f03ac35ee6c).
+- Preflight, **88/88 tests**, and the full local Chromium workflow passed.
+  Evidence includes bank-transfer receipt recording and deduplication using
+  synthetic data, expired and scheduled access, tenant isolation, no gateway
+  call, mocked reminder delivery and retry, the owner billing UI, and existing
+  QR/menu/service flows. Outbound delivery against a hosted sender,
+  original-project Preview and real devices are not verified.
+- No production/Preview deployment, Firestore rules update, or hosting
+  changes. Next: Phase 9 usage and performance, then final verification.
 
 ## Remaining phases
 
@@ -186,9 +218,9 @@ security findings, live record contents, and credentials.
 | 4. Restaurant operations | Candidate verified locally; uploads and hosted checks pending |
 | 5. Platform administration | Candidate verified locally; hosted pending |
 | 6. Guest ordering and table service | Local and GitHub checks passed; hosted pending |
-| 7. Local greetings and festival calendars | Candidate verified locally; GitHub and hosted checks pending |
-| 8. Manual subscriptions and renewal reminders | Next |
-| 9. Usability and performance | Pending |
+| 7. Local greetings and festival calendars | Local and GitHub checks passed; hosted pending |
+| 8. Manual subscriptions and renewal reminders | Local candidate tested; GitHub, hosted and outbound delivery checks pending |
+| 9. Usability and performance | Next |
 | 10. Final automation and security verification | Pending |
 | 11. Existing-project Preview acceptance | Pending |
 | 12. Release preparation and explicit approval | Pending |
