@@ -55,13 +55,39 @@ security findings, live record contents, and credentials.
 - Next: Phase 3 tenant and platform security hardening, without weakening live
   permissions or enabling third-party billing.
 
+## Phase 3 — Backend and security (local candidate)
+
+- Super Admin uses the existing Google sign-in and stored PIN, then a short-lived
+  revocable server session. Both admin APIs share the check. No PIN is retained
+  in the frontend or sent on subsequent data requests. No live PIN change or new secret.
+- Tenant operations require explicit eligible subscription and venue states to
+  add tables or grant new team access. Revocation remains available during
+  suspension. Existing table identifiers are unchanged.
+- After an ambiguous bill acknowledgment, return a confirmation only if the
+  exact current bill was persisted; do not create a duplicate.
+- Changed `admin.js`, `api/admin.js`, `api/admin/management.js`,
+  `lib/admin-unlock-session.js`, `api/tables.js`, `api/team.js`,
+  `firestore.rules`, `lib/pilot-access.js`, `api/service-requests.js`,
+  and targeted browser, unit, rules and workflow tests.
+- Preflight and **66/66** local tests passed. Before strengthening recovery,
+  one earlier run returned a temporary error during a simultaneous bill request;
+  the final suite passed both simultaneous requests and a simulated lost
+  acknowledgment. Local Chromium also passed session expiry and sign-out with
+  a mocked Google identity and API. No real hosted OAuth, live role changes, or
+  security certification is claimed.
+- Code: [admin and tenant authorization](https://github.com/pranavkambhampati2008-ops/qr-menus/commit/a112d1d7c155fae284cdd93c93d41bace2ec614e),
+  [bill confirmation recovery](https://github.com/pranavkambhampati2008-ops/qr-menus/commit/9375bdfa167c475f7f20b27be668979bb256c224).
+- Deployment: source only. Live rules, credentials, data and the stable alias
+  remain unchanged. Run the existing-project protected Preview acceptance
+  before approving any release. Next: Phase 4 restaurant operations.
+
 ## Remaining phases
 
 | Phase | Status |
 | --- | --- |
 | 2. Critical bugs: auth, QR, ordering, portal and deployment | Candidate verified locally; hosted pending |
-| 3. Backend and security | Next |
-| 4. Restaurant operations | Pending |
+| 3. Backend and security | Candidate verified locally; hosted pending |
+| 4. Restaurant operations | Next |
 | 5. Platform administration | Pending |
 | 6. Guest ordering and table service | Pending |
 | 7. Local greetings and festival calendars | Pending |
