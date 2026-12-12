@@ -5,10 +5,39 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
 <title>TableReach · Restaurant Management</title>
-<meta http-equiv="refresh" content="0;url=/restaurant-portal.html">
-<script>location.replace('/restaurant-portal.html');</script>
 </head>
 <body>
-<p>Opening the <a href="/restaurant-portal.html">TableReach restaurant management portal</a>…</p>
+<main>
+  <p id="portalEntry">Open the <a href="/restaurant-portal.html">TableReach restaurant management portal</a>.</p>
+  <section id="legacyQrError" aria-labelledby="legacyQrTitle" hidden>
+    <h1 id="legacyQrTitle">Table QR link unavailable</h1>
+    <p>This link is incomplete or invalid. Scan the QR code on your table again, or ask restaurant staff for help.</p>
+  </section>
+  <noscript><p>Table QR links need JavaScript. Open this link in a browser with JavaScript enabled, or ask restaurant staff for help.</p></noscript>
+</main>
+<script id="legacyQrEntry">
+(() => {
+  const params = new URLSearchParams(location.search);
+  const restaurants = params.getAll("restaurant");
+  const tables = params.getAll("table");
+  if (restaurants.length === 0 && tables.length === 0) {
+    location.replace("/restaurant-portal.html");
+    return;
+  }
+
+  // Keep the ID contract used by restaurant-menu.js and /api/orders.
+  const safeId = /^[A-Za-z0-9_-]{1,40}$/;
+  if (restaurants.length !== 1 || tables.length !== 1 ||
+      !safeId.test(restaurants[0]) || !safeId.test(tables[0])) {
+    document.getElementById("portalEntry").hidden = true;
+    document.getElementById("legacyQrError").hidden = false;
+    document.title = "TableReach · Table QR link unavailable";
+    return;
+  }
+
+  const canonical = new URLSearchParams({ restaurant: restaurants[0], table: tables[0] });
+  location.replace("/restaurant-menu.html?" + canonical.toString());
+})();
+</script>
 </body>
 </html>

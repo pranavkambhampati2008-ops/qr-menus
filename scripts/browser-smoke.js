@@ -22,6 +22,7 @@ const safeStatic=/^\/(index\.html|restaurant-portal\.html|restaurant-portal\.js|
 const server=http.createServer(async(req,res)=>{
  try{
   const url=new URL(req.url,"http://localhost");
+  if(url.pathname==="/")url.pathname="/index.html";
   const webConfig=url.pathname==="/api/orders" && url.searchParams.has("publicConfig");
   if(handlers[url.pathname]&&!webConfig){
     const chunks=[];
@@ -75,6 +76,33 @@ async function run(){
   const pageErrors=[];
   page.on("pageerror",e=>pageErrors.push(e.message));
   const menuUrl=origin+"/restaurant-menu.html?restaurant=browsersmoke&table=01";
+  await page.goto(origin+"/");
+  await page.waitForURL(origin+"/restaurant-portal.html");
+  await page.goto(origin+"/?table=01");
+  await page.getByRole("heading",{name:"Table QR link unavailable"}).waitFor();
+  await page.goto(origin+"/?table=01&restaurant=browsersmoke");
+  await page.waitForURL(menuUrl);
+  await page.getByText("Rice bowl",{exact:true}).waitFor();
+  console.log("PASS legacy printed root QR: exact venue and table preserved, incomplete link stopped, plain root opens hotel portal.");
+  await page.goto(origin+"/restaurant-menu.html?restaurant=browsersmoke&table=02");
+  await page.getByRole("heading",{name:"Table QR unavailable"}).waitFor();
+  assert.equal(await page.locator("#waiterBtn").isVisible(),false);
+  assert.equal(await page.locator("#cartButton").isVisible(),false);
+  await page.route(origin+"/api/orders",route=>route.fulfill({status:503}),{times:1});
+  await page.goto(menuUrl);
+  await page.getByRole("heading",{name:"Menu temporarily unavailable"}).waitFor();
+  assert.equal(await page.locator("#waterBtn").isVisible(),false);
+  await page.reload();
+  await page.getByRole("heading",{name:"Aureline House"}).waitFor();
+  await page.getByText("Rice bowl",{exact:true}).waitFor();
+  const recheck=page.waitForResponse(r=>r.url()===origin+"/api/orders"&&r.request().method()==="POST");
+  await page.evaluate(()=>{
+   window.dispatchEvent(new PageTransitionEvent("pagehide",{persisted:true}));
+   window.dispatchEvent(new PageTransitionEvent("pageshow",{persisted:true}));
+  });
+  assert.equal((await recheck).status(),200);
+  await page.getByRole("heading",{name:"Aureline House"}).waitFor();
+  console.log("PASS QR guest states: refused unknown table, distinguished outage, recovered, and revalidated after a simulated mobile page-cache restore.");
   async function waitForTheme(theme,showWatermark){
    await page.getByText("Rice bowl",{exact:true}).waitFor();
    await page.waitForFunction(t=>document.documentElement.dataset.menuDesign===t,theme);

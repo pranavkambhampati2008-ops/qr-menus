@@ -1,6 +1,8 @@
 (function(){
  const $=id=>document.getElementById(id),params=new URLSearchParams(location.search);
  const restaurantId=params.get('restaurant'),tableId=params.get('table')||'',cart=new Map();
+ const validId=value=>typeof value==='string'&&/^[A-Za-z0-9_-]{1,40}$/.test(value);
+ const validLink=params.getAll('restaurant').length===1&&params.getAll('table').length===1&&validId(restaurantId)&&validId(tableId);
  const orderKeyName='qr-order-key:'+location.pathname+location.search,sessionKeyName='qr-table-session:'+restaurantId+':'+tableId;
  function newKey(){return Array.from(window.crypto.getRandomValues(new Uint8Array(24)),b=>b.toString(16).padStart(2,'0')).join('');}
  function key(){try{return sessionStorage.getItem(orderKeyName)||newKey();}catch(e){return newKey();}}
@@ -16,9 +18,20 @@
  try{sessionId=sessionStorage.getItem(sessionKeyName);}catch(e){}
  function rotateKey(){idempotencyKey=newKey();try{sessionStorage.setItem(orderKeyName,idempotencyKey);}catch(e){}}
  try{if(!sessionStorage.getItem(orderKeyName))sessionStorage.setItem(orderKeyName,idempotencyKey);}catch(e){}
- if(!restaurantId||!tableId||!/^[A-Za-z0-9_-]{1,40}$/.test(restaurantId)||!/^[A-Za-z0-9_-]{1,40}$/.test(tableId)){$('hotelName').textContent='Table QR required';$('menu').textContent='Scan the QR code placed on your restaurant table.';return;}
- if(!window.FIREBASE_CONFIG||String(window.FIREBASE_CONFIG.apiKey).startsWith('REPLACE')){$('hotelName').textContent='Menu temporarily unavailable';return;}
- firebase.initializeApp(window.FIREBASE_CONFIG);db=firebase.firestore();$('tableLabel').textContent='DINE-IN · TABLE '+tableId.toUpperCase();
+ if(!validLink){$('hotelName').textContent='Table QR required';$('menu').textContent='This table link is incomplete or invalid. Scan the QR code on your table, or ask restaurant staff for help.';return;}
+ const serviceButtons=['waiterBtn','waterBtn','billBtn'];
+ const setServiceVisible=ready=>serviceButtons.forEach(id=>$(id).hidden=!ready);
+ setServiceVisible(false);
+ try{
+  const config=window.FIREBASE_CONFIG;
+  if(!config||typeof config.apiKey!=='string'||!config.apiKey||config.apiKey.startsWith('REPLACE')||!window.firebase)throw Error();
+  firebase.initializeApp(config);db=firebase.firestore();
+ }catch{
+  $('hotelName').textContent='Menu temporarily unavailable';
+  $('menu').textContent='The menu connection did not load. Refresh this page or ask restaurant staff for help.';
+  return;
+ }
+ $('tableLabel').textContent='DINE-IN · TABLE '+tableId.toUpperCase();
  const ref=db.collection('restaurants').doc(restaurantId);
  const menuDesigns=new Set(['signature','botanical','noir']);
  const categoryNav=$('menuCategoryNav');
@@ -27,46 +40,66 @@
   const watermark=$('planWatermark');
   if(watermark)watermark.hidden=restaurant?.showWatermark===false;
   if(/^#[0-9a-f]{6}$/i.test(restaurant?.brandColor||''))document.documentElement.style.setProperty('--merchant-accent',restaurant.brandColor);
+  else document.documentElement.style.removeProperty('--merchant-accent');
  }
- let stopMenu=null,menuReady=false;
- async function validateTable(){
-  try{
-   const response=await fetch('/api/orders',{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({action:'menu-info',restaurantId,tableId})});
-   const restaurant=await response.json();
-   if(!response.ok)throw Error(restaurant.error||'This table QR is unavailable.');
-   menuReady=true;
-   $('hotelName').textContent=restaurant.name;
-   $('hotelMeta').textContent=restaurant.propertyType.toUpperCase();
-   applyPresentation(restaurant);
-   document.title=restaurant.name+' · Menu';
-   ['waiterBtn','waterBtn','billBtn'].forEach(id=>$(id).hidden=false);
-   drawCart();
-   if(!stopMenu)stopMenu=ref.collection('menuItems').onSnapshot(s=>{
-    if(!menuReady)return;
-    items=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(a.category||'').localeCompare(b.category||'')||(a.name||'').localeCompare(b.name||''));
-    render();
-   },()=>{
-    $('menu').textContent='The menu could not be loaded. Please ask restaurant staff for help.';
-    if(categoryNav)categoryNav.hidden=true;
-    menuReady=false;drawCart();
-    if(stopMenu){stopMenu();stopMenu=null;}
-   });
-  }catch(e){
-   $('hotelName').textContent='Menu temporarily unavailable';
-   $('menu').textContent='Please scan the table QR again or ask restaurant staff for help.';
-   if(categoryNav)categoryNav.hidden=true;
-   applyPresentation(null);
-   menuReady=false;
-   if(stopMenu){stopMenu();stopMenu=null;}
-   ['waiterBtn','waterBtn','billBtn'].forEach(id=>$(id).hidden=true);
-   drawCart();
-  }
+ let stopMenu=null,menuReady=false,checking=null,active=true,tableStatusTimer=null;
+ function stopMenuListener(){if(stopMenu){stopMenu();stopMenu=null;}}
+ function unavailable(kind){
+  const linkClosed=kind==='table',limited=kind==='limited';
+  $('hotelName').textContent=linkClosed?'Table QR unavailable':'Menu temporarily unavailable';
+  $('hotelMeta').textContent='Restaurant menu';
+  $('menu').textContent=linkClosed?'This table link is not active. Check the QR code on your table or ask restaurant staff.':
+    limited?'The menu is getting many requests. Wait a minute and try again.':
+      'The menu could not connect. Refresh this page or ask restaurant staff for help.';
+  if(categoryNav)categoryNav.hidden=true;
+  applyPresentation(null);
+  menuReady=false; stopMenuListener(); setServiceVisible(false); drawCart();
  }
- ['waiterBtn','waterBtn','billBtn'].forEach(id=>$(id).hidden=true);
- validateTable();
- const tableStatusTimer=setInterval(()=>{if(document.visibilityState==='visible')validateTable();},60000);
- window.addEventListener('pagehide',()=>{clearInterval(tableStatusTimer);if(stopMenu)stopMenu();},{once:true});
+ function validateTable(){
+  if(!active||checking)return;
+  const check=new AbortController();checking=check;
+  const timeout=setTimeout(()=>check.abort(),10000);
+  (async()=>{
+   try{
+    const response=await fetch('/api/orders',{method:'POST',signal:check.signal,headers:{'Content-Type':'application/json'},
+     body:JSON.stringify({action:'menu-info',restaurantId,tableId})});
+    if(!active||checking!==check)return;
+    if(!response.ok){unavailable(response.status===404?'table':response.status===429?'limited':'connection');return;}
+    const restaurant=await response.json();
+    if(!active||checking!==check)return;
+    if(typeof restaurant?.name!=='string'||typeof restaurant?.propertyType!=='string'){unavailable('connection');return;}
+    menuReady=true;
+    $('hotelName').textContent=restaurant.name;
+    $('hotelMeta').textContent=restaurant.propertyType.toUpperCase();
+    applyPresentation(restaurant);
+    document.title=restaurant.name+' · Menu';
+    setServiceVisible(true);
+    drawCart();
+    if(!stopMenu)stopMenu=ref.collection('menuItems').onSnapshot(s=>{
+     if(!active||!menuReady)return;
+     items=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(a.category||'').localeCompare(b.category||'')||(a.name||'').localeCompare(b.name||''));
+     render();
+    },()=>{if(active)unavailable('connection');});
+   }catch{
+    if(active&&checking===check)unavailable('connection');
+   }finally{
+    clearTimeout(timeout);
+    if(checking===check)checking=null;
+   }
+  })();
+ }
+ function startMenuChecks(){
+  if(tableStatusTimer!==null)return;
+  active=true; validateTable();
+  tableStatusTimer=setInterval(()=>{if(document.visibilityState==='visible')validateTable();},60000);
+ }
+ startMenuChecks();
+ window.addEventListener('pagehide',()=>{
+  active=false;clearInterval(tableStatusTimer);tableStatusTimer=null;
+  if(checking){checking.abort();checking=null;}stopMenuListener();
+  menuReady=false;setServiceVisible(false);drawCart();
+ });
+ window.addEventListener('pageshow',event=>{if(event.persisted)startMenuChecks();});
  function render(){
   const root=$('menu');root.replaceChildren();
   if(categoryNav){categoryNav.replaceChildren();categoryNav.hidden=true;}
