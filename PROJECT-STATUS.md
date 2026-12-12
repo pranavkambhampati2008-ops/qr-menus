@@ -207,7 +207,37 @@ security findings, live record contents, and credentials.
   QR/menu/service flows. Outbound delivery against a hosted sender,
   original-project Preview and real devices are not verified.
 - No production/Preview deployment, Firestore rules update, or hosting
-  changes. Next: Phase 9 usage and performance, then final verification.
+  changes. [GitHub CI](https://github.com/pranavkambhampati2008-ops/qr-menus/actions/runs/48932297702) passed on the exact Phase 8 candidate. Hosted email delivery remains disabled.
+
+## Phase 9 — Mobile order desk and bounded history
+
+- Inspected the owner and staff order listeners, hotel billing history, exact
+  daily counts, paid-guest-bill revenue, session cleanup and Firestore indexes.
+  The old hotel listeners downloaded every order and bill on sign-in.
+- The hotel and staff desks retain open work in independent feeds. Old pending
+  orders and outstanding bills remain visible. History is loaded on demand in
+  24-entry pages with document cursors, including a reference-order view for
+  old entries without timestamps. Switching workspaces discards stale reads.
+- Tenant-scoped read-only counts use an existing API route and IST day
+  boundaries. Exact totals are independent of history pagination. Today's
+  settled INR guest revenue still excludes unpaid orders and subscriptions.
+  Staff pending alerts use the active feed rather than a duplicate listener;
+  recent closed orders load when expanded. Reconnecting and narrow-screen
+  states are clearer.
+- Changed the restaurant and staff interfaces, hotel stylesheet, pagination
+  and reporting helpers, existing orders endpoint, index manifest and tests.
+  [Code commit](https://github.com/pranavkambhampati2008-ops/qr-menus/commit/aff9fd26233808e146165ec662c3b21aef56c2da).
+- Preflight, **92/92** automated tests and local Chromium passed. A fixture
+  with 56 orders and 61 bills showed 2 open orders and 1 outstanding bill
+  before history was requested. Paging did not duplicate tied timestamps;
+  an old undated record remained accessible, venue counts and paid revenue
+  matched, and unrelated venue rows were excluded. The desk fit a simulated
+  320 px screen. This is fixture coverage, not a hosted cost or speed measure.
+- GitHub CI on this candidate, deployed indexes, real Android/iPhone scans and
+  hosted sign-in are not yet verified. [Firestore's emulator does not enforce
+  compound indexes](https://firebase.google.com/docs/emulator-suite/connect_firestore#how_the_cloud_firestore_emulator_differs_from_production).
+  No hosting, billing, data or Firestore rules/indexes were deployed. Next:
+  Phase 10 final regression and security verification.
 
 ## Remaining phases
 
@@ -219,9 +249,9 @@ security findings, live record contents, and credentials.
 | 5. Platform administration | Candidate verified locally; hosted pending |
 | 6. Guest ordering and table service | Local and GitHub checks passed; hosted pending |
 | 7. Local greetings and festival calendars | Local and GitHub checks passed; hosted pending |
-| 8. Manual subscriptions and renewal reminders | Local candidate tested; GitHub, hosted and outbound delivery checks pending |
-| 9. Usability and performance | Next |
-| 10. Final automation and security verification | Pending |
+| 8. Manual subscriptions and renewal reminders | Local and GitHub checks passed; hosted and outbound delivery pending |
+| 9. Usability and performance | Local candidate tested; GitHub and hosted checks pending |
+| 10. Final automation and security verification | Next |
 | 11. Existing-project Preview acceptance | Pending |
 | 12. Release preparation and explicit approval | Pending |
 
