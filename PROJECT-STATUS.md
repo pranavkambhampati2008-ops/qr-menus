@@ -134,8 +134,8 @@ security findings, live record contents, and credentials.
   non-vegetarian; old items with no explicit label are not inferred.
 - Staff progression was tested from pending through served. Orders already on
   a final bill cannot be cancelled from the staff UI. Bill confirmation and
-  browser sign-out addressed earlier CI contention and timing failures; wait for
-  fresh CI on this exact candidate before treating those as cleared.
+  browser sign-out addressed earlier CI contention and timing failures.
+  [GitHub workflow on the exact Phase 6 candidate](https://github.com/pranavkambhampati2008-ops/qr-menus/actions/runs/48927713603) passed.
 - Changed the guest, operator and staff views, ordering/service server and
   rule helpers, source indexes and local tests. [Phase 6 commit](https://github.com/pranavkambhampati2008-ops/qr-menus/commit/a51bec46627887c6570d325480ebdfc08575b20b).
 - Preflight passed, **76/76** local tests passed, and Chromium verified search,
@@ -146,6 +146,37 @@ security findings, live record contents, and credentials.
 - Next: Phase 7 local greetings and managed festival calendar, then Phase 8
   manual-only subscriptions and renewal reminders. No fees or live changes approved.
 
+## Phase 7 — Venue-local greetings and managed festival calendar
+
+- Inspected the existing guest banner, tenant settings, date examples, Super
+  Admin session and verified-table metadata route. Preserved the property
+  toggle, welcome copy and existing property calendar. Removed inaccurate
+  date examples; no calendars or sample festivals were activated.
+- Super Admin can create, list by date, edit, move and deactivate national,
+  state/UT, region, city or restaurant entries. The dashboard defaults new
+  entries to inactive. Regional and city matches are state-scoped; exact
+  restaurant, city, region, state, then national is the priority order.
+  A numeric priority and a fixed tie break apply within a scope.
+- The guest API returns only the relevant greeting after verifying the table,
+  not private sources, draft events, or venue targeting. An open menu rolls
+  over using its venue timezone without a database write at midnight. It can
+  receive settings edits at its next five-minute refresh. Broken greeting
+  data does not block orders or table service.
+- Changed `admin.html`, `admin.js`, `control-room.css`, `api/admin/management.js`,
+  `api/orders.js`, `lib/festival-calendar.js`, `greeting-clock.js`,
+  `customer-greetings.js`, `greetings-portal.js`, `restaurant-menu.html`,
+  `restaurant-menu.js`, Firestore rules and index definitions, and
+  the API, rules, date and browser test suites.
+  [Code commit](https://github.com/pranavkambhampati2008-ops/qr-menus/commit/07d11bec327579c82db809a576b7d40db79aa1b5).
+- Preflight and **81/81** unit, rules and API tests passed. Local Chromium
+  verified legacy and canonical QR links, midnight rollover, opt-out with
+  working menu/service, and the Super Admin form's create/edit/deactivate
+  controls (mock admin session; emulator API tests covered authorization and data).
+- No original hosting, rules, indexes, credentials or venue data were changed.
+  GitHub run on this candidate, real phones, and hosted Preview are not yet
+  verified. Next: Phase 8, manual subscriptions, paid records and owner renewal
+  reminders. No gateway activation or automatic charges.
+
 ## Remaining phases
 
 | Phase | Status |
@@ -154,9 +185,9 @@ security findings, live record contents, and credentials.
 | 3. Backend and security | Candidate verified locally; hosted pending |
 | 4. Restaurant operations | Candidate verified locally; uploads and hosted checks pending |
 | 5. Platform administration | Candidate verified locally; hosted pending |
-| 6. Guest ordering and table service | Candidate verified locally; hosted pending |
-| 7. Local greetings and festival calendars | Next |
-| 8. Manual subscriptions and renewal reminders | Pending |
+| 6. Guest ordering and table service | Local and GitHub checks passed; hosted pending |
+| 7. Local greetings and festival calendars | Candidate verified locally; GitHub and hosted checks pending |
+| 8. Manual subscriptions and renewal reminders | Next |
 | 9. Usability and performance | Pending |
 | 10. Final automation and security verification | Pending |
 | 11. Existing-project Preview acceptance | Pending |
