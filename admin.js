@@ -252,9 +252,11 @@ function renderStats(stats) {
   const items = [
     ["Restaurants", stats.total], ["Active", stats.active],
     ["Pending approval", stats.pending], ["Rejected", stats.rejected],
-    ["Suspended", stats.suspended], ["Paid subscriptions", stats.paidSubscriptions],
-    ["Active QR codes", stats.totalQrCodes], ["Orders (latest 100)", stats.totalOrders],
-    ["Estimated MRR", money(stats.mrr)], ["Recorded invoice revenue", money(stats.recordedRevenueRupees)]
+    ["Suspended", stats.suspended], ["Archived", stats.archived], ["Active subscriptions", stats.paidSubscriptions],
+    ["Registered tables", stats.totalTables], ["Active QR codes", stats.totalQrCodes], ["Recorded orders", stats.totalOrders],
+    ["Renewals in 7 days",stats.upcomingRenewals],["Overdue subscriptions",stats.overdueSubscriptions],
+    ["Estimated MRR", money(stats.mrr)], ["Paid subscriptions this month (IST)",money(stats.monthSubscriptionRevenueRupees)],
+    ["Recorded revenue to date", money(stats.recordedRevenueRupees)]
   ];
   $("stats").innerHTML = "";
   items.forEach(([label, value]) => {
@@ -280,7 +282,7 @@ function renderRestaurants() {
     cell(tr, restaurant.name + "\n" + restaurant.id);
     cell(tr, [restaurant.city, restaurant.state].filter(Boolean).join(", "));
     cell(tr, [restaurant.contactName, restaurant.email, restaurant.phone].filter(Boolean).join("\n"));
-    cell(tr, badge(restaurant.status));
+    cell(tr, badge(restaurant.status==="removed"?"archived":restaurant.status));
     cell(tr, restaurant.subscriptionStatus + (restaurant.planId ? " · " + restaurant.planId : ""));
     cell(tr, date(restaurant.createdAt));
     const actionsCell = cell(tr, "");
@@ -294,16 +296,19 @@ function renderRestaurants() {
       actions.append(button);
     };
     addAction("Edit", "edit", "secondary");
-    if (restaurant.status !== "removed") addAction("Remove", "remove", "danger");
+    if (restaurant.status !== "removed") addAction("Archive", "remove", "danger");
+    else addAction("Restore to suspended", "restore", "secondary");
     if (restaurant.status === "pending") {
-      addAction("Approve", "approve", "good");
+      if (restaurant.ownerAssigned) addAction("Approve", "approve", "good");
       addAction("Reject", "reject", "danger");
     }
     if (restaurant.status === "active") {
-      if (!restaurant.ownerVerified) addAction("Verify owner", "verify-owner", "good");
-      addAction("Suspend", "suspend", "danger");
+      if (!restaurant.ownerVerified && restaurant.ownerAssigned) addAction("Verify owner", "verify-owner", "good");
     }
-    if (["paused", "suspended"].includes(restaurant.status)) addAction("Reactivate", "reactivate", "good");
+    if (["active", "paused"].includes(restaurant.status)) addAction("Suspend", "suspend", "danger");
+    if (["paused", "suspended"].includes(restaurant.status)&&restaurant.ownerAssigned) addAction("Reactivate", "reactivate", "good");
+    if (["pending","suspended"].includes(restaurant.status)&&!restaurant.ownerAssigned) addAction("Assign first owner","assign-owner","secondary");
+    if (restaurant.status!=="removed"&&restaurant.ownerAssigned) addAction("Require owner sign-in","reset-owner-access","secondary");
     actionsCell.append(actions);
     $("restaurantRows").append(tr);
   });
@@ -352,13 +357,43 @@ async function performAction(restaurant, action) {
     openRestaurantEditor(restaurant);
     return;
   }
-  if (action === "remove") {
-    const confirmText = prompt("This archives the restaurant while preserving orders, invoices and permanent QR records. Type REMOVE to continue:");
-    if (confirmText !== "REMOVE") return;
-    const reason = prompt("Reason for removal (minimum 3 characters):");
-    if (reason === null || reason.trim().length < 3) return;
-    try { await api("POST",{action:"remove-restaurant",restaurantId:restaurant.id,reason:reason.trim()}); await loadDashboard(); msg("restaurantMsg","Restaurant archived; historical records preserved."); }
-    catch(error) { msg("restaurantMsg",error.message); }
+  if (action === "assign-owner") {
+    if(!confirm("Confirm you verified who is authorised to operate "+restaurant.name+
+      ". This links an existing account only. It does not open the restaurant or change billing."))return;
+    const ownerEmail=prompt("Enter the existing owner's verified Firebase sign-in email:");
+    if(!ownerEmail?.trim())return;
+    const reason=prompt("Enter a short internal ownership review reference. Do not include identity documents.");
+    if(!reason||reason.trim().length<3||reason.trim().length>500)return;
+    try{
+      await api("POST",{action:"assign-first-owner",restaurantId:restaurant.id,ownerEmail:ownerEmail.trim(),
+       reason:reason.trim(),ownershipConfirmed:true});
+      await loadDashboard();msg("restaurantMsg","Owner linked. No change to activation or billing.");
+    }catch(error){msg("restaurantMsg",error.message);}
+    return;
+  }
+  if(action==="reset-owner-access"){
+    const confirmationName=prompt("Require the linked owner to sign in again for this restaurant only. This does not change passwords or send an email. Type the exact restaurant name: "+restaurant.name);
+    if(confirmationName?.trim()!==restaurant.name)return;
+    const reason=prompt("Short internal reason for the access reset (3–500 characters):");
+    if(!reason||reason.trim().length<3||reason.trim().length>500)return;
+    try{
+      await api("POST",{action:"reset-owner-access",restaurantId:restaurant.id,confirmationName:confirmationName.trim(),reason:reason.trim()});
+      msg("restaurantMsg","The linked owner must sign out and sign back in before they can use this restaurant.");
+    }catch(error){msg("restaurantMsg",error.message);}
+    return;
+  }
+  if (action === "remove" || action === "restore") {
+    const restore=action==="restore";
+    const confirmText=prompt((restore?"Restore to suspended without activating: ":"Archive without deleting records: ")+restaurant.name+
+      ". Type the exact restaurant name to continue.");
+    if(confirmText?.trim()!==restaurant.name)return;
+    const reason=prompt("Short internal reason (3–500 characters; no sensitive documents):");
+    if(!reason||reason.trim().length<3||reason.trim().length>500)return;
+    try{
+      await api("POST",{action:restore?"restore-restaurant":"remove-restaurant",restaurantId:restaurant.id,
+       confirmationName:confirmText.trim(),reason:reason.trim()});
+      await loadDashboard();msg("restaurantMsg",restore?"Restaurant restored to suspended. Review it before reactivation.":"Restaurant archived. Historical records preserved.");
+    }catch(error){msg("restaurantMsg",error.message);}
     return;
   }
   let reason = "";

@@ -1,6 +1,6 @@
 "use strict";
 const admin=require("../lib/firebase-admin");
-const {hasVenueEntitlement,acceptsGuests}=require("../lib/pilot-access");
+const {hasVenueEntitlement,acceptsGuests,memberSessionCurrent}=require("../lib/pilot-access");
 const {PLANS,ownerContext,send,getPlanCatalog}=require("../lib/subscriptions");
 module.exports=async(req,res)=>{
  if(req.method!=="POST")return send(res,405,{error:"Method not allowed"});
@@ -22,7 +22,7 @@ module.exports=async(req,res)=>{
    const ref=restaurantRef.collection("tables").doc(tableId), member=restaurantRef.collection("members").doc(user.uid);
    const table=await db.runTransaction(async tx=>{
     const [venueSnap,tableSnap,memberSnap]=await tx.getAll(restaurantRef,ref,member);
-    if(!memberSnap.exists||!["owner","manager"].includes(memberSnap.data().role)){
+    if(!memberSnap.exists||!memberSessionCurrent(memberSnap.data(),user)||!["owner","manager"].includes(memberSnap.data().role)){
      throw Object.assign(new Error("Only restaurant owners or managers can manage table labels and QR details."),{status:403});
     }
     if(!venueSnap.exists||!tableSnap.exists){
@@ -42,7 +42,10 @@ module.exports=async(req,res)=>{
   }
   const planCatalog=await getPlanCatalog(db,{includeArchived:true});
   const result=await db.runTransaction(async tx=>{
-   const [restaurantSnap,subSnap]=await Promise.all([tx.get(restaurantRef),tx.get(subRef)]);
+   const [restaurantSnap,subSnap,member]=await tx.getAll(restaurantRef,subRef,restaurantRef.collection("members").doc(user.uid));
+   if(!memberSessionCurrent(member.data(),user)||!["owner","manager"].includes(member.data()?.role)){
+    throw Object.assign(new Error("Sign out and sign back in to restore restaurant access."),{status:401});
+   }
    if(!restaurantSnap.exists)throw Object.assign(new Error("Restaurant not found."),{status:404});
    const restaurant=restaurantSnap.data(),sub=subSnap.exists?subSnap.data():null;
    if(!(action==="setActive"&&body.active===false)&&!hasVenueEntitlement(restaurant))throw Object.assign(new Error("An approved restaurant and active subscription are required to activate or register QR tables."),{status:402});

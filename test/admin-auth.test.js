@@ -55,3 +55,27 @@ test("admin API session can be revoked without deleting a newer unlock", async (
   await endSession(store,id,b.sessionToken);
   await assert.rejects(verifySession(store,id,b.sessionToken),{status:401,code:"ADMIN_UNLOCK_REQUIRED"});
 });
+
+test("archive requires exact confirmation and does not restore to active",()=>{
+  const {checkArchive}=require("../lib/platform-admin-ops");
+  const venue={name:"Garden Hotel",status:"suspended",subscriptionStatus:"inactive"};
+  assert.throws(()=>checkArchive({restaurant:venue,confirmationName:"Other Hotel"}),{status:409});
+  assert.throws(()=>checkArchive({restaurant:venue,confirmationName:venue.name,openVisits:true}),{status:409});
+  assert.throws(()=>checkArchive({restaurant:venue,confirmationName:venue.name,subscription:{status:"active"}}),{status:409});
+  assert.equal(checkArchive({restaurant:venue,confirmationName:venue.name}),"removed");
+  assert.equal(checkArchive({restaurant:{...venue,status:"removed"},confirmationName:venue.name,restore:true}),"suspended");
+});
+
+test("platform revenue counts paid INR subscriptions and labels renewal windows",()=>{
+  const {subscriptionMetrics}=require("../lib/platform-admin-ops");
+  const now=Date.parse("2026-12-06T02:00:00Z");
+  const subscriptions=[{status:"active",currentPeriodEnd:"2026-12-07T00:00:00Z"},
+    {status:"active",currentPeriodEnd:"2026-12-05T00:00:00Z"},{status:"past_due"},{status:"cancelled"}];
+  const invoices=[{status:"paid",currency:"INR",totalAmountPaise:39900,paidAt:"2026-11-30T18:30:00Z"},
+    {status:"paid",currency:"INR",totalAmountPaise:69900,paidAt:"2026-11-30T18:29:59Z"},
+    {status:"unpaid",currency:"INR",totalAmountPaise:99900,createdAt:"2026-12-01T00:00:00Z"},
+    {status:"paid",currency:"USD",totalAmountPaise:99900,createdAt:"2026-12-01T00:00:00Z"}];
+  assert.deepEqual(subscriptionMetrics(subscriptions,invoices,now),{
+    upcomingRenewals:1,overdueSubscriptions:2,monthSubscriptionRevenueRupees:399,recordedRevenueRupees:1098
+  });
+});

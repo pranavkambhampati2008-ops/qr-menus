@@ -5,8 +5,14 @@ service cloud.firestore {
     function memberPath(rid, uid) {
       return /databases/$(database)/documents/restaurants/$(rid)/members/$(uid);
     }
+    function memberSessionCurrent(rid) {
+      let member = get(memberPath(rid, request.auth.uid)).data;
+      return !('reauthAfterSeconds' in member)
+        || (member.reauthAfterSeconds is int && request.auth.token.auth_time is int
+          && request.auth.token.auth_time >= member.reauthAfterSeconds);
+    }
     function isMember(rid) {
-      return signedIn() && exists(memberPath(rid, request.auth.uid));
+      return signedIn() && exists(memberPath(rid, request.auth.uid)) && memberSessionCurrent(rid);
     }
     function memberRole(rid) {
       return get(memberPath(rid, request.auth.uid)).data.role;
@@ -35,7 +41,7 @@ service cloud.firestore {
     function isAssignedStaff(rid) {
       return signedIn() && request.auth.token.staff == true
         && request.auth.token.restaurantId == rid
-        && exists(memberPath(rid, request.auth.uid));
+        && isMember(rid);
     }
     function canOperateOrders(rid) {
       return isMember(rid) || isAssignedStaff(rid);
@@ -76,7 +82,8 @@ service cloud.firestore {
         && request.resource.data.name.size() <= 120;
       // Public menu metadata is projected by /api/orders; the underlying
       // record contains owner identity and private contact details.
-      allow read: if signedIn() && (resource.data.ownerUid == request.auth.uid || isMember(rid));
+      allow read: if signedIn() && (isMember(rid)
+        || (resource.data.ownerUid == request.auth.uid && !exists(memberPath(rid, request.auth.uid))));
       allow update: if canManage(rid)
         && request.resource.data.ownerUid == resource.data.ownerUid
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([

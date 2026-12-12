@@ -160,7 +160,14 @@ async function restoreWorkspace(account,force=false){
   const ref=db.collection('restaurants').doc(target);
   const member=await ref.collection('members').doc(account.uid).get({source:'server'});
   if(!current())return null;
-  const role=member.exists?member.data().role:null;
+  const membership=member.data(),role=membership?.role;
+  if(Number.isSafeInteger(membership?.reauthAfterSeconds)){
+   const session=await account.getIdTokenResult();
+   if(!current())return null;
+   if(!Number.isSafeInteger(session.claims?.auth_time)||session.claims.auth_time<membership.reauthAfterSeconds){
+    throw Error('This restaurant requires a fresh sign-in. Sign out, then sign back in.');
+   }
+  }
   if(!['owner','manager','staff'].includes(role))throw Error('Your restaurant membership could not be verified.');
   if(role==='staff'){location.replace('/staff.html');return null;}
   const snap=await ref.get({source:'server'});

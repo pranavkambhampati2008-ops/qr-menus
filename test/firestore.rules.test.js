@@ -200,3 +200,17 @@ test("owner profile edits allow bounded public details without changing tenant o
   await assertFails(updateDoc(ref,{publicProfile:{...publicProfile,description:"A".repeat(361)}}));
   await assertFails(getDoc(doc(guestDb(),"restaurants/r1")));
 });
+
+
+test("a restaurant owner access reset requires a fresh sign-in for that venue",async()=>{
+  await env.withSecurityRulesDisabled(async c=>{
+    const db=c.firestore();
+    await setDoc(doc(db,"restaurants/reset-fixture"),{name:"Reset fixture",ownerUid:"reset-owner",status:"active",subscriptionStatus:"active"});
+    await setDoc(doc(db,"restaurants/reset-fixture/members/reset-owner"),{uid:"reset-owner",role:"owner",reauthAfterSeconds:201});
+  });
+  const old=env.authenticatedContext("reset-owner",{auth_time:200}).firestore();
+  const fresh=env.authenticatedContext("reset-owner",{auth_time:205}).firestore();
+  await assertFails(getDoc(doc(old,"restaurants/reset-fixture")));
+  await assertSucceeds(getDoc(doc(fresh,"restaurants/reset-fixture")));
+  assert.equal((await getDoc(doc(fresh,"restaurants/reset-fixture"))).data().ownerUid,"reset-owner");
+});

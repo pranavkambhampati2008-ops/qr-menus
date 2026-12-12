@@ -325,3 +325,70 @@ test("public menu metadata is a narrow projection for a valid table", async () =
   assert.deepEqual(Object.keys(shown.body).sort(),["brandColor","menuDesign","name","propertyType","showWatermark"]);
   assert.equal((await invoke(createOrder,{action:"menu-info",restaurantId:"r1",tableId:"99"})).status,404);
 });
+
+test("platform admin links a verified first owner, archives safely and preserves the venue history",async()=>{
+  const handler=require("../api/admin"),{ADMIN_EMAIL}=require("../lib/admin-auth");
+  const {issueSession}=require("../lib/admin-unlock-session");
+  const identity={uid:"platform-fixture",auth_time:1701000100,email:ADMIN_EMAIL,email_verified:true,
+    firebase:{sign_in_provider:"google.com"}};
+  const apiSession=await issueSession(db,identity),auth=admin.getAuth();
+  const oldVerify=auth.verifyIdToken,oldEmail=auth.getUserByEmail,oldAccount=auth.getUser;
+  const owner={uid:"admin-assigned-venue-owner",email:"venue-owner@example.invalid",emailVerified:true};
+  const other={uid:"admin-elsewhere-owner",email:"assigned-elsewhere@example.invalid",emailVerified:true};
+  let checkedRevocation=false;
+  auth.verifyIdToken=async(_token,revocation)=>{checkedRevocation=revocation;return identity;};
+  auth.getUserByEmail=async email=>email===owner.email?owner:email===other.email?other:null;
+  auth.getUser=async uid=>uid===owner.uid?owner:null;
+  const call=async(method,body)=>{
+    const res={statusCode:200,status(code){this.statusCode=code;return this;},setHeader(){},
+      end(data){this.body=JSON.parse(data);}};
+    await handler({method,headers:{authorization:"Bearer fixture-identity","x-admin-session":apiSession.sessionToken},body},res);
+    return res;
+  };
+  const businessEmail="billing-only@example.invalid",name="Garden Hotel";
+  try{
+    await db.doc("userProfiles/"+other.uid).set({restaurantId:"r2"});
+    const added=await call("POST",{action:"add-restaurant",fields:{name,email:businessEmail}});
+    assert.equal(added.statusCode,201,JSON.stringify(added.body));
+    const restaurantId=added.body.restaurantId;
+    const venue=db.doc("restaurants/"+restaurantId);
+    const assign={action:"assign-first-owner",restaurantId,ownerEmail:owner.email,reason:"Synthetic review reference",ownershipConfirmed:true};
+    assert.equal((await call("POST",{...assign,ownerEmail:other.email})).statusCode,409);
+    const assigned=await call("POST",assign);
+    assert.equal(assigned.statusCode,200,JSON.stringify(assigned.body));
+    assert.equal((await call("POST",assign)).body.alreadyAssigned,true);
+    const linked=(await venue.get()).data();
+    assert.equal(linked.status,"pending");assert.equal(linked.subscriptionStatus,"inactive");
+    assert.equal(linked.ownerUid,owner.uid);assert.equal(linked.email,businessEmail);
+    assert.equal((await venue.collection("members").doc(owner.uid).get()).data().role,"owner");
+    const reset=await call("POST",{action:"reset-owner-access",restaurantId,confirmationName:name,reason:"Synthetic owner reauthentication"});
+    assert.equal(reset.statusCode,200,JSON.stringify(reset.body));
+    const refreshedMember=(await venue.collection("members").doc(owner.uid).get()).data();
+    assert.equal(refreshedMember.role,"owner");
+    assert.ok(refreshedMember.reauthAfterSeconds>=Math.floor(Date.now()/1000));
+    assert.equal((await venue.get()).data().status,"pending");
+    assert.equal((await call("POST",{action:"approve",restaurantId,reason:"Synthetic review reference",ownershipConfirmed:true})).statusCode,200);
+    assert.equal((await call("POST",{action:"suspend",restaurantId,reason:"Synthetic suspension"})).statusCode,200);
+    const visit=venue.collection("tableSessions").doc("01");
+    await visit.set({status:"open",sessionId:"01-1"});
+    const archive={action:"remove-restaurant",restaurantId,reason:"Synthetic archive",confirmationName:name};
+    assert.equal((await call("POST",archive)).statusCode,409);
+    await visit.update({status:"closed"});
+    const archived=await call("POST",archive);
+    assert.equal(archived.statusCode,200,JSON.stringify(archived.body));
+    assert.equal((await visit.get()).exists,true);
+    assert.equal((await venue.collection("members").doc(owner.uid).get()).exists,true);
+    const restored=await call("POST",{...archive,action:"restore-restaurant",reason:"Synthetic restore"});
+    assert.equal(restored.statusCode,200,JSON.stringify(restored.body));
+    assert.equal(restored.body.status,"suspended");
+    assert.equal((await venue.get()).data().subscriptionStatus,"inactive");
+    const platform=await call("GET");
+    assert.equal(platform.statusCode,200,JSON.stringify(platform.body));
+    assert.equal(typeof platform.body.stats.totalOrders,"number");
+    assert.equal(checkedRevocation,true);
+  }finally{
+    auth.verifyIdToken=oldVerify;auth.getUserByEmail=oldEmail;auth.getUser=oldAccount;
+    await db.doc("userProfiles/"+owner.uid).delete();await db.doc("userProfiles/"+other.uid).delete();
+    await db.doc("adminUnlockSessions/"+identity.uid).delete();
+  }
+});

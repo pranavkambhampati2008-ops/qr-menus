@@ -7,6 +7,7 @@ const scrypt = promisify(crypto.scrypt);
 const { isSuperAdminToken } = require("../lib/admin-auth");
 const { lookupVerifiedOwner } = require("../lib/pilot-access");
 const { issueSession, verifySession, endSession } = require("../lib/admin-unlock-session");
+const { checkArchive, checkOwnerAssignment, subscriptionMetrics } = require("../lib/platform-admin-ops");
 
 const isValidRestaurantEmail = value => typeof value === "string" && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 
@@ -146,32 +147,34 @@ module.exports = async (req, res) => {
     }
     const token = await requireAdmin(req, identityToken);
     if (req.method === "GET") {
-      const [restaurants, subscriptions, invoices, orders, tables, activityLogs] = await Promise.all([
+      const [restaurants, subscriptions, invoices, orders, tables, activityLogs, orderCount] = await Promise.all([
         snapshotRows(store.collection("restaurants")),
         snapshotRows(store.collection("subscriptions")),
         snapshotRows(store.collection("subscriptionInvoices")),
         snapshotRows(store.collection("orders").orderBy("createdAt", "desc").limit(100)),
         store.collectionGroup("tables").get(),
-        snapshotRows(store.collection("adminActivityLogs").orderBy("createdAt", "desc").limit(100))
+        snapshotRows(store.collection("adminActivityLogs").orderBy("createdAt", "desc").limit(100)),
+        store.collection("orders").count().get()
       ]);
-      const counts = { total: restaurants.length, pending: 0, active: 0, rejected: 0, suspended: 0 };
+      const counts = { total: restaurants.length, pending: 0, active: 0, rejected: 0, suspended: 0, paused: 0, archived: 0 };
       restaurants.forEach(r => {
         if (r.status === "pending") counts.pending++;
         else if (r.status === "active") counts.active++;
         else if (r.status === "rejected") counts.rejected++;
-        else if (["paused", "suspended"].includes(r.status)) counts.suspended++;
+        else if (r.status === "suspended") counts.suspended++;
+        else if (r.status === "paused") counts.paused++;
+        else if (r.status === "removed") counts.archived++;
       });
       const paid = subscriptions.filter(s => s.status === "active");
       const mrr = paid.reduce((sum, s) => sum + Number(s.baseAmount || s.baseAmountRupees || s.baseRupees || s.amountRupees || 0), 0);
-      const paidInvoices = invoices.filter(i => i.status === "paid");
-      const revenuePaise = paidInvoices.reduce((sum, i) => sum + Number(i.totalAmountPaise || 0), 0);
+      const metrics=subscriptionMetrics(subscriptions,invoices);
       return send(res, 200, {
         admin: { email: token.email },
         stats: {
           ...counts, paidSubscriptions: paid.length,
           expiredSubscriptions: subscriptions.filter(s => ["expired", "completed", "cancelled", "suspended"].includes(s.status)).length,
-          mrr, totalQrCodes: tables.docs.filter(doc => doc.data().active === true).length, totalOrders: orders.length,
-          recordedRevenueRupees: Math.round(revenuePaise) / 100
+          mrr, ...metrics,totalTables:tables.size, totalQrCodes: tables.docs.filter(doc => doc.data().active === true).length,
+          totalOrders:orderCount.data().count
         },
         restaurants: restaurants.map(r => ({
           id: r.id, name: r.name || "Unnamed restaurant", city: r.city || "",
@@ -179,7 +182,7 @@ module.exports = async (req, res) => {
           contactName: r.contactName || "", status: r.status || "unknown",
           subscriptionStatus: r.subscriptionStatus || "inactive",
           planId: r.planId || "", createdAt: r.createdAt || null,
-          adminDecisionReason: r.adminDecisionReason || "", ownerVerified: Boolean(r.ownerVerifiedAt)
+          adminDecisionReason: r.adminDecisionReason || "", ownerAssigned: Boolean(r.ownerUid), ownerVerified: Boolean(r.ownerVerifiedAt)
         })).sort((a,b) => String(b.createdAt?.seconds || 0).localeCompare(String(a.createdAt?.seconds || 0))),
         subscriptions: subscriptions.map(s => ({
           id: s.id, planId: s.planId || "", planName: s.planName || "",
@@ -199,13 +202,15 @@ module.exports = async (req, res) => {
       });
     }
 
-    const { action, restaurantId, reason, fields, ownershipConfirmed } = req.body || {};
+    const { action, restaurantId, reason, fields, ownershipConfirmed, confirmationName, ownerEmail } = req.body || {};
     if (action === "add-restaurant") {
       const f=fields||{}, name=String(f.name||"").trim(), email=String(f.email||"").trim().toLowerCase();
       if(!name||name.length>120||!isValidRestaurantEmail(email)||email.length>254) return send(res,400,{error:"A valid restaurant name and email are required."});
       const ref=store.collection("restaurants").doc();
-      await ref.create({name,email,contactName:String(f.contactName||"").trim().slice(0,120),phone:String(f.phone||"").trim().slice(0,30),city:String(f.city||"").trim().slice(0,100),state:String(f.state||"").trim().slice(0,100),status:"pending",subscriptionStatus:"inactive",createdAt:stamp(),createdBy:token.email,adminUpdatedAt:stamp(),adminUpdatedBy:token.email});
-      await store.collection("adminActivityLogs").add({action:"restaurant-created",restaurantId:ref.id,restaurantName:name,adminEmail:token.email,createdAt:stamp()});
+      await store.runTransaction(async tx=>{
+      tx.create(ref,{name,email,contactName:String(f.contactName||"").trim().slice(0,120),phone:String(f.phone||"").trim().slice(0,30),city:String(f.city||"").trim().slice(0,100),state:String(f.state||"").trim().slice(0,100),status:"pending",subscriptionStatus:"inactive",createdAt:stamp(),createdBy:token.email,adminUpdatedAt:stamp(),adminUpdatedBy:token.email});
+      tx.create(store.collection("adminActivityLogs").doc(),{action:"restaurant-created",restaurantId:ref.id,restaurantName:name,adminEmail:token.email,createdAt:stamp()});
+      });
       return send(res,201,{success:true,restaurantId:ref.id,status:"pending"});
     }
     if (typeof restaurantId !== "string" || !/^[A-Za-z0-9_-]{1,100}$/.test(restaurantId)) return send(res, 400, { error: "A valid restaurant ID is required." });
@@ -217,23 +222,90 @@ module.exports = async (req, res) => {
         update[key]=key==="email"?value.toLowerCase():value;
       }
       if(!update.name||!isValidRestaurantEmail(update.email)) return send(res,400,{error:"Restaurant name and a valid email are required."});
-      const ref=store.collection("restaurants").doc(restaurantId), snap=await ref.get();
-      if(!snap.exists) return send(res,404,{error:"Restaurant not found."});
-      await ref.update({...update,updatedAt:stamp(),adminUpdatedAt:stamp(),adminUpdatedBy:token.email});
-      await store.collection("adminActivityLogs").add({action:"restaurant-updated",restaurantId,restaurantName:update.name,adminEmail:token.email,createdAt:stamp()});
+      const ref=store.collection("restaurants").doc(restaurantId);
+      await store.runTransaction(async tx=>{
+        if(!(await tx.get(ref)).exists)throw Object.assign(new Error("Restaurant not found."),{status:404});
+        tx.update(ref,{...update,updatedAt:stamp(),adminUpdatedAt:stamp(),adminUpdatedBy:token.email});
+        tx.create(store.collection("adminActivityLogs").doc(),{action:"restaurant-updated",restaurantId,
+          restaurantName:update.name,adminEmail:token.email,createdAt:stamp()});
+      });
       return send(res,200,{success:true,restaurantId});
     }
-    if (action === "remove-restaurant") {
-      if(typeof reason!=="string"||reason.trim().length<3||reason.trim().length>500) return send(res,400,{error:"A removal reason between 3 and 500 characters is required."});
-      const ref=store.collection("restaurants").doc(restaurantId), subRef=store.collection("subscriptions").doc(restaurantId);
+    if(action==="assign-first-owner"){
+      const email=typeof ownerEmail==="string"?ownerEmail.trim().toLowerCase():"";
+      if(!isValidRestaurantEmail(email)||email.length>254||ownershipConfirmed!==true||
+         typeof reason!=="string"||reason.trim().length<3||reason.trim().length>500){
+        return send(res,400,{error:"Enter the owner's verified sign-in email and confirm ownership with an internal reference."});
+      }
+      const account=await admin.getAuth().getUserByEmail(email).catch(error=>{
+        if(error.code==="auth/user-not-found")return null;throw error;
+      });
+      if(!account?.uid||account.disabled||account.emailVerified!==true||(account.email||"").toLowerCase()!==email){
+        return send(res,409,{error:"The sign-in account must already exist and have a verified email."});
+      }
+      if(account.customClaims?.restaurantId&&account.customClaims.restaurantId!==restaurantId){
+        return send(res,409,{error:"This account is already assigned to a different restaurant."});
+      }
+      const venues=store.collection("restaurants"),ref=venues.doc(restaurantId), profileRef=store.collection("userProfiles").doc(account.uid),
+        members=ref.collection("members"),memberRef=members.doc(account.uid);
       const result=await store.runTransaction(async tx=>{
-        const [r,s]=await Promise.all([tx.get(ref),tx.get(subRef)]);
-        if(!r.exists) throw Object.assign(new Error("Restaurant not found."),{status:404});
-        if(s.exists&&["active","pending","past_due"].includes(s.data().status)) throw Object.assign(new Error("This restaurant has an active or pending subscription. Resolve it before removal."),{status:409});
-        const current=r.data();
-        tx.update(ref,{status:"removed",removedAt:stamp(),removedBy:token.email,removalReason:reason.trim(),adminUpdatedAt:stamp(),adminUpdatedBy:token.email,updatedAt:stamp()});
-        tx.create(store.collection("adminActivityLogs").doc(),{action:"restaurant-removed",restaurantId,restaurantName:current.name||"",reason:reason.trim(),adminEmail:token.email,createdAt:stamp()});
-        return {restaurantId,status:"removed"};
+        const [venue,profile,member]=await tx.getAll(ref,profileRef,memberRef);
+        const [owners,owned]=await Promise.all([tx.get(members.where("role","==","owner").limit(2)),
+          tx.get(venues.where("ownerUid","==",account.uid).limit(2))]);
+        const current=venue.exists?{...venue.data(),id:venue.id}:null;
+        const state=checkOwnerAssignment({venue:current,profile:profile.data(),member:member.data(),
+          existingOwners:owners.docs.map(doc=>doc.id),otherVenues:owned.docs.some(doc=>doc.id!==restaurantId),account});
+        if(state.alreadyAssigned)return state;
+        if(!profile.exists)tx.create(profileRef,{restaurantId,createdAt:stamp()});
+        if(!member.exists)tx.create(memberRef,{uid:account.uid,email:account.email,displayName:account.displayName||current.contactName||"Owner",
+          role:"owner",createdAt:stamp()});
+        tx.update(ref,{ownerUid:account.uid,ownerAssignedAt:stamp(),adminUpdatedAt:stamp(),adminUpdatedBy:token.email,updatedAt:stamp()});
+        tx.create(store.collection("adminActivityLogs").doc(),{action:"restaurant-owner-assigned",restaurantId,restaurantName:current.name,
+          ownerUid:account.uid,reason:reason.trim(),adminEmail:token.email,createdAt:stamp()});
+        return state;
+      });
+      return send(res,200,{success:true,restaurantId,alreadyAssigned:result.alreadyAssigned});
+    }
+    if(action==="reset-owner-access"){
+      if(typeof reason!=="string"||reason.trim().length<3||reason.trim().length>500){
+        return send(res,400,{error:"Enter a short internal reason for the access reset."});
+      }
+      const ref=store.collection("restaurants").doc(restaurantId);
+      await store.runTransaction(async tx=>{
+        const snap=await tx.get(ref),venue=snap.data();
+        if(!venue)throw Object.assign(new Error("Restaurant not found."),{status:404});
+        if(typeof confirmationName!=="string"||confirmationName.trim()!==String(venue.name||"").trim()){
+          throw Object.assign(new Error("Type the current restaurant name to confirm the access reset."),{status:409});
+        }
+        if(typeof venue.ownerUid!=="string"||!/^[A-Za-z0-9_-]{1,128}$/.test(venue.ownerUid)){
+          throw Object.assign(new Error("A verified owner must be linked first."),{status:409});
+        }
+        const member=ref.collection("members").doc(venue.ownerUid), membership=await tx.get(member);
+        if(membership.data()?.role!=="owner")throw Object.assign(new Error("No current owner membership was found."),{status:409});
+        const reauthAfterSeconds=Math.floor(Date.now()/1000)+1;
+        tx.update(member,{reauthAfterSeconds,accessResetAt:stamp()});
+        tx.create(store.collection("adminActivityLogs").doc(),{action:"restaurant-owner-access-reset",restaurantId,
+          restaurantName:venue.name,reason:reason.trim(),adminEmail:token.email,createdAt:stamp()});
+      });
+      return send(res,200,{success:true,restaurantId});
+    }
+    if (["remove-restaurant","restore-restaurant"].includes(action)) {
+      if(typeof reason!=="string"||reason.trim().length<3||reason.trim().length>500) return send(res,400,{error:"An internal reason between 3 and 500 characters is required."});
+      const restore=action==="restore-restaurant",ref=store.collection("restaurants").doc(restaurantId),
+        subRef=store.collection("subscriptions").doc(restaurantId);
+      const result=await store.runTransaction(async tx=>{
+        const [restaurant,subscription]=await tx.getAll(ref,subRef);
+        const current=restaurant.data();
+        const visits=!restore&&current?.status!=="removed"?await tx.get(ref.collection("tableSessions").where("status","in",["open","bill_requested"]).limit(1)):null;
+        const next=checkArchive({restaurant:current,subscription:subscription.data(),openVisits:visits?.size>0,
+          confirmationName,restore});
+        if(current.status===next)return {restaurantId,status:next};
+        tx.update(ref,{status:next,...(restore?{restoredAt:stamp()}:{removedAt:stamp()}),
+          adminUpdatedAt:stamp(),adminUpdatedBy:token.email,updatedAt:stamp()});
+        tx.create(store.collection("adminActivityLogs").doc(),{action:restore?"restaurant-restored":"restaurant-archived",
+          restaurantId,restaurantName:current.name,previousStatus:current.status,newStatus:next,
+          reason:reason.trim(),adminEmail:token.email,createdAt:stamp()});
+        return {restaurantId,status:next};
       });
       return send(res,200,{success:true,...result});
     }
@@ -264,7 +336,7 @@ module.exports = async (req, res) => {
         if (current.status !== "pending") throw Object.assign(new Error("Only pending restaurants can be rejected."), { status: 409 });
         nextStatus = "rejected";
       } else if (action === "suspend") {
-        if (current.status !== "active") throw Object.assign(new Error("Only active restaurants can be suspended."), { status: 409 });
+        if (!["active","paused"].includes(current.status)) throw Object.assign(new Error("Only active or paused restaurants can be suspended."), { status: 409 });
         nextStatus = "suspended";
       } else if (action === "reactivate") {
         if (!["paused", "suspended"].includes(current.status)) throw Object.assign(new Error("Only suspended restaurants can be reactivated."), { status: 409 });

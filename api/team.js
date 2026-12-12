@@ -1,7 +1,7 @@
 "use strict";
 const admin=require("../lib/firebase-admin");
 const crypto=require("node:crypto");
-const {hasVenueEntitlement}=require("../lib/pilot-access");
+const {hasVenueEntitlement,memberSessionCurrent}=require("../lib/pilot-access");
 function database(){
  if(!admin.getApps().length){
   if(process.env.FIRESTORE_EMULATOR_HOST)admin.initializeApp({projectId:process.env.GCLOUD_PROJECT||"demo-qr-menus-rules"});
@@ -61,6 +61,7 @@ module.exports=async(req,res)=>{
   const restaurantId=profileSnap.data().restaurantId;
   if(typeof restaurantId!=="string"||!/^[A-Za-z0-9_-]{1,100}$/.test(restaurantId))return send(res,403,{error:"Restaurant workspace is invalid."});
   const restaurantRef=db.doc("restaurants/"+restaurantId),ownerSnap=await restaurantRef.collection("members").doc(actor.uid).get();
+  if(ownerSnap.exists&&!memberSessionCurrent(ownerSnap.data(),actor))return send(res,401,{error:"Sign out and sign back in to restore restaurant access."});
   if(!ownerSnap.exists||ownerSnap.data().role!=="owner")return send(res,403,{error:"Only the restaurant owner can manage team access."});
 
   if(body.action==="invite"){
