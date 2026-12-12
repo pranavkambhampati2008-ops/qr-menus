@@ -54,14 +54,14 @@ service cloud.firestore {
     function canOperateOrders(rid) {
       return isMember(rid) || isAssignedStaff(rid);
     }
-    function validPublicProfile(profile) {
+    function validPublicProfile(profile, previous) {
       return profile is map
         && profile.keys().hasOnly(['address','hours','description','logoUrl'])
         && profile.address is string && profile.address.size() <= 240
         && profile.hours is string && profile.hours.size() <= 160
         && profile.description is string && profile.description.size() <= 360
         && profile.logoUrl is string && profile.logoUrl.size() <= 1024
-        && (profile.logoUrl == '' || profile.logoUrl.matches('https://[^[:space:]]+'));
+        && (profile.logoUrl == '' || profile.logoUrl.matches('https://[^[:space:]]+') || profile.logoUrl == previous);
     }
     function orderCanBeCancelled(order) {
       let visit = /databases/$(database)/documents/restaurants/$(order.restaurantId)/tableSessions/$(order.tableId);
@@ -105,7 +105,7 @@ service cloud.firestore {
           'brandColor', 'menuDesign', 'status', 'updatedAt', 'state', 'region', 'timezone', 'publicProfile'
         ])
         && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['publicProfile'])
-          || validPublicProfile(request.resource.data.publicProfile))
+          || validPublicProfile(request.resource.data.publicProfile, resource.data.get('publicProfile', {}).get('logoUrl', '')))
         && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['state'])
           || (request.resource.data.state is string && request.resource.data.state.size() <= 50))
         && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['region'])
@@ -126,6 +126,9 @@ service cloud.firestore {
             && (request.resource.data.status != 'active' || resource.data.ownerVerifiedAt is timestamp))
         );
       allow delete: if false;
+
+      match /menuMedia/{assetId} { allow read, write: if false; }
+      match /privateSettings/{settingId} { allow read, write: if false; }
 
       match /greetingSettings/{settingId} {
         allow read: if settingId == 'public' && (acceptsGuests(rid) || isMember(rid));

@@ -29,6 +29,10 @@ function configIssues({ env, browser, productionProject, scope }) {
       if(!truth(env[key]))issues.push(key+" is not set for the sandbox.");
     }
   }
+  if(env.TABLEREACH_RENEWAL_EMAIL==="google-pull"){
+    if(scope!=="production")issues.push("Keep the owner renewal summary disabled in Preview.");
+    if(!/^[a-f0-9]{64}$/i.test(env.RENEWAL_SUMMARY_SECRET||""))issues.push("Set a 32-byte random owner renewal summary secret as hex.");
+  }
   if(env.TABLEREACH_RENEWAL_EMAIL==="enabled"){
     if(scope!=="production")issues.push("Keep outbound renewal reminders disabled in Preview.");
     if(typeof env.CRON_SECRET!=="string"||env.CRON_SECRET.length<24)issues.push("Set a strong CRON_SECRET for the renewal job.");

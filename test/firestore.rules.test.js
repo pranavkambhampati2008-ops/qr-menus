@@ -277,3 +277,16 @@ test("manual plan boundaries block expired/scheduled guest access and cannot be 
   });
   await assertFails(getDoc(doc(guestDb(),venue+"/tables/01")));
 });
+
+test("restaurant photo data can only be accessed by the server",async()=>{
+  const asset="restaurants/r1/menuMedia/fixture",quota="restaurants/r1/privateSettings/menuMedia";
+  await env.withSecurityRulesDisabled(async context=>{
+    for(const path of [asset,quota])await setDoc(doc(context.firestore(),path),{fixture:true});
+  });
+  for(const db of [guestDb(),ownerDb(),staffDb(),otherStaffDb()]){
+    for(const path of [asset,quota]){
+      await assertFails(getDoc(doc(db,path)));
+      await assertFails(setDoc(doc(db,path),{fixture:false}));
+    }
+  }
+});

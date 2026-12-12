@@ -180,6 +180,11 @@
       "collectionGroup": "festivalCalendar",
       "fieldPath": "entries",
       "indexes": []
+    },
+    {
+      "collectionGroup": "menuMedia",
+      "fieldPath": "bytes",
+      "indexes": []
     }
   ]
 }

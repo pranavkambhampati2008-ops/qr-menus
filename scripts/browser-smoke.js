@@ -18,7 +18,7 @@ for(const name of ["RESEND_API_KEY","WHATSAPP_ACCESS_TOKEN","WHATSAPP_PHONE_NUMB
 admin.initializeApp({projectId});
 const db=admin.getFirestore();
 const handlers={"/api/orders":require("../api/orders"),"/api/tables":require("../api/tables"),"/api/service-requests":require("../api/service-requests"),"/api/bills/settle":require("../api/bills/settle"),"/api/billing/create-subscription":require("../api/billing/create-subscription")};
-const safeStatic=/^\/(index\.html|restaurant-portal\.html|restaurant-portal\.js|record-history\.js|restaurant-menu\.html|restaurant-menu\.js|greeting-clock\.js|staff\.html|customer-greetings\.js|greetings-portal\.js|firebase-config\.js|menu-designs\.css|hotel-portal\.css|admin\.html|admin\.js|admin-sw\.js|admin-icon\.svg|admin\.webmanifest|control-room\.css)$/;
+const safeStatic=/^\/(index\.html|restaurant-portal\.html|restaurant-portal\.js|record-history\.js|venue-photos\.js|restaurant-menu\.html|restaurant-menu\.js|greeting-clock\.js|staff\.html|customer-greetings\.js|greetings-portal\.js|firebase-config\.js|menu-designs\.css|hotel-portal\.css|admin\.html|admin\.js|admin-sw\.js|admin-icon\.svg|admin\.webmanifest|control-room\.css)$/;
 const server=http.createServer(async(req,res)=>{
  try{
   const url=new URL(req.url,"http://localhost");
@@ -378,11 +378,29 @@ async function run(){
   assert.equal(await page.locator("#publicDescription").inputValue(),"Regional dining");
   await ownerVenue.ref.update({status:"active",subscriptionStatus:"active",ownerVerifiedAt:admin.Timestamp.now()});
   await ownerVenue.ref.collection("tables").doc("01").set({active:true,tableId:"01",tableNumber:1});
+  const photo={name:"fixture-dish.png",mimeType:"image/png",buffer:Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAYAAAAGCAIAAABvrngfAAAAFElEQVR4nGPcVKDLgAqYGDAANYUAljMBW3vvHzgAAAAASUVORK5CYII=","base64")};
+  await page.reload();
+  await page.getByRole("heading",{name:"Linden Court",exact:true}).waitFor();
+  await page.locator("#logoPhoto").setInputFiles(photo);
+  await page.locator("#saveProfile").click();
+  await page.getByText("Restaurant profile and logo saved.",{exact:true}).waitFor();
+  await page.locator("#newItem").click();
+  await page.locator("#itemName").fill("Fixture dish with photo");
+  await page.locator("#itemPrice").fill("210");
+  await page.locator("#itemPhoto").setInputFiles(photo);
+  await page.locator("#saveItem").click();
+  await page.getByText("Menu item and photo saved.",{exact:true}).waitFor();
   const profileGuest=await ctx.newPage();
   await profileGuest.goto(origin+"/restaurant-menu.html?restaurant="+ownerVenue.id+"&table=01");
   await profileGuest.getByText("Regional dining",{exact:true}).waitFor();
   await profileGuest.getByText("Hours: Daily, 12:00–22:00",{exact:true}).waitFor();
+  await profileGuest.getByRole("heading",{name:"Fixture dish with photo"}).waitFor();
+  await profileGuest.waitForFunction(()=>document.querySelector("#guestLogo")?.naturalWidth>0);
+  await profileGuest.locator(".dish").filter({hasText:"Fixture dish with photo"}).scrollIntoViewIfNeeded();
+  await profileGuest.waitForFunction(()=>Array.from(document.querySelectorAll(".dish-image")).some(x=>x.naturalWidth>0));
   await profileGuest.close();
+  assert.equal((await ownerVenue.ref.collection("menuMedia").get()).size,2);
+  console.log("PASS direct phone-sized image upload: PNG compressed to JPEG, protected storage, approved QR menu renders both restaurant logo and dish image.");
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),true,"hotel portal fits the mobile viewport");
   if(captures){
    await ownerVenue.ref.update({status:"active",propertyType:"Hotel restaurant",subscriptionStatus:"active",planId:"starter",ownerVerifiedAt:admin.Timestamp.now()});

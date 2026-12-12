@@ -8,6 +8,7 @@ const { guestPresentation } = require("../lib/menu-presentation");
 const { projectPublicProfile } = require("../lib/public-profile");
 const { guestGreeting } = require("../lib/festival-calendar");
 const { readVenueReport } = require("../lib/venue-reports");
+const {changeMedia,serveMedia}=require("../lib/venue-media");
 const RECEIPT_MS = 24 * 60 * 60 * 1000;
 
 function db() {
@@ -52,6 +53,13 @@ async function lookup(req, res, store) {
   return order ? json(res, 200, { orderId, ...publicOrder(order) }) : unavailable();
 }
 module.exports = async (req, res) => {
+  if (req.method==="GET") {
+    const url=new URL(req.url||"/","http://localhost");
+    if(url.searchParams.has("media")){
+      try{return await serveMedia(db(),req,res,url);}
+      catch(error){logFailure("venue_media_unavailable",error);res.status(503).setHeader("Cache-Control","no-store");res.end();return;}
+    }
+  }
   if (req.method === "GET" && new URL(req.url || "/", "http://localhost").searchParams.has("publicConfig")) {
     res.setHeader("Content-Type", "application/javascript; charset=utf-8");
     res.setHeader("Cache-Control", "no-store");
@@ -65,6 +73,14 @@ module.exports = async (req, res) => {
   }
   try {
     const { action, restaurantId, tableId, items, idempotencyKey } = req.body || {};
+    if (action==="photo-put"||action==="photo-remove"){
+      try{return json(res,200,await changeMedia(req,req.body));}
+      catch(error){
+        if(error.status)return json(res,error.status,{error:error.message});
+        logFailure("venue_media_write_failed",error);
+        return json(res,503,{error:"The photo could not be saved. Try again."});
+      }
+    }
     if (action === "status") return await lookup(req, res, db());
     if (action === "venue-report") {
       try { return json(res,200,await readVenueReport(req)); }
@@ -82,7 +98,7 @@ module.exports = async (req, res) => {
       const [rr, tt] = await Promise.all([ref.get(), ref.collection("tables").doc(tableId).get()]);
       const r = rr.data();
       if (!acceptsGuests(r) || tt.data()?.active !== true) return json(res, 404, { error: "This table QR is unavailable." });
-      const publicProfile=projectPublicProfile(r);
+      const publicProfile=projectPublicProfile(r,restaurantId);
       let greeting;
       if (req.body.includeGreeting === true) {
         try { greeting=await guestGreeting(store,ref,r); }

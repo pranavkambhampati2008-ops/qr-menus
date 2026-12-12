@@ -183,3 +183,14 @@ Configure:
 - Subscribe the WhatsApp webhook to message status events.
 
 The endpoint updates the existing invoice outbox and invoice record for `sent`, `delivered`, `read`, and `failed` statuses. It ignores out-of-order status downgrades. Provider acceptance (`sent`) is not proof that the customer read the message.
+
+## Existing Google account alternative for owner-only reminders
+
+The optional [standalone owner renewal script](ops/owner-renewal-google/SETUP.md)
+can use the owner's existing Google account instead of a verified transactional
+sender domain. It requests only an outbound fetch and send-only mail scope.
+It cannot read the owner's inbox or send to recipients supplied by the venue.
+The existing release must have an approved, directly reachable production
+origin plus a dedicated count-only secret. Hosted activation, owner OAuth
+approval and delivery verification are still required. No script or trigger is
+installed by this repository.

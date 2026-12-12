@@ -48,7 +48,13 @@
  }
  function applyPublicProfile(profile) {
   const logo=$('guestLogo'); let safeLogo="";
-  try{const u=new URL(profile?.logoUrl);if(u.protocol==='https:'&&!u.username&&!u.password)safeLogo=u.href;}catch{}
+  try{
+   if(profile?.logoUrl){
+    const u=new URL(profile.logoUrl,location.origin);
+    const managed=u.origin===location.origin&&u.pathname==='/api/orders'&&u.searchParams.get('media')==='logo'&&u.searchParams.get('restaurant')===restaurantId;
+    if((managed||u.protocol==='https:')&&!u.username&&!u.password)safeLogo=u.href;
+   }
+  }catch{}
   if(safeLogo){if(logo.src!==safeLogo)logo.src=safeLogo;logo.hidden=false;}
   else{logo.removeAttribute('src');logo.hidden=true;}
   for(const [id,value] of Object.entries({guestDescription:profile?.description,guestAddress:profile?.address,
@@ -146,7 +152,10 @@
     if(x.imageUrl){
      try{
       const source=new URL(x.imageUrl,location.origin);
-      if(source.protocol==='https:'||source.origin===location.origin){
+      const sameOrigin=source.origin===location.origin;
+      const isManaged=sameOrigin&&source.pathname==='/api/orders'&&source.searchParams.has('media');
+      const linkOk=!isManaged||(source.searchParams.get('restaurant')===restaurantId&&source.searchParams.get('media')==='dish-'+x.id);
+      if(linkOk&&!source.username&&!source.password&&(source.protocol==='https:'||sameOrigin)){
        const image=document.createElement('img');image.className='dish-image';image.loading='lazy';image.decoding='async';image.referrerPolicy='no-referrer';image.alt='';
        image.addEventListener('error',()=>image.remove(),{once:true});image.src=source.href;row.append(image);
       }

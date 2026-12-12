@@ -5,7 +5,7 @@ const { PLANS, razorpay, amountFor, getPlanCatalog } = require("../../lib/subscr
 const { listFestivals, saveFestival } = require("../../lib/festival-calendar");
 const { actions:manualActions,handleManual,manualCatalog,statusOf,renewalQueue,sandboxBillingEnabled } = require("../../lib/manual-subscriptions");
 const { subscriptionEntitled } = require("../../lib/pilot-access");
-const {cronCredentials,runOwnerDigest}=require("../../lib/renewal-notifier");
+const {cronCredentials,runOwnerDigest,summaryCredentials,readOwnerSummary}=require("../../lib/renewal-notifier");
 
 const validId = value => typeof value === "string" && /^[A-Za-z0-9_-]{1,100}$/.test(value);
 const stamp = () => admin.FieldValue.serverTimestamp();
@@ -20,6 +20,12 @@ module.exports = async (req, res) => {
   if (!["GET", "POST"].includes(req.method)) return adminApi.send(res, 405, { error: "Method not allowed." });
   try {
     const url=new URL(req.url||"/","http://localhost");
+    if(url.searchParams.has("renewalSummary")){
+      if(req.method!=="GET")return adminApi.send(res,405,{error:"Method not allowed."});
+      const access=summaryCredentials(process.env,req.headers?.authorization);
+      if(access!==200)return adminApi.send(res,access,{error:"Renewal summary unavailable."});
+      return adminApi.send(res,200,await readOwnerSummary(adminApi.db()));
+    }
     if(url.searchParams.has("renewalDigest")){
       if(req.method!=="GET")return adminApi.send(res,405,{error:"Method not allowed."});
       const access=cronCredentials(process.env,req.headers?.authorization);

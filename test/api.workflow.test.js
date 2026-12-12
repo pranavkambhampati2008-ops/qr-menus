@@ -599,3 +599,69 @@ test("venue order report counts all records, rejects foreign profiles and exclud
     assert.equal((await call("owner")).statusCode,403);
   }finally{auth.verifyIdToken=verify;await profile.delete();}
 });
+
+test("direct photo upload stores only bounded JPEGs in the owner's verified venue",async()=>{
+  const {cleanJpeg}=require("../lib/venue-media");
+  const sample=Buffer.from("/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAAGAAYDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwCOiiivlz6I/9k=","base64");
+  const metadata=Buffer.from("private GPS marker for test");
+  const header=Buffer.alloc(4);header[0]=255;header[1]=225;header.writeUInt16BE(metadata.length+2,2);
+  const jpeg=Buffer.concat([sample.subarray(0,2),header,metadata,sample.subarray(2)]).toString("base64");
+  assert.equal(cleanJpeg(jpeg).includes(metadata),false);
+  assert.throws(()=>cleanJpeg(Buffer.from("<svg/>").toString("base64")),{status:400});
+  assert.throws(()=>cleanJpeg(Buffer.alloc(150000).toString("base64")),{status:400});
+  const auth=admin.getAuth(),verify=auth.verifyIdToken,owner={uid:"media-manager",auth_time:1701511000};
+  auth.verifyIdToken=async token=>token==="owner"?owner:{uid:"media-stranger",auth_time:1701511000};
+  await db.doc("userProfiles/"+owner.uid).set({restaurantId:"r1"});
+  const member=db.doc("restaurants/r1/members/"+owner.uid);await member.set({role:"manager",uid:owner.uid});
+  await db.doc("restaurants/r2/menuItems/foreign").set({name:"Foreign dish",available:true});
+  const call=async(method,url,body,token,headers={})=>{
+    const res={statusCode:200,headers:{},status(n){this.statusCode=n;return this;},setHeader(k,v){this.headers[k]=v;return this;},end(b){this.body=typeof b==="string"?JSON.parse(b):b;}};
+    await createOrder({method,url,body,headers:token?{authorization:"Bearer "+token,...headers}:headers},res);
+    return res;
+  };
+  const put={action:"photo-put",purpose:"menu",itemId:"dish1",restaurantId:"r2",jpeg};
+  try{
+    assert.equal((await call("POST","/",put)).statusCode,401);
+    assert.equal((await call("POST","/",put,"stranger")).statusCode,403);
+    assert.equal((await call("POST","/",{...put,itemId:"foreign"},"owner")).statusCode,404);
+    const uploaded=await call("POST","/",put,"owner");
+    assert.equal(uploaded.statusCode,200,JSON.stringify(uploaded.body));
+    assert.match(uploaded.body.imageUrl,/restaurant=r1/);
+    const image=await call("GET",uploaded.body.imageUrl);
+    assert.equal(image.statusCode,200);assert.equal(image.headers["Content-Type"],"image/jpeg");
+    assert.equal(image.headers["X-Content-Type-Options"],"nosniff");assert.ok(image.body.equals(cleanJpeg(jpeg)));
+    assert.equal((await call("GET",uploaded.body.imageUrl,undefined,undefined,{"if-none-match":image.headers.ETag})).statusCode,304);
+    assert.equal((await call("GET",uploaded.body.imageUrl.replace("restaurant=r1","restaurant=r2"))).statusCode,404);
+    const logo=await call("POST","/",{...put,purpose:"logo"},"owner");assert.equal(logo.statusCode,200);
+    const menu=await invoke(createOrder,{action:"menu-info",restaurantId:"r1",tableId:"01"});
+    assert.equal(menu.body.publicProfile.logoUrl,logo.body.imageUrl);
+    await db.doc("restaurants/r1").update({status:"paused"});
+    assert.equal((await call("GET",uploaded.body.imageUrl)).statusCode,404);
+    await db.doc("restaurants/r1").update({status:"active"});
+    const removed=await call("POST","/",{...put,action:"photo-remove",replacement:"https://example.com/dish.png"},"owner");
+    assert.equal(removed.statusCode,200);
+    assert.equal((await call("GET",uploaded.body.imageUrl)).statusCode,404);
+    assert.equal((await db.doc("restaurants/r1/menuItems/dish1").get()).data().imageUrl,"https://example.com/dish.png");
+    assert.equal((await db.doc("restaurants/r1/privateSettings/menuMedia").get()).data().count,1);
+    await db.doc("restaurants/r1/privateSettings/menuMedia").set({count:80});
+    assert.equal((await call("POST","/",put,"owner")).statusCode,409);
+  }finally{auth.verifyIdToken=verify;await db.doc("userProfiles/"+owner.uid).delete();}
+});
+
+test("Google owner renewal pull is production-only and returns counts, never tenant or payment data",async()=>{
+  const {summaryCredentials,readOwnerSummary,cronCredentials}=require("../lib/renewal-notifier");
+  const {dayMs}=require("../lib/manual-subscriptions"),key="ab".repeat(32);
+  const env={TABLEREACH_RENEWAL_EMAIL:"google-pull",QR_DEPLOYMENT_MODE:"production",VERCEL_ENV:"production",RENEWAL_SUMMARY_SECRET:key};
+  assert.equal(summaryCredentials(env,"Bearer "+key),200);
+  assert.equal(summaryCredentials(env,"Bearer wrong"),401);
+  assert.equal(summaryCredentials({...env,VERCEL_ENV:"preview"},"Bearer "+key),404);
+  assert.equal(summaryCredentials({...env,RENEWAL_SUMMARY_SECRET:"short"},"Bearer short"),503);
+  assert.equal(cronCredentials(env,"Bearer "+key),404);
+  const ref=db.doc("subscriptions/r1");
+  try{
+    await ref.set({billingMode:"manual",status:"active",planName:"Fixture tier",coverageStarts:"2035-03-01",renewsOn:"2035-03-20",graceDays:2,
+     providerReceipt:"this private field must never leave the server"});
+    assert.deepEqual(await readOwnerSummary(db,dayMs("2035-03-18")),{date:"2035-03-18",upcoming:1,overdue:0});
+    assert.deepEqual(await readOwnerSummary(db,dayMs("2035-03-21")),{date:"2035-03-21",upcoming:0,overdue:1});
+  }finally{await ref.delete();}
+});

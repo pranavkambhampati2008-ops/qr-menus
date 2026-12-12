@@ -42,6 +42,10 @@
           <label class="wide">Work email<input id="loginEmail" type="email" autocomplete="username" placeholder="you@hotel.com"></label>
           <label class="wide">Password<input id="loginPassword" type="password" autocomplete="current-password"></label>
           <div class="wide auth-actions"><button id="login" type="button">Sign in to console</button><button type="button" class="secondary" id="resetPassword">Reset password</button></div>
+          <div class="wide">
+            <button id="loginGoogle" type="button" class="secondary" aria-describedby="googleLoginHint" disabled>Continue with Google</button>
+            <p class="muted" id="googleLoginHint">Use the Google account linked to your existing restaurant. If you signed up with a password, verify your email before using Google. Open any team invitation first.</p>
+          </div>
         </div>
         <div id="signupFields" class="grid auth-fields hidden">
           <label class="wide">Restaurant or hotel name<input id="restaurantName" autocomplete="organization" placeholder="e.g. The Grand Oak"></label>
@@ -86,6 +90,11 @@
               <div class="actions"><button class="secondary" id="resendVerification" type="button">Resend verification email</button><button class="secondary" id="refreshVerification" type="button">I verified my email</button></div>
             </div>
             <p id="verifyMsg" class="msg" role="status"></p>
+            <div id="googleLinkPanel" hidden>
+              <p class="muted">Connect the Google account you just selected to this verified restaurant account. Your password will still work.</p>
+              <button id="linkGoogle" type="button" class="secondary">Connect Google</button>
+            </div>
+            <p id="googleLinkStatus" class="msg" role="status"></p>
           </div>
           <span class="pill" id="accountRole">OWNER</span>
         </div>
@@ -124,7 +133,9 @@
             <p class="muted wide">The address, hours, description and logo below are visible on the guest menu. The billing contact stays private.</p>
             <label class="wide">Public address<input id="publicAddress" maxlength="240" autocomplete="off"></label>
             <label>Operating hours<input id="publicHours" maxlength="160" placeholder="Daily, 12:00–22:00"></label>
-            <label>Logo image link (HTTPS)<input id="publicLogo" type="url" maxlength="1024" placeholder="https://"></label>
+            <label>Logo image link (HTTPS)<input id="publicLogo" type="text" inputmode="url" maxlength="1024" placeholder="https://"></label>
+            <label>Or upload a logo<input id="logoPhoto" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif">
+              <span class="muted">The photo is resized and stripped of location metadata. To remove an uploaded logo, clear its link and save.</span></label>
             <label class="wide">About the restaurant<textarea id="publicDescription" rows="3" maxlength="360"></textarea></label>
             <label>Property type<input id="editPropertyType" maxlength="60"></label>
             <label>Brand accent colour<input id="brandColor" type="color" value="#c9a84c"></label>
@@ -144,7 +155,9 @@
           <label>Availability<select id="itemAvailable"><option value="true">Available</option><option value="false">Sold out / unavailable</option></select></label>
           <label>Dietary label<select id="itemDietary"><option value="">Not specified</option><option value="vegetarian">Vegetarian</option><option value="non_vegetarian">Non-vegetarian</option></select></label>
           <label class="wide">Description<textarea id="itemDescription" rows="2" maxlength="240"></textarea></label>
-          <label class="wide">Image URL (optional)<input id="itemImage" type="url" placeholder="https://…"></label>
+          <label class="wide">Image URL (optional)<input id="itemImage" type="text" inputmode="url" placeholder="https://…"></label>
+          <label class="wide">Or upload a dish photo<input id="itemPhoto" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif">
+            <span class="muted">Choose a photo from your phone or computer. To remove an uploaded photo, clear its link and save.</span></label>
           <div class="wide row"><button id="saveItem" type="button">Save menu item</button><button class="secondary" id="cancelItem2" type="button">Cancel</button></div>
         </div><div id="itemMsg" class="msg" role="status"></div>
       </section>
@@ -182,6 +195,7 @@
   <script src="/vendor/qrcode.min.js"></script>
   <script src="/api/orders?publicConfig=1"></script>
   <script src="/record-history.js"></script>
+  <script src="/venue-photos.js"></script>
   <script src="/restaurant-portal.js"></script>
   <script src="/greetings-portal.js"></script>
 </body>
