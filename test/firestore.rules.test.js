@@ -242,3 +242,12 @@ test("a table order with an outstanding final bill cannot be cancelled from staf
  await assertSucceeds(updateDoc(doc(service,"orders/billed-order"),{status:"completed",updatedAt:serverTimestamp()}));
  await assertSucceeds(updateDoc(doc(service,"orders/open-order"),{status:"cancelled",updatedAt:serverTimestamp()}));
 });
+
+test("platform festival calendar cannot be read or edited directly by any browser role",async()=>{
+  const path="festivalCalendar/2026-12-13";
+  await env.withSecurityRulesDisabled(x=>setDoc(doc(x.firestore(),path),{entries:{}}));
+  for(const db of [guestDb(),staffDb(),ownerDb(),env.authenticatedContext("owner-admin",{admin:true}).firestore()]){
+    await assertFails(getDoc(doc(db,path)));
+    await assertFails(setDoc(doc(db,path),{entries:{}}));
+  }
+});

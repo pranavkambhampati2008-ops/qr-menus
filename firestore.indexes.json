@@ -55,5 +55,5 @@
       ]
     }
   ],
-  "fieldOverrides": []
+  "fieldOverrides": [{ "collectionGroup": "festivalCalendar", "fieldPath": "entries", "indexes": [] }]
 }

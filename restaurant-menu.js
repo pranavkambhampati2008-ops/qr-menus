@@ -58,7 +58,8 @@
   $('guestProperty').hidden=!safeLogo&&!profile?.description&&!profile?.address&&!profile?.hours;
  }
  $('guestLogo').addEventListener('error',()=>{$('guestLogo').hidden=true;});
- let stopMenu=null,menuReady=false,checking=null,active=true,tableStatusTimer=null;
+ let stopMenu=null,menuReady=false,checking=null,active=true,tableStatusTimer=null,greetingReadAt=null;
+ function clearGreeting(){greetingReadAt=null;window.TableReachGuestGreeting?.set(null);}
  function stopMenuListener(){if(stopMenu){stopMenu();stopMenu=null;}}
  function unavailable(kind){
   const linkClosed=kind==='table',limited=kind==='limited';
@@ -69,17 +70,18 @@
       'The menu could not connect. Refresh this page or ask restaurant staff for help.';
   if(categoryNav)categoryNav.hidden=true;
   searchWrap.hidden=true;searchStatus.textContent='';
-  applyPresentation(null);applyPublicProfile(null);
+  applyPresentation(null);applyPublicProfile(null);clearGreeting();
   menuReady=false; stopMenuListener(); setServiceVisible(false); drawCart();
  }
  function validateTable(){
   if(!active||checking)return;
   const check=new AbortController();checking=check;
+  const includeGreeting=greetingReadAt===null||Date.now()-greetingReadAt>=5*60000;
   const timeout=setTimeout(()=>check.abort(),10000);
   (async()=>{
    try{
     const response=await fetch('/api/orders',{method:'POST',signal:check.signal,headers:{'Content-Type':'application/json'},
-     body:JSON.stringify({action:'menu-info',restaurantId,tableId})});
+     body:JSON.stringify({action:'menu-info',restaurantId,tableId,includeGreeting})});
     if(!active||checking!==check)return;
     if(!response.ok){unavailable(response.status===404?'table':response.status===429?'limited':'connection');return;}
     const restaurant=await response.json();
@@ -89,6 +91,7 @@
     $('hotelName').textContent=restaurant.name;
     $('hotelMeta').textContent=restaurant.propertyType.toUpperCase();
     applyPresentation(restaurant);applyPublicProfile(restaurant.publicProfile);
+    if(includeGreeting){greetingReadAt=Date.now();window.TableReachGuestGreeting?.set(restaurant.greeting||null);}
     document.title=restaurant.name+' · Menu';
     setServiceVisible(true);
     drawCart();
@@ -114,7 +117,7 @@
  window.addEventListener('pagehide',()=>{
   active=false;clearInterval(tableStatusTimer);tableStatusTimer=null;
   if(checking){checking.abort();checking=null;}stopMenuListener();
-  menuReady=false;setServiceVisible(false);drawCart();
+  menuReady=false;clearGreeting();setServiceVisible(false);drawCart();
  });
  window.addEventListener('pageshow',event=>{if(event.persisted)startMenuChecks();});
  function render(){

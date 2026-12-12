@@ -18,7 +18,7 @@ for(const name of ["RESEND_API_KEY","WHATSAPP_ACCESS_TOKEN","WHATSAPP_PHONE_NUMB
 admin.initializeApp({projectId});
 const db=admin.getFirestore();
 const handlers={"/api/orders":require("../api/orders"),"/api/tables":require("../api/tables"),"/api/service-requests":require("../api/service-requests"),"/api/bills/settle":require("../api/bills/settle"),"/api/billing/create-subscription":require("../api/billing/create-subscription")};
-const safeStatic=/^\/(index\.html|restaurant-portal\.html|restaurant-portal\.js|restaurant-menu\.html|restaurant-menu\.js|staff\.html|customer-greetings\.js|greetings-portal\.js|firebase-config\.js|menu-designs\.css|hotel-portal\.css|admin\.html|admin\.js|admin-sw\.js|admin-icon\.svg|admin\.webmanifest|control-room\.css)$/;
+const safeStatic=/^\/(index\.html|restaurant-portal\.html|restaurant-portal\.js|restaurant-menu\.html|restaurant-menu\.js|greeting-clock\.js|staff\.html|customer-greetings\.js|greetings-portal\.js|firebase-config\.js|menu-designs\.css|hotel-portal\.css|admin\.html|admin\.js|admin-sw\.js|admin-icon\.svg|admin\.webmanifest|control-room\.css)$/;
 const server=http.createServer(async(req,res)=>{
  try{
   const url=new URL(req.url,"http://localhost");
@@ -63,7 +63,7 @@ async function testAdminInterface(browser, origin) {
   window.firebase={auth:authProvider,initializeApp(){}};
  },ADMIN_EMAIL);
  let issued=0,expired=false,revoked=false,activeToken,managementSeen=false;
- const observed=[];
+ const observed=[];let festivalFixture;
  await ctx.route(/^https?:\/\//,async route=>{
   const u=new URL(route.request().url());
   if(u.origin!==origin)return route.abort();
@@ -86,6 +86,15 @@ async function testAdminInterface(browser, origin) {
   if(action==="end-session"){revoked=true;return route.fulfill({json:{success:true}});}
   if(u.pathname==="/api/admin/management"){
    managementSeen=true;
+   if(action==="list-festivals")return route.fulfill({json:{festivals:festivalFixture?[festivalFixture]:[]}});
+   if(action==="save-festival"){
+    assert.equal(data.scope,"region");
+    assert.deepEqual(data.stateCodes,["TS","AP"]);
+    assert.deepEqual(data.regions,["Central"]);
+    assert.equal(data.version,festivalFixture?.version||0);
+    festivalFixture={...data,version:data.version+1};
+    return route.fulfill({json:{festival:festivalFixture}});
+   }
    return route.fulfill({json:{planCatalog:[],subscriptions:[],invoices:[],qrCodes:[]}});
   }
   return route.fulfill({json:{stats:{},restaurants:[],subscriptions:[],recentOrders:[],activityLogs:[]}});
@@ -100,11 +109,28 @@ async function testAdminInterface(browser, origin) {
  await page.locator("#dashboard").waitFor();
  await page.getByText("No subscription records.",{exact:true}).waitFor();
  assert.equal(managementSeen,true);
+ await page.locator("#festivalScope").selectOption("region");
+ assert.equal(await page.locator("#festivalRestaurantWrap").isVisible(),false);
+ await page.locator("#festivalName").fill("Synthetic local calendar");
+ await page.locator("#festivalGreeting").fill("A warm welcome.");
+ await page.locator("#festivalDate").fill("2028-01-04");
+ await page.locator("#festivalStates").fill("TS, AP");
+ await page.locator("#festivalRegions").fill("Central");
+ await page.locator("#festivalActive").selectOption("true");
+ await page.locator("#saveFestival").click();
+ await page.locator("#festivalMsg").filter({hasText:"Active festival saved."}).waitFor();
+ await page.locator("#festivalRows").getByRole("button",{name:"Edit"}).click();
+ await page.locator("#festivalActive").selectOption("false");
+ await page.locator("#saveFestival").click();
+ await page.locator("#festivalMsg").filter({hasText:"Inactive festival saved."}).waitFor();
+ assert.equal(festivalFixture.active,false);
  expired=true;
  await page.locator("#refresh").click();
  await page.locator("#secretMsg").filter({hasText:"Unlock the Super Admin Portal with your PIN."}).waitFor();
  assert.equal(await page.locator("#dashboard").isVisible(),false);
  assert.equal(await page.locator("#stats").innerText(),"");
+ assert.equal(await page.locator("#festivalRows").innerText(),"");
+ assert.equal(await page.locator("#festivalName").inputValue(),"");
  await page.locator("#adminSecretInput").fill(testPin);
  await page.locator("#unlockAdmin").click();
  await page.locator("#dashboard").waitFor();
@@ -133,7 +159,7 @@ async function run(){
  const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||undefined,args:["--no-sandbox"]});
  try{
   const ctx=await browser.newContext({viewport:{width:390,height:844}});
-  await ctx.route(/^https?:\/\//,async route=>{
+  const mockNetwork=context=>context.route(/^https?:\/\//,async route=>{
     const url=new URL(route.request().url());
     if(url.origin===origin || url.host===firestore || url.host===auth) return route.continue();
     const sd=url.hostname==="www.gstatic.com"&&path.basename(url.pathname);
@@ -142,6 +168,7 @@ async function run(){
     });
     return route.abort();
   });
+  await mockNetwork(ctx);
   const page=await ctx.newPage();
   const pageErrors=[];
   page.on("pageerror",e=>pageErrors.push(e.message));
@@ -154,6 +181,36 @@ async function run(){
   await page.waitForURL(menuUrl);
   await page.getByText("Rice bowl",{exact:true}).waitFor();
   console.log("PASS legacy printed root QR: exact venue and table preserved, incomplete link stopped, plain root opens hotel portal.");
+  const {localClock,nextDate}=require("../greeting-clock"),today=localClock("Asia/Kolkata").date,tomorrow=nextDate(today);
+  const midnight=Date.parse(tomorrow+"T00:00:00+05:30");
+  const calendarRef=db.doc("festivalCalendar/"+tomorrow);
+  await calendarRef.set({entries:{browsersmoke:{
+   id:"browsersmoke",date:tomorrow,scope:"restaurant",restaurantIds:["browsersmoke"],message:"Welcome to our local celebration.",
+   active:true,priority:1
+  }}});
+  const settingsRef=db.doc("restaurants/browsersmoke/greetingSettings/public");
+  await settingsRef.set({enabled:true,timezone:"Asia/Kolkata"});
+  const greetingCtx=await browser.newContext({viewport:{width:390,height:844}});
+  await mockNetwork(greetingCtx);
+  const greetingPage=await greetingCtx.newPage();
+  const greetingErrors=[];greetingPage.on("pageerror",e=>greetingErrors.push(e.message));
+  await greetingPage.clock.setFixedTime(new Date(midnight-1000));
+  await greetingPage.goto(origin+"/?table=01&restaurant=browsersmoke");
+  await greetingPage.waitForURL(menuUrl);
+  await greetingPage.getByText("Good evening! Welcome.",{exact:true}).waitFor();
+  await greetingPage.clock.setFixedTime(new Date(midnight+1000));
+  await greetingPage.getByText("Welcome to our local celebration.",{exact:true}).waitFor();
+  await greetingPage.goto(menuUrl);
+  await greetingPage.getByText("Welcome to our local celebration.",{exact:true}).waitFor();
+  await settingsRef.update({enabled:false});
+  await greetingPage.reload();
+  await greetingPage.getByText("Rice bowl",{exact:true}).waitFor();
+  assert.equal(await greetingPage.locator("#greetingBanner").isVisible(),false);
+  assert.equal(await greetingPage.locator("#waterBtn").isVisible(),true);
+  assert.deepEqual(greetingErrors,[]);
+  await greetingCtx.close();
+  await calendarRef.delete();await settingsRef.delete();
+  console.log("PASS guest greetings: legacy and canonical QR, local midnight without a data write, opt-out preserves menu and water requests.");
   await page.goto(origin+"/restaurant-menu.html?restaurant=browsersmoke&table=02");
   await page.getByRole("heading",{name:"Table QR unavailable"}).waitFor();
   assert.equal(await page.locator("#waiterBtn").isVisible(),false);

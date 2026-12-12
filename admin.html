@@ -92,6 +92,7 @@
         <a href="#qrRegistry"><span>05</span> QR registry</a>
         <a href="#orders"><span>06</span> Recent orders</a>
         <a href="#activity"><span>07</span> Activity log</a>
+        <a href="#festivals"><span>08</span> Festival calendar</a>
       </div>
       <div class="nav-note"><span></span> Private administrator session</div>
     </nav>
@@ -193,6 +194,33 @@
         <div class="table-wrap" tabindex="0" role="region" aria-label="Administrator activity log table">
           <table><thead><tr><th scope="col">Date</th><th scope="col">Action</th><th scope="col">Restaurant / plan</th><th scope="col">Details</th><th scope="col">Administrator</th></tr></thead><tbody id="activityRows"></tbody></table>
         </div>
+      </section>
+      <section id="festivals" class="panel" aria-labelledby="festivalsTitle">
+        <div class="toolbar"><div><div class="eyebrow">08 / Guest experience</div><h2 id="festivalsTitle">Festival calendar</h2>
+          <p class="muted">Schedule greetings for a restaurant’s local date. Enter verified dates for each year; no holiday dates are preloaded.</p></div></div>
+        <div class="plan-form">
+          <label>Show entries for date<input id="festivalListDate" type="date" min="2000-01-01" max="2099-12-31"></label>
+          <div class="actions"><button id="loadFestivalDate" type="button" class="secondary">Load this date</button></div>
+        </div>
+        <div class="table-wrap" tabindex="0" role="region" aria-label="Festival entries">
+          <table><thead><tr><th scope="col">Festival</th><th scope="col">Applies to</th><th scope="col">Status</th><th scope="col">Priority</th><th scope="col">Action</th></tr></thead><tbody id="festivalRows"></tbody></table>
+        </div>
+        <form id="festivalForm" class="plan-form">
+          <label>Festival name<input id="festivalName" maxlength="80" required></label>
+          <label>Guest greeting<input id="festivalGreeting" maxlength="160" required></label>
+          <label>Festival date<input id="festivalDate" type="date" min="2000-01-01" max="2099-12-31" required></label>
+          <label>Applies to<select id="festivalScope"><option value="national">National</option><option value="state">State / UT</option><option value="region">Region within state</option><option value="local">City within state</option><option value="restaurant">Selected restaurants</option></select></label>
+          <label id="festivalStateWrap" hidden>States or UTs<input id="festivalStates" maxlength="400" placeholder="e.g. TS, AP"></label>
+          <label id="festivalRegionWrap" hidden>Regions in the selected states<input id="festivalRegions" maxlength="500" placeholder="Match the restaurant profile"></label>
+          <label id="festivalLocalWrap" hidden>Cities in the selected states<input id="festivalLocalities" maxlength="500" placeholder="Match the restaurant profile"></label>
+          <label id="festivalRestaurantWrap" hidden>Restaurant IDs<input id="festivalRestaurants" maxlength="800" placeholder="From the Properties section"></label>
+          <label>Priority within scope<input id="festivalPriority" type="number" min="0" max="100" step="1" value="0" required></label>
+          <label>Status<select id="festivalActive"><option value="false">Draft / inactive</option><option value="true">Active</option></select></label>
+          <label>Source / date verification (private)<input id="festivalSource" maxlength="200" placeholder="Official calendar URL or reference"></label>
+          <div class="actions"><button id="saveFestival" type="submit">Save festival</button><button id="resetFestival" class="secondary" type="button">New entry</button></div>
+        </form>
+        <p class="muted">Separate multiple locations with commas. Exact restaurant matches win over city, region, state and national greetings. Higher priority wins within the same scope.</p>
+        <div id="festivalMsg" class="msg" role="status"></div>
       </section>
       <div class="dashboard-footer"><span>TableReach · Platform administration</span><a href="#overview">Back to overview ↑</a></div>
     </div>

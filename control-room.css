@@ -23,7 +23,7 @@ a { color: var(--success); text-underline-offset: .2em; }
 a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focus-visible {
   outline: 2px solid var(--focus); outline-offset: 3px;
 }
-.hidden { display: none !important; }
+.hidden, [hidden] { display: none !important; }
 .visually-hidden, .skip-link:not(:focus) { position: absolute; width: 1px; height: 1px; overflow: hidden; white-space: nowrap; clip-path: inset(50%); }
 .skip-link:focus { position: absolute; top: 10px; left: 10px; z-index: 6; background: var(--surface); padding: 12px 18px; }
 h1, h2, h3, p { margin: 0; }

@@ -2,6 +2,7 @@
 const admin = require("../../lib/firebase-admin");
 const adminApi = require("../admin");
 const { PLANS, razorpay, amountFor, getPlanCatalog } = require("../../lib/subscriptions");
+const { listFestivals, saveFestival } = require("../../lib/festival-calendar");
 
 const validId = value => typeof value === "string" && /^[A-Za-z0-9_-]{1,100}$/.test(value);
 const stamp = () => admin.FieldValue.serverTimestamp();
@@ -79,6 +80,8 @@ module.exports = async (req, res) => {
     }
 
     const body = req.body || {};
+    if (body.action === "list-festivals") return adminApi.send(res,200,{festivals:await listFestivals(db,body.date)});
+    if (body.action === "save-festival") return adminApi.send(res,200,{festival:await saveFestival(db,body,token)});
     if (body.action === "save-plan") {
       const id = String(body.id || "").trim().toLowerCase();
       const name = String(body.name || "").trim();

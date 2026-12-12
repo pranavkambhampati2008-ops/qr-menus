@@ -128,6 +128,13 @@ service cloud.firestore {
           && request.resource.data.region is string && request.resource.data.region.size() <= 80
           && request.resource.data.timezone is string && request.resource.data.timezone.size() <= 80
           && request.resource.data.timeMessages is map
+          && request.resource.data.timeMessages.keys().hasOnly(['morning','afternoon','evening'])
+          && request.resource.data.timeMessages.get('morning', '') is string
+          && request.resource.data.timeMessages.get('morning', '').size() <= 160
+          && request.resource.data.timeMessages.get('afternoon', '') is string
+          && request.resource.data.timeMessages.get('afternoon', '').size() <= 160
+          && request.resource.data.timeMessages.get('evening', '') is string
+          && request.resource.data.timeMessages.get('evening', '').size() <= 160
           && request.resource.data.festivals is list && request.resource.data.festivals.size() <= 100;
         allow delete: if settingId == 'public' && canManage(rid) && hasActiveSubscription(rid);
       }
@@ -213,6 +220,7 @@ service cloud.firestore {
     match /teamInvites/{inviteId} {
       allow read, write: if false;
     }
+    match /festivalCalendar/{date} { allow read, write: if false; }
     match /systemBillingPlans/{planId} {
       allow read, write: if false;
     }

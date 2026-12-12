@@ -3,6 +3,7 @@
 const $ = id => document.getElementById(id);
 const ADMIN_EMAIL = "pranavkambhampati2008@gmail.com";
 let auth, user, adminSession = "", adminTimer, adminExpires, adminIdle, authEpoch=0, signingOut=false, latestData, managementData;
+let festivalEdit=null, festivalRead=0;
 
 if (!window.FIREBASE_CONFIG) {
   $("loginMsg").textContent = "Firebase configuration is missing.";
@@ -40,6 +41,7 @@ function clearAdminWorkspace() {
   ["stats", "restaurantRows", "subscriptionRows", "planCatalogRows", "managedSubscriptionRows", "invoiceRows", "qrRows", "orderRows", "activityRows"].forEach(id => $(id).replaceChildren());
   if ($("restaurantEditor").open) $("restaurantEditor").close();
   $("restaurantEditorForm").reset();
+  clearFestivalWorkspace();
   $("adminSecretInput").value = "";
   $("newAdminPin").value = "";
   $("confirmAdminPin").value = "";
@@ -434,6 +436,88 @@ function renderSubscriptions() {
 function managementApi(body) {
   return adminRequest("/api/admin/management", body ? "POST" : "GET", body);
 }
+function showFestivalScope() {
+  const scope=$("festivalScope").value;
+  $("festivalStateWrap").hidden=!["state","region","local"].includes(scope);
+  $("festivalRegionWrap").hidden=scope!=="region";
+  $("festivalLocalWrap").hidden=scope!=="local";
+  $("festivalRestaurantWrap").hidden=scope!=="restaurant";
+}
+function resetFestivalForm(entry) {
+  festivalEdit=entry||null;
+  $("festivalForm").reset();
+  $("festivalDate").value=entry?.date||$("festivalListDate").value;
+  if(entry){
+    $("festivalName").value=entry.name;
+    $("festivalGreeting").value=entry.message;
+    $("festivalScope").value=entry.scope;
+    $("festivalStates").value=(entry.stateCodes||[]).join(", ");
+    $("festivalRegions").value=(entry.regions||[]).join(", ");
+    $("festivalLocalities").value=(entry.localities||[]).join(", ");
+    $("festivalRestaurants").value=(entry.restaurantIds||[]).join(", ");
+    $("festivalPriority").value=entry.priority;
+    $("festivalActive").value=String(entry.active);
+    $("festivalSource").value=entry.source||"";
+  }
+  showFestivalScope();
+}
+function clearFestivalWorkspace() {
+  ++festivalRead;
+  $("festivalRows").replaceChildren();
+  $("festivalListDate").value=new Date(Date.now()+19800000).toISOString().slice(0,10);
+  resetFestivalForm();
+  msg("festivalMsg","");
+}
+async function loadFestivalDate(){
+  const date=$("festivalListDate").value, read=++festivalRead;
+  if(!$("festivalListDate").checkValidity()||!date){msg("festivalMsg","Select a date to view.");return;}
+  msg("festivalMsg","Loading festival entries…");
+  try {
+    const {festivals}=await managementApi({action:"list-festivals",date});
+    if(read!==festivalRead||!adminSession)return;
+    const root=$("festivalRows");root.replaceChildren();
+    for(const f of festivals){
+      const tr=document.createElement("tr");
+      cell(tr,f.name);
+      cell(tr,[f.scope,...(f.stateCodes||[]),...(f.regions||[]),...(f.localities||[]),...(f.restaurantIds||[])].join(" · "));
+      cell(tr,f.active?"Active":"Draft / inactive");cell(tr,String(f.priority));
+      const button=document.createElement("button");button.type="button";button.className="secondary";button.textContent="Edit";
+      button.onclick=()=>{resetFestivalForm(f);msg("festivalMsg","Editing "+f.name+".");$("festivalName").focus();};
+      cell(tr,button);root.append(tr);
+    }
+    if(!festivals.length)emptyRow(root,"No festival entries for this date.");
+    msg("festivalMsg","");
+    return true;
+  } catch(error) {if(read===festivalRead&&adminSession)msg("festivalMsg",error.message);}
+}
+$("festivalScope").onchange=showFestivalScope;
+$("loadFestivalDate").onclick=()=>{resetFestivalForm();void loadFestivalDate();};
+$("festivalListDate").onchange=()=>{resetFestivalForm();void loadFestivalDate();};
+$("resetFestival").onclick=()=>{resetFestivalForm();msg("festivalMsg","");$("festivalName").focus();};
+$("festivalForm").onsubmit=async event=>{
+  event.preventDefault();
+  const session=adminSession;
+  function split(id){return $(id).value.split(",").map(x=>x.trim()).filter(Boolean);}
+  const scope=$("festivalScope").value,button=$("saveFestival");
+  if(button.disabled||!session)return;
+  button.disabled=true;msg("festivalMsg","Saving festival…");
+  try{
+    const payload={action:"save-festival",id:festivalEdit?.id||crypto.randomUUID(),
+      version:festivalEdit?.version||0,previousDate:festivalEdit?.date,date:$("festivalDate").value,
+      name:$("festivalName").value,message:$("festivalGreeting").value,scope,
+      priority:Number($("festivalPriority").value),active:$("festivalActive").value==="true",source:$("festivalSource").value};
+    if(["state","region","local"].includes(scope))payload.stateCodes=split("festivalStates");
+    if(scope==="region")payload.regions=split("festivalRegions");
+    if(scope==="local")payload.localities=split("festivalLocalities");
+    if(scope==="restaurant")payload.restaurantIds=split("festivalRestaurants");
+    const {festival}=await managementApi(payload);
+    if(session!==adminSession)return;
+    $("festivalListDate").value=festival.date;
+    resetFestivalForm(festival);
+    if(await loadFestivalDate())msg("festivalMsg",festival.active?"Active festival saved.":"Inactive festival saved.");
+  }catch(error){if(session===adminSession)msg("festivalMsg",error.message);}
+  finally{button.disabled=false;}
+};
 async function loadManagement() {
   const session = auth.currentUser;
   const data = await managementApi();

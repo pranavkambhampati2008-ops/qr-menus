@@ -6,6 +6,7 @@ const { targetConfig, printedQrOrigin } = require("../lib/firebase-target");
 const { protectGuest, logFailure } = require("../lib/guest-controls");
 const { guestPresentation } = require("../lib/menu-presentation");
 const { projectPublicProfile } = require("../lib/public-profile");
+const { guestGreeting } = require("../lib/festival-calendar");
 const RECEIPT_MS = 24 * 60 * 60 * 1000;
 
 function db() {
@@ -73,7 +74,13 @@ module.exports = async (req, res) => {
       const r = rr.data();
       if (!acceptsGuests(r) || tt.data()?.active !== true) return json(res, 404, { error: "This table QR is unavailable." });
       const publicProfile=projectPublicProfile(r);
+      let greeting;
+      if (req.body.includeGreeting === true) {
+        try { greeting=await guestGreeting(store,ref,r); }
+        catch { console.warn("venue_greeting_unavailable"); greeting=null; }
+      }
       return json(res, 200, {
+        ...(greeting !== undefined ? {greeting} : {}),
         ...(publicProfile ? {publicProfile} : {}),
         name: typeof r.name === "string" ? r.name : "Restaurant",
         propertyType: typeof r.propertyType === "string" ? r.propertyType : "Restaurant",

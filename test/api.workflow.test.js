@@ -415,3 +415,64 @@ test("platform admin links a verified first owner, archives safely and preserves
     await db.doc("adminUnlockSessions/"+identity.uid).delete();
   }
 });
+
+test("festival administration requires a verified Super Admin session; verified tables get only eligible greetings",async()=>{
+  const {randomUUID}=require("node:crypto");
+  const {localClock,nextDate}=require("../greeting-clock");
+  const handler=require("../api/admin/management");
+  const {ADMIN_EMAIL}=require("../lib/admin-auth");
+  const {issueSession}=require("../lib/admin-unlock-session");
+  const identity={uid:"festival-admin-fixture",auth_time:1701000109,email:ADMIN_EMAIL,email_verified:true,
+    firebase:{sign_in_provider:"google.com"}};
+  const auth=admin.getAuth(),verify=auth.verifyIdToken;
+  const date=localClock("Asia/Kolkata").date,tomorrow=nextDate(date);
+  await db.doc("festivalCalendar/"+date).delete();await db.doc("festivalCalendar/"+tomorrow).delete();
+  auth.verifyIdToken=async token=>token==="owner-admin"?identity:{...identity,email:"venue-owner@example.invalid"};
+  const live=await issueSession(db,identity);
+  const call=async(body,token="owner-admin",useSession=true)=>{
+    const res={statusCode:200,status(n){this.statusCode=n;return this;},setHeader(){},end(a){this.body=JSON.parse(a);}};
+    await handler({method:"POST",headers:{authorization:"Bearer "+token,...(useSession?{"x-admin-session":live.sessionToken}:{})},body},res);
+    return res;
+  };
+  const base={action:"save-festival",id:randomUUID(),version:0,date,name:"Test day",message:"Across all properties",
+    source:"Private fixture reference",scope:"national",active:true,priority:100};
+  const region={...base,id:randomUUID(),scope:"region",stateCodes:["TG"],regions:["Central"],message:"Eligible regional greeting",priority:1};
+  const property={...base,id:randomUUID(),scope:"restaurant",restaurantIds:["r1"],message:"Property celebration",priority:0};
+  const getMenu=(restaurantId,tableId="01")=>invoke(createOrder,{action:"menu-info",restaurantId,tableId,includeGreeting:true});
+  try{
+    assert.equal((await call(region,"venue-owner")).statusCode,403);
+    assert.equal((await call(region,"owner-admin",false)).statusCode,401);
+    assert.equal((await call({...region,date:"2026-02-30"})).statusCode,400);
+    assert.equal((await call({...property,restaurantIds:["not-a-venue"]})).statusCode,400);
+    for(const payload of [base,region,property]) {
+      const saved=await call(payload);assert.equal(saved.statusCode,200,JSON.stringify(saved.body));
+      assert.equal(saved.body.festival.version,1);
+    }
+    assert.equal((await call({action:"list-festivals",date})).body.festivals.length,3);
+    assert.equal((await call(property)).statusCode,409);
+    await db.doc("restaurants/r1").update({state:"Telangana",region:"Central",city:"Hyderabad",timezone:"Asia/Kolkata"});
+    await db.doc("restaurants/r2").update({state:"Andhra Pradesh",region:"Central"});
+    const first=await getMenu("r1"),other=await getMenu("r2");
+    assert.equal(first.body.greeting.messages[date],"Property celebration");
+    assert.equal(other.body.greeting.messages[date],"Across all properties");
+    assert.ok(!JSON.stringify(first.body).includes("Private fixture reference"));
+    assert.ok(!JSON.stringify(first.body).includes(property.id));
+    const moved=await call({...property,version:1,previousDate:date,date:tomorrow});
+    assert.equal(moved.statusCode,200,JSON.stringify(moved.body));
+    const projected=(await getMenu("r1")).body.greeting;
+    assert.deepEqual(projected.messages,{[date]:"Eligible regional greeting",[tomorrow]:"Property celebration"});
+    const disabled=await call({...property,version:2,previousDate:tomorrow,date:tomorrow,active:false});
+    assert.equal(disabled.statusCode,200);
+    assert.equal((await getMenu("r1")).body.greeting.messages[tomorrow],undefined);
+    const bad=await getMenu("r1","00");
+    assert.equal(bad.status,404);
+    assert.equal(bad.body.greeting,undefined);
+    await db.doc("restaurants/r1/greetingSettings/public").set({enabled:false});
+    const off=await getMenu("r1");
+    assert.equal(off.status,200);assert.equal(off.body.greeting,null);
+  }finally{
+    auth.verifyIdToken=verify;
+    await db.doc("adminUnlockSessions/"+identity.uid).delete();
+    await db.doc("festivalCalendar/"+date).delete();await db.doc("festivalCalendar/"+tomorrow).delete();
+  }
+});
