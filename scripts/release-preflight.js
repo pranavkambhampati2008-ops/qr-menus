@@ -7,10 +7,11 @@ const { execFileSync } = require("node:child_process");
 const ROOT = path.resolve(__dirname, "..");
 const truth = value => typeof value === "string" && value.trim().length > 0;
 const LAUNCH_KEYS = [
-  "APP_BASE_URL", "FIREBASE_SERVICE_ACCOUNT", "FIREBASE_WEB_CONFIG", "QR_DEPLOYMENT_MODE", "QR_LIVE_FIREBASE_PROJECT", "GUEST_RATE_LIMIT_KEY",
-  "RAZORPAY_KEY_ID", "RAZORPAY_KEY_SECRET", "RAZORPAY_WEBHOOK_SECRET",
-  "RESEND_API_KEY", "BILL_EMAIL_FROM", "WHATSAPP_ACCESS_TOKEN", "WHATSAPP_PHONE_NUMBER_ID",
-  "WHATSAPP_BILL_TEMPLATE_NAME", "WHATSAPP_APP_SECRET", "WHATSAPP_WEBHOOK_VERIFY_TOKEN"
+  "APP_BASE_URL", "FIREBASE_SERVICE_ACCOUNT", "FIREBASE_WEB_CONFIG", "QR_DEPLOYMENT_MODE", "QR_LIVE_FIREBASE_PROJECT", "GUEST_RATE_LIMIT_KEY"
+];
+const PROVIDER_KEYS=[
+  ["RESEND_API_KEY", "BILL_EMAIL_FROM"],
+  ["WHATSAPP_ACCESS_TOKEN", "WHATSAPP_PHONE_NUMBER_ID", "WHATSAPP_BILL_TEMPLATE_NAME", "WHATSAPP_APP_SECRET", "WHATSAPP_WEBHOOK_VERIFY_TOKEN"]
 ];
 function walk(folder) {
   return fs.readdirSync(folder, { withFileTypes: true }).flatMap(dir => {
@@ -22,6 +23,21 @@ function configIssues({ env, browser, productionProject, scope }) {
   const issues=[];
   if (!["preview","production"].includes(scope)) return ["Use --scope=preview or --scope=production."];
   for (const key of LAUNCH_KEYS) if (!truth(env[key])) issues.push(key+" is not set.");
+  if(env.TABLEREACH_BILLING_MODE==="sandbox"){
+    if(scope!=="preview"||env.QR_DEPLOYMENT_MODE!=="preview")issues.push("Sandbox billing is only permitted in Preview.");
+    for(const key of ["RAZORPAY_KEY_ID","RAZORPAY_KEY_SECRET","RAZORPAY_WEBHOOK_SECRET"]){
+      if(!truth(env[key]))issues.push(key+" is not set for the sandbox.");
+    }
+  }
+  if(env.TABLEREACH_RENEWAL_EMAIL==="enabled"){
+    if(scope!=="production")issues.push("Keep outbound renewal reminders disabled in Preview.");
+    if(typeof env.CRON_SECRET!=="string"||env.CRON_SECRET.length<24)issues.push("Set a strong CRON_SECRET for the renewal job.");
+    if(!truth(env.RESEND_API_KEY)||!truth(env.BILL_EMAIL_FROM))issues.push("Renewal email requires a configured and verified sender.");
+  }
+  if(truth(env.TABLEREACH_BILLING_MODE)&&!["manual","sandbox"].includes(env.TABLEREACH_BILLING_MODE))issues.push("Choose a supported billing mode.");
+  for(const group of PROVIDER_KEYS)if(group.some(k=>truth(env[k])))for(const key of group){
+    if(!truth(env[key]))issues.push(key+" is missing from a partially configured receipt delivery channel.");
+  }
   if (env.FIRESTORE_EMULATOR_HOST || env.FIREBASE_AUTH_EMULATOR_HOST) issues.push("Remove emulator environment variables.");
   if (truth(env.APP_BASE_URL)) {
     try {

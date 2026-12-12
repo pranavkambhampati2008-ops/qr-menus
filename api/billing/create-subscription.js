@@ -2,17 +2,26 @@
 const admin=require("../../lib/firebase-admin");
 const {store,ownerContext,send,amountFor,razorpay,getPlanCatalog,getRazorpayPlan,subscriptionCycleCount}=require("../../lib/subscriptions");
 const {guestPresentation}=require("../../lib/menu-presentation");
+const {manualCatalog,sandboxBillingEnabled}=require("../../lib/manual-subscriptions");
 module.exports=async(req,res)=>{
  if(req.method==="GET"){
   try{
-   const db=store(),plans=await getPlanCatalog(db);
-   return send(res,200,{plans:plans.map(plan=>{
+   const db=store();
+   if(!sandboxBillingEnabled()){
+    const plans=await manualCatalog(db);
+    return send(res,200,{billingMode:"manual",plans:plans.map(p=>({id:p.id,name:p.name,baseAmount:p.amountPaise/100,
+      qrLimit:p.qrLimit,billingPeriod:"monthly",billingInterval:1,
+      showWatermark:guestPresentation({planId:p.id,subscriptionStatus:"active"}).showWatermark}))});
+   }
+   const plans=await getPlanCatalog(db);
+   return send(res,200,{billingMode:"sandbox",plans:plans.map(plan=>{
     const amount=amountFor(plan);
     return {id:plan.id,name:plan.name,baseAmount:amount.baseRupees,qrLimit:plan.qrLimit===undefined?null:plan.qrLimit,billingPeriod:plan.billingPeriod||"monthly",billingInterval:Number(plan.billingInterval||1),gstRate:amount.gstRate,gstAmount:(amount.gstPaise/100).toFixed(2),totalAmount:amount.totalRupees,showWatermark:guestPresentation({planId:plan.id,subscriptionStatus:"active"}).showWatermark};
    })});
   }catch(error){console.error("billing_plan_catalog_failed",error);return send(res,500,{error:"Could not load subscription plans."});}
  }
  if(req.method!=="POST")return send(res,405,{error:"Method not allowed"});
+ if(!sandboxBillingEnabled())return send(res,409,{error:"Online subscription checkout is disabled. Contact TableReach to activate or renew your plan."});
  try{
   const {db,user,restaurantId}=await ownerContext(req),planId=String(req.body?.planId||"");
   const catalog=await getPlanCatalog(db),selectedPlan=catalog.find(p=>p.id===planId);
@@ -22,6 +31,7 @@ module.exports=async(req,res)=>{
   const existing=await db.doc("subscriptions/"+restaurantId).get();
   if(existing.exists){
    const previous=existing.data();
+   if(previous.billingMode==="manual")return send(res,409,{error:"Manual subscriptions cannot use sandbox checkout."});
    if(previous.status==="active")return send(res,409,{error:"Your subscription is already active. Automated plan changes are not available yet."});
    if(previous.status==="pending"&&previous.razorpaySubscriptionId&&previous.planId===planId){
     const baseAmount=Number(previous.baseAmount||previous.baseRupees||selectedPlan.base),gstRate=Number(previous.gstRate??18),gstAmountPaise=Number(previous.gstAmountPaise||0),totalAmountPaise=Number(previous.totalAmountPaise||0);

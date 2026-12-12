@@ -20,17 +20,25 @@ service cloud.firestore {
     function canManage(rid) {
       return isMember(rid) && memberRole(rid) in ['owner', 'manager'];
     }
+    function subscriptionEntitled(r) {
+      return r.subscriptionStatus == 'active'
+        && (r.get('billingMode', '') != 'manual'
+          || (r.get('subscriptionStartsAt', null) is timestamp
+            && r.get('subscriptionAccessUntil', null) is timestamp
+            && r.subscriptionStartsAt <= request.time
+            && r.subscriptionAccessUntil > request.time));
+    }
     function hasActiveSubscription(rid) {
       let restaurant = get(/databases/$(database)/documents/restaurants/$(rid)).data;
       return restaurant.status in ['active', 'paused']
-        && restaurant.subscriptionStatus == 'active';
+        && subscriptionEntitled(restaurant);
     }
     function restaurantPath(rid) {
       return /databases/$(database)/documents/restaurants/$(rid);
     }
     function acceptsGuests(rid) {
       let r = get(restaurantPath(rid)).data;
-      return r.status == 'active' && r.ownerVerifiedAt is timestamp && r.subscriptionStatus == 'active';
+      return r.status == 'active' && r.ownerVerifiedAt is timestamp && subscriptionEntitled(r);
     }
     function profilePath(uid) {
       return /databases/$(database)/documents/userProfiles/$(uid);
@@ -220,6 +228,8 @@ service cloud.firestore {
     match /teamInvites/{inviteId} {
       allow read, write: if false;
     }
+    match /manualSubscriptionPlans/{planId} { allow read, write: if false; }
+    match /renewalDigestRuns/{date} { allow read, write: if false; }
     match /festivalCalendar/{date} { allow read, write: if false; }
     match /systemBillingPlans/{planId} {
       allow read, write: if false;

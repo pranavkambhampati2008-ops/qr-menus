@@ -3,6 +3,9 @@ const admin = require("../../lib/firebase-admin");
 const adminApi = require("../admin");
 const { PLANS, razorpay, amountFor, getPlanCatalog } = require("../../lib/subscriptions");
 const { listFestivals, saveFestival } = require("../../lib/festival-calendar");
+const { actions:manualActions,handleManual,manualCatalog,statusOf,renewalQueue,sandboxBillingEnabled } = require("../../lib/manual-subscriptions");
+const { subscriptionEntitled } = require("../../lib/pilot-access");
+const {cronCredentials,runOwnerDigest}=require("../../lib/renewal-notifier");
 
 const validId = value => typeof value === "string" && /^[A-Za-z0-9_-]{1,100}$/.test(value);
 const stamp = () => admin.FieldValue.serverTimestamp();
@@ -16,16 +19,24 @@ function jsonSafeDate(value) {
 module.exports = async (req, res) => {
   if (!["GET", "POST"].includes(req.method)) return adminApi.send(res, 405, { error: "Method not allowed." });
   try {
+    const url=new URL(req.url||"/","http://localhost");
+    if(url.searchParams.has("renewalDigest")){
+      if(req.method!=="GET")return adminApi.send(res,405,{error:"Method not allowed."});
+      const access=cronCredentials(process.env,req.headers?.authorization);
+      if(access!==200)return adminApi.send(res,access,{error:access===503?"Renewal email is not configured.":"Renewal job unavailable."});
+      const result=await runOwnerDigest(adminApi.db());
+      return adminApi.send(res,result.status==="retryable"?503:200,result);
+    }
     const token = await adminApi.requireAdmin(req);
     const db = adminApi.db();
 
     if (req.method === "GET") {
-      const [restaurantsSnap, subscriptionsSnap, invoicesSnap, tablesSnap, catalog] = await Promise.all([
+      const [restaurantsSnap, subscriptionsSnap, invoicesSnap, tablesSnap, catalog, manualPlans] = await Promise.all([
         db.collection("restaurants").get(),
         db.collection("subscriptions").get(),
         db.collection("subscriptionInvoices").orderBy("createdAt", "desc").limit(500).get(),
         db.collectionGroup("tables").get(),
-        getPlanCatalog(db, { includeArchived: true })
+        getPlanCatalog(db, { includeArchived: true }), manualCatalog(db)
       ]);
       const restaurants = new Map(restaurantsSnap.docs.map(doc => [doc.id, doc.data()]));
       const subscriptions = subscriptionsSnap.docs.map(doc => {
@@ -33,7 +44,10 @@ module.exports = async (req, res) => {
         return {
           id: doc.id, restaurantName: restaurant.name || "Unnamed restaurant",
           restaurantEmail: restaurant.email || "", planId: s.planId || restaurant.planId || "",
-          planName: s.planName || PLANS[s.planId]?.name || "—", status: s.status || restaurant.subscriptionStatus || "inactive",
+          planName: s.planName || PLANS[s.planId]?.name || "—", status: s.billingMode==="manual"?statusOf(s):s.status || restaurant.subscriptionStatus || "inactive",
+          ...(s.billingMode==="manual"?{billingMode:"manual",revision:s.revision,startOn:s.startOn||null,renewsOn:s.renewsOn||null,
+            nextPlanId:s.nextPlanId||null,nextPlanName:s.nextPlanName||null,graceDays:s.graceDays,qrLimit:s.qrLimit,
+            paymentStatus:s.paymentStatus||"unpaid"}:{}),
           baseAmount: Number(s.baseAmount || s.baseRupees || 0),
           gstRate: Number(s.gstRate ?? 18), totalAmountPaise: Number(s.totalAmountPaise || 0),
           currentPeriodStart: jsonSafeDate(s.currentPeriodStart), currentPeriodEnd: jsonSafeDate(s.currentPeriodEnd),
@@ -48,7 +62,7 @@ module.exports = async (req, res) => {
           planName: x.planName || x.planId || "", paymentId: x.paymentId || "",
           currency: x.currency || "INR", baseAmountPaise: Number(x.baseAmountPaise || 0),
           gstAmountPaise: Number(x.gstAmountPaise || 0), totalAmountPaise: Number(x.totalAmountPaise || 0),
-          status: x.status || "unknown", createdAt: jsonSafeDate(x.createdAt)
+          status: x.status || "unknown", createdAt: jsonSafeDate(x.createdAt), paidAt: jsonSafeDate(x.paidAt), billingMode: x.billingMode||"legacy"
         };
       });
       const qrCodes = tablesSnap.docs.map(doc => {
@@ -61,7 +75,8 @@ module.exports = async (req, res) => {
         };
       }).sort((a,b) => a.restaurantName.localeCompare(b.restaurantName) || a.tableNumber-b.tableNumber);
       return adminApi.send(res, 200, {
-        subscriptions, invoices, qrCodes,
+        subscriptions, invoices, qrCodes, manualPlans, sandboxCheckout: sandboxBillingEnabled(),
+        renewals:renewalQueue(subscriptionsSnap.docs.map(d=>({id:d.id,...d.data()})),restaurants),
         planCatalog: catalog.map(plan => {
           const amount = amountFor(plan);
           return { id: plan.id, name: plan.name, baseAmount: amount.baseRupees, gstRate: amount.gstRate,
@@ -80,8 +95,12 @@ module.exports = async (req, res) => {
     }
 
     const body = req.body || {};
+    if (manualActions.has(body.action)) return adminApi.send(res,200,await handleManual(db,body,token));
     if (body.action === "list-festivals") return adminApi.send(res,200,{festivals:await listFestivals(db,body.date)});
     if (body.action === "save-festival") return adminApi.send(res,200,{festival:await saveFestival(db,body,token)});
+    if (["save-plan","archive-plan","cancel-subscription"].includes(body.action)) {
+      if (!sandboxBillingEnabled()) return adminApi.send(res,409,{error:"Legacy gateway changes are disabled. Use manual billing instead."});
+    }
     if (body.action === "save-plan") {
       const id = String(body.id || "").trim().toLowerCase();
       const name = String(body.name || "").trim();
@@ -129,7 +148,7 @@ module.exports = async (req, res) => {
         if (!restaurantSnap.exists || !tableSnap.exists) throw Object.assign(new Error("Restaurant or registered QR table not found."), { status: 404 });
         const restaurant = restaurantSnap.data(), sub = subSnap.exists ? subSnap.data() : {};
         if (active) {
-          if ((restaurant.subscriptionStatus || "active") !== "active" || (sub.status && sub.status !== "active")) {
+          if (!subscriptionEntitled(restaurant) || (sub.status && sub.status !== "active")) {
             throw Object.assign(new Error("A paid active subscription is required before reactivating QR tables."), { status: 409 });
           }
           const planId = sub.planId || restaurant.planId || "starter";

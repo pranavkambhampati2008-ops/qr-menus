@@ -56,7 +56,7 @@ button.good { background: #e5eee8; color: #244c3e; border-color: #9bb2a2; }
 button.good:hover { background: #d9e8df; }
 button.danger { background: #f5e8e5; color: var(--danger); border-color: #d3aaa4; }
 button.danger:hover { background: #eedad4; }
-input:not([type=hidden]), select {
+input:not([type=hidden]):not([type=checkbox]), select {
   display: block;
   width: 100%;
   min-height: 43px;
@@ -70,7 +70,7 @@ input:not([type=hidden]), select {
 input::placeholder { color: #66695e; opacity: 1; }
 input[readonly] { background: #ede9de; }
 label { display: block; font-size: .82rem; color: #3d4b42; font-weight: 650; }
-label input:not([type=hidden]), label select { margin-top: 6px; font-weight: 400; }
+label input:not([type=hidden]):not([type=checkbox]), label select { margin-top: 6px; font-weight: 400; }
 
 .masthead { background: var(--ink-deep); border-bottom: 1px solid #536051; color: #f7f1e6; }
 .masthead-inner { max-width: 1600px; min-height: 74px; margin: auto; padding: 12px 36px; display: flex; justify-content: space-between; align-items: center; gap: 20px; }

@@ -1,4 +1,52 @@
-# TableReach subscription billing — private preview
+# TableReach subscription billing
+
+## Current candidate: manual subscriptions
+
+New subscriptions use Basic ₹399, Standard ₹699, or Premium ₹999 per month.
+The catalog preserves the existing `starter`, `professional`, and `premium`
+identifiers and the default active QR allowances. A Super Admin can change the
+table limit and grace days for future paid terms without changing those prices
+or existing receipts. The manual ledger records funds already received; it is
+not a payment gateway or a GST tax invoice.
+
+In Super Admin → Manual billing, select a restaurant, assign a plan and start
+date, then record a confirmed payment with its receipt date, reference, method
+and amount. A verified payment creates one ledger item per reference; retrying
+the same receipt does not create a second item. A change to a different tier
+takes effect at the next paid period. Excess active tables must be deactivated
+before a downgrade; their printed QR IDs remain the same. A date extension
+requires an internal note and is distinct from a payment. Existing legacy
+agreements are not automatically migrated. Online checkout is disabled by
+default; the prior test workflow is available only in an explicitly configured
+Preview sandbox, never in Production.
+
+### Renewals and email
+
+The private dashboard shows upcoming renewals (within seven days) and overdue
+subscriptions. Dates use India Standard Time and coverage ends at the renewal
+date plus the selected grace period. The app blocks new guest orders and new
+table activations after that time, even if no background job runs.
+
+A source-only daily email job is available behind opt-in configuration. It
+sends the platform owner counts only, not customer contact details or payment
+references. It uses one deduplicated digest per IST day and does not send if
+nothing is due. No schedule, provider or key has been enabled for this candidate.
+Before production activation, verify the approved existing sender and hosting
+plan, supply a strong `CRON_SECRET` via the secure hosting settings, and
+configure the approved scheduler to make an authenticated GET to
+`/api/admin/management?renewalDigest=1` once daily. The production-only toggle
+`TABLEREACH_RENEWAL_EMAIL` remains disabled until that is specifically verified.
+Check receipt and job logs before considering this acceptance gate complete.
+The linked [Vercel cron documentation](https://vercel.com/docs/schedules/cron-jobs/manage-cron-jobs)
+and [Resend idempotency guidance](https://resend.com/docs/dashboard/emails/idempotency-keys)
+describe the provider-side authentication and duplicate protection used by this design.
+
+## Legacy Preview notes
+
+The following historical instructions describe the preserved Razorpay test
+workflow and guest bill settlement. The old subscription prices, checkout and
+statuses are legacy references, not the current manual subscription workflow.
+Use `TABLEREACH_BILLING_MODE=sandbox` only in an isolated, approved Preview.
 
 ## Confirmed commercial terms
 - Starter: ₹399/month + applicable GST; 7 active registered QR tables.

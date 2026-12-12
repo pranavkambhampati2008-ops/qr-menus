@@ -476,3 +476,92 @@ test("festival administration requires a verified Super Admin session; verified 
     await db.doc("festivalCalendar/"+date).delete();await db.doc("festivalCalendar/"+tomorrow).delete();
   }
 });
+
+test("manual billing records confirmed receipts once, retains original QR IDs, and will not modify legacy accounts",async()=>{
+  const {randomUUID}=require("node:crypto");
+  const handler=require("../api/admin/management"), checkout=require("../api/billing/create-subscription");
+  const {ADMIN_EMAIL}=require("../lib/admin-auth"), {issueSession}=require("../lib/admin-unlock-session");
+  const {localClock}=require("../greeting-clock"),{dayMs,nextMonth}=require("../lib/manual-subscriptions");
+  const now=Date.now(),today=localClock("Asia/Kolkata",now).date,previous=localClock("Asia/Kolkata",now-86400000).date;
+  const identity={uid:"manual-admin-fixture",auth_time:1701001102,email:ADMIN_EMAIL,email_verified:true,firebase:{sign_in_provider:"google.com"}};
+  const apiSession=await issueSession(db,identity),auth=admin.getAuth(),verify=auth.verifyIdToken;
+  auth.verifyIdToken=async token=>token==="admin"?identity:{...identity,email:"restaurant@example.invalid"};
+  const call=async(body,token="admin")=>{
+    const res={statusCode:200,status(code){this.statusCode=code;return this;},setHeader(){},end(data){this.body=JSON.parse(data);}};
+    await handler({method:body?"POST":"GET",headers:{authorization:"Bearer "+token,"x-admin-session":apiSession.sessionToken},body},res);
+    return res;
+  };
+  const venue=db.doc("restaurants/r2"),sub=db.doc("subscriptions/r2"),legacy=db.doc("subscriptions/r1"),reference="fixture-"+randomUUID();
+  try{
+    await db.recursiveDelete(sub);
+    await venue.update({subscriptionStatus:"inactive"});
+    await legacy.set({razorpaySubscriptionId:"sub_fixture",status:"active",planId:"professional",baseAmount:699});
+    assert.equal((await invoke(checkout,{planId:"starter"})).status,409);
+    assert.equal((await call({action:"cancel-subscription",restaurantId:"r1"})).statusCode,409);
+    const assignment={action:"manual-assign",restaurantId:"r2",revision:0,planId:"starter",startOn:previous};
+    assert.equal((await call(assignment,"wrong-user")).statusCode,403);
+    assert.equal((await call({...assignment,restaurantId:"r1"})).statusCode,409);
+    assert.equal((await call({action:"manual-plan",planId:"starter",qrLimit:4,graceDays:3})).body.plan.amountPaise,39900);
+    const assigned=await call(assignment);assert.equal(assigned.statusCode,200,JSON.stringify(assigned.body));
+    assert.equal(assigned.body.status,"pending");
+    assert.equal((await invoke(createOrder,{action:"menu-info",restaurantId:"r2",tableId:"01"})).status,404);
+    const payment={action:"manual-payment",restaurantId:"r2",revision:1,amountPaise:39900,method:"bank",reference,paidOn:previous,confirmed:true,note:"Fixture, funds confirmed offline"};
+    assert.equal((await call({...payment,amountPaise:100})).statusCode,409);
+    assert.equal((await call({...payment,confirmed:false})).statusCode,400);
+    const paid=await call(payment);
+    assert.equal(paid.statusCode,200,JSON.stringify(paid.body));
+    const replay=await call(payment);assert.equal(replay.statusCode,200);assert.equal(replay.body.duplicate,true);
+    assert.equal(replay.body.paymentId,paid.body.paymentId);
+    assert.equal((await call({...payment,restaurantId:"r1"})).statusCode,409);
+    const invoice=(await db.doc("subscriptionInvoices/"+paid.body.paymentId).get()).data();
+    assert.equal(invoice.status,"paid");assert.equal(invoice.totalAmountPaise,39900);assert.equal(invoice.paidOn,previous);
+    assert.equal(invoice.reference,undefined);
+    assert.equal((await sub.get()).data().renewsOn,nextMonth(previous));
+    assert.equal((await venue.get()).data().subscriptionStatus,"active");
+    assert.equal((await invoke(createOrder,{action:"menu-info",restaurantId:"r2",tableId:"01"})).status,200);
+    const savedDashboard=await call();assert.equal(savedDashboard.statusCode,200);
+    assert.equal(savedDashboard.body.subscriptions.find(r=>r.id==="r2").billingMode,"manual");
+    const switchPlan=await call({...assignment,planId:"professional",revision:2});
+    assert.equal(switchPlan.statusCode,200);
+    assert.equal((await sub.get()).data().nextPlanName,"Standard");
+    assert.equal((await call({...payment,revision:3,reference:"cannot-charge-"+reference,amountPaise:69900})).statusCode,409);
+    assert.equal((await call({action:"manual-suspend",restaurantId:"r2",revision:3,note:"Fixture suspension"})).statusCode,200);
+    assert.equal((await invoke(createOrder,{action:"menu-info",restaurantId:"r2",tableId:"01"})).status,404);
+    assert.equal((await call({action:"manual-reactivate",restaurantId:"r2",revision:4,note:"Fixture restore"})).statusCode,200);
+    const expiry=nextMonth(nextMonth(today));
+    assert.equal((await call({action:"manual-extend",restaurantId:"r2",revision:5,renewsOn:expiry,note:"Fixture extension"})).statusCode,200);
+    assert.equal((await sub.get()).data().renewsOn,expiry);
+    const history=await call({action:"manual-history",restaurantId:"r2"});
+    assert.equal(history.statusCode,200);assert.equal(history.body.history.length,6);
+    assert.ok(history.body.history.some(r=>r.reference===reference));
+    assert.equal((await legacy.get()).data().razorpaySubscriptionId,"sub_fixture");
+    assert.equal((await db.doc("restaurants/r2/tables/01").get()).exists,true);
+    assert.equal((await venue.get()).data().subscriptionAccessUntil.toMillis(),dayMs(expiry)+3*86400000);
+  }finally{
+    auth.verifyIdToken=verify;
+    await db.doc("adminUnlockSessions/"+identity.uid).delete();
+    const rows=await db.collection("subscriptionInvoices").where("restaurantId","==","r2").get();
+    await Promise.all(rows.docs.map(d=>d.ref.delete()));
+    await db.recursiveDelete(sub);await legacy.delete();await db.doc("manualSubscriptionPlans/starter").delete();
+  }
+});
+
+test("owner reminders claim a single synthetic daily digest and reuse its counts after a failure",async()=>{
+  const {runOwnerDigest}=require("../lib/renewal-notifier"),{dayMs}=require("../lib/manual-subscriptions");
+  const now=dayMs("2034-05-12")+480*60000,ref=db.doc("renewalDigestRuns/2034-05-12"),sub=db.doc("subscriptions/r2");
+  try{
+    await ref.delete();
+    await sub.set({billingMode:"manual",status:"active",planName:"Basic",coverageStarts:"2034-04-10",renewsOn:"2034-05-10",graceDays:5});
+    const sender=async()=>{throw Error("Synthetic provider outage");};
+    const attempt=await runOwnerDigest(db,{now,send:sender});
+    assert.equal(attempt.status,"retryable");
+    await sub.update({renewsOn:"2034-06-12"});
+    let n=0;
+    const send=async({date,counts})=>{
+      ++n;assert.equal(date,"2034-05-12");assert.deepEqual(counts,{upcoming:0,overdue:1});
+    };
+    assert.equal((await runOwnerDigest(db,{now,send})).status,"sent");
+    assert.equal((await runOwnerDigest(db,{now,send})).alreadyHandled,true);
+    assert.equal(n,1);
+  }finally{await ref.delete();await sub.delete();}
+});

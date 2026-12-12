@@ -88,6 +88,7 @@
         <a href="#properties"><span>01</span> Properties</a>
         <a href="#subscriptionSnapshot"><span>02</span> Subscription snapshot</a>
         <a href="#subscriptions"><span>03</span> Plans &amp; subscriptions</a>
+        <a href="#manualBilling"><span>03B</span> Manual billing</a>
         <a href="#payments"><span>04</span> Payments &amp; invoices</a>
         <a href="#qrRegistry"><span>05</span> QR registry</a>
         <a href="#orders"><span>06</span> Recent orders</a>
@@ -161,6 +162,52 @@
           <table><thead><tr><th scope="col">Restaurant</th><th scope="col">Plan</th><th scope="col">Base / cycle</th><th scope="col">Subscription</th><th scope="col">Billing period end</th><th scope="col">Provider</th><th scope="col">Action</th></tr></thead><tbody id="managedSubscriptionRows"></tbody></table>
         </div>
         <div id="subscriptionMsg" class="msg" role="status"></div>
+      </section>
+
+      <section id="manualBilling" class="panel" aria-labelledby="manualBillingTitle">
+        <div class="toolbar"><div><div class="eyebrow">03B / Manual billing</div><h2 id="manualBillingTitle">Subscriptions and renewals</h2>
+          <p class="muted">Monthly plans: Basic ₹399, Standard ₹699, Premium ₹999. Only record funds already received. TableReach does not charge customers from this panel.</p></div></div>
+        <form id="manualBillingForm" class="plan-form">
+          <div class="plan-fields">
+            <label>Restaurant<select id="manualVenue" required></select></label>
+            <label>Action<select id="manualAction">
+              <option value="manual-assign">Assign plan / queue change</option><option value="manual-payment">Record confirmed payment</option>
+              <option value="manual-extend">Extend expiry without recording a payment</option><option value="manual-suspend">Suspend subscription</option>
+              <option value="manual-reactivate">Reactivate remaining coverage</option>
+            </select></label>
+            <label id="manualTierWrap">Monthly plan<select id="manualTier"></select></label>
+            <label id="manualStartWrap">First period starts (IST)<input id="manualStart" type="date"></label>
+            <label id="manualRenewWrap" hidden>New renewal date (IST)<input id="manualRenew" type="date"></label>
+            <fieldset id="manualPaymentFields" hidden><legend>Confirmed payment</legend>
+              <label>Amount received (₹)<input id="manualAmount" type="number" min="1" step="0.01"></label>
+              <label>Receipt date (IST)<input id="manualPaidOn" type="date"></label>
+              <label>Method<select id="manualMethod"><option value="bank">Bank transfer</option><option value="upi">UPI</option><option value="cash">Cash</option><option value="other">Other</option></select></label>
+              <label>Receipt reference<input id="manualReference" maxlength="80" autocomplete="off"></label>
+              <label><input id="manualConfirmed" type="checkbox"> I verified the funds were received</label>
+            </fieldset>
+            <label>Private note / reason<input id="manualNote" maxlength="250"></label>
+          </div>
+          <p id="manualSummary" class="muted"></p>
+          <div class="actions"><button id="saveManualBilling" type="submit">Save subscription change</button>
+            <button id="manualHistory" type="button" class="secondary">View private history</button></div>
+          <div id="manualBillingMsg" class="msg" role="status"></div>
+        </form>
+        <ul id="manualHistoryRows" aria-label="Private subscription history"></ul>
+        <form id="manualPlanForm" class="plan-form">
+          <h3>Defaults for new or renewed plans</h3>
+          <div class="plan-fields">
+            <label>Plan<select id="manualConfigTier"></select></label>
+            <label>Active table limit<input id="manualConfigLimit" type="number" min="1" max="999" placeholder="Blank for unlimited"></label>
+            <label>Grace days<input id="manualConfigGrace" type="number" min="0" max="30" value="0" required></label>
+          </div>
+          <button id="saveManualPlan" type="submit">Save plan defaults</button>
+          <div id="manualPlanMsg" class="msg" role="status"></div>
+        </form>
+        <h3>Owner renewal reminders</h3>
+        <p class="muted">Upcoming (within 7 days) and overdue manual subscriptions. The reminder list is visible here to the platform owner.</p>
+        <div class="table-wrap" tabindex="0" role="region" aria-label="Owner renewal reminders">
+          <table><thead><tr><th scope="col">Restaurant</th><th scope="col">Plan</th><th scope="col">Renewal date (IST)</th><th scope="col">Reminder</th></tr></thead><tbody id="manualRenewalRows"></tbody></table>
+        </div>
       </section>
 
       <section id="payments" class="panel" aria-labelledby="paymentTitle">

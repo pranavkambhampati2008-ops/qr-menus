@@ -162,10 +162,10 @@
         <div class="eyebrow">TableReach subscriptions</div><h2 id="subscription-heading">Subscription &amp; billing</h2>
         <p class="plan-status"><strong>Current subscription:</strong> <span id="subscriptionStatus">Loading…</span></p>
         <p id="subscriptionNote" class="muted">Loading your subscription and billing status…</p>
-        <p class="muted">Prices exclude GST, which is calculated at checkout. Only active registered tables count towards your plan. QR identities remain permanent through renewals, plan changes and suspension.</p>
+        <p class="muted">Only active registered tables count towards your plan. QR identities remain permanent through renewals, plan changes and suspension.</p>
         <div id="planOptions" class="grid"><p class="muted">Loading available subscription plans…</p></div>
         <div class="list-heading"><h3>Subscription invoices</h3></div><div id="subscriptionInvoices" class="ops-list">No subscription invoices yet.</div>
-        <div class="preview-note"><b>Test payments only.</b> Live Razorpay keys are not accepted in this preview.</div>
+        <div class="preview-note">Contact TableReach to activate or renew a subscription. No automatic charges.</div>
       </section>
       <section class="card" id="restaurant-menu-link" aria-labelledby="menu-link-heading">
         <div class="eyebrow">Share with your team</div><h2 id="menu-link-heading">Restaurant menu link</h2><p class="muted" id="menuLink"></p><button class="secondary" id="copyMenu" type="button">Go to table QR codes</button>
@@ -177,7 +177,6 @@
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
   <script src="/vendor/qrcode.min.js"></script>
-  <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
   <script src="/api/orders?publicConfig=1"></script>
   <script src="/restaurant-portal.js"></script>
   <script src="/greetings-portal.js"></script>

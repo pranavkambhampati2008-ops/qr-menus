@@ -3,7 +3,7 @@
 const $ = id => document.getElementById(id);
 const ADMIN_EMAIL = "pranavkambhampati2008@gmail.com";
 let auth, user, adminSession = "", adminTimer, adminExpires, adminIdle, authEpoch=0, signingOut=false, latestData, managementData;
-let festivalEdit=null, festivalRead=0;
+let festivalEdit=null, festivalRead=0, manualRead=0;
 
 if (!window.FIREBASE_CONFIG) {
   $("loginMsg").textContent = "Firebase configuration is missing.";
@@ -42,6 +42,7 @@ function clearAdminWorkspace() {
   if ($("restaurantEditor").open) $("restaurantEditor").close();
   $("restaurantEditorForm").reset();
   clearFestivalWorkspace();
+  clearManualBilling();
   $("adminSecretInput").value = "";
   $("newAdminPin").value = "";
   $("confirmAdminPin").value = "";
@@ -518,11 +519,113 @@ $("festivalForm").onsubmit=async event=>{
   }catch(error){if(session===adminSession)msg("festivalMsg",error.message);}
   finally{button.disabled=false;}
 };
+function manualToday(){return new Date(Date.now()+19800000).toISOString().slice(0,10);}
+function clearManualBilling(){
+  ++manualRead;
+  for(const id of ["manualVenue","manualTier","manualConfigTier","manualHistoryRows","manualRenewalRows"])$(id).replaceChildren();
+  $("manualBillingForm").reset();$("manualPlanForm").reset();
+  for(const id of ["manualSummary","manualBillingMsg","manualPlanMsg"])msg(id,"");
+}
+function manualSubscription(){
+  return managementData?.subscriptions.find(s=>s.id===$("manualVenue").value);
+}
+function showManualAction(){
+  const action=$("manualAction").value,sub=manualSubscription();
+  $("manualTierWrap").hidden=action!=="manual-assign";
+  $("manualStartWrap").hidden=action!=="manual-assign"||(sub?.billingMode==="manual"&&sub.status!=="pending");
+  $("manualRenewWrap").hidden=action!=="manual-extend";
+  $("manualPaymentFields").hidden=action!=="manual-payment";
+  $("saveManualBilling").textContent=action==="manual-payment"?"Record payment already received":"Save subscription change";
+  const copy=sub?.billingMode==="manual"?[sub.planName,sub.status,sub.renewsOn?"Renews "+sub.renewsOn:"No paid renewal date",
+    sub.nextPlanName?"Next plan: "+sub.nextPlanName:""].filter(Boolean).join(" · "):
+    sub?"This restaurant has legacy terms. Manual billing will not overwrite them.":"No manual plan assigned yet.";
+  msg("manualSummary",copy);
+}
+function fillManualCatalog(){
+  const selected=$("manualConfigTier").value, venue=$("manualVenue").value, tier=$("manualTier").value, plans=managementData.manualPlans||[];
+  $("manualVenue").replaceChildren(new Option("Select a restaurant",""));
+  for(const r of (latestData?.restaurants||[]).filter(r=>!["removed","rejected"].includes(r.status)).sort((a,b)=>a.name.localeCompare(b.name))){
+    $("manualVenue").add(new Option(r.name+" ("+r.id+")",r.id));
+  }
+  $("manualVenue").value=venue;$("manualVenue").selectedIndex=Math.max(0,$("manualVenue").selectedIndex);
+  for(const [id,value] of [["manualTier",tier],["manualConfigTier",selected]]){
+    const field=$(id);field.replaceChildren();
+    for(const p of plans)field.add(new Option(p.name+" · "+money(p.amountPaise/100)+" / month",p.id));
+    field.value=value;field.selectedIndex=Math.max(0,field.selectedIndex);
+  }
+  for(const id of ["manualStart","manualPaidOn"])if(!$(id).value)$(id).value=manualToday();
+  const root=$("manualRenewalRows");root.replaceChildren();
+  for(const note of managementData.renewals||[]){
+    const tr=document.createElement("tr");cell(tr,note.name);cell(tr,note.planName);
+    cell(tr,note.nextRenewal);cell(tr,note.kind==="overdue"?"Overdue · "+note.subscriptionStatus:"Upcoming within 7 days");root.append(tr);
+  }
+  if(!root.children.length)emptyRow(root,"No upcoming or overdue manual renewals.");
+  for(const id of ["savePlan","resetPlan"])$(id).disabled=managementData.sandboxCheckout!==true;
+  $("planForm").hidden=managementData.sandboxCheckout!==true;
+  showManualAction();showManualPlanDefaults();
+}
+function showManualPlanDefaults(){
+  const current=managementData?.manualPlans?.find(p=>p.id===$("manualConfigTier").value);
+  $("manualConfigLimit").value=current?.qrLimit??"";$("manualConfigGrace").value=current?.graceDays??0;
+}
+$("manualVenue").onchange=()=>{
+  ++manualRead;$("manualHistoryRows").replaceChildren();msg("manualBillingMsg","");showManualAction();
+};
+$("manualAction").onchange=showManualAction;
+$("manualConfigTier").onchange=showManualPlanDefaults;
+$("manualBillingForm").onsubmit=async event=>{
+  event.preventDefault();
+  const action=$("manualAction").value,restaurantId=$("manualVenue").value,session=adminSession,sub=manualSubscription();
+  if(!restaurantId||!session)return;
+  const payload={action,restaurantId,revision:sub?.revision||0,note:$("manualNote").value};
+  if(action==="manual-assign")Object.assign(payload,{planId:$("manualTier").value,startOn:$("manualStart").value});
+  if(action==="manual-extend")payload.renewsOn=$("manualRenew").value;
+  if(action==="manual-payment")Object.assign(payload,{amountPaise:Math.round(Number($("manualAmount").value)*100),
+    method:$("manualMethod").value,reference:$("manualReference").value,paidOn:$("manualPaidOn").value,confirmed:$("manualConfirmed").checked});
+  $("saveManualBilling").disabled=true;msg("manualBillingMsg","Saving subscription change…");
+  try{
+    const data=await managementApi(payload);
+    if(session!==adminSession)return;
+    $("manualNote").value="";$("manualReference").value="";$("manualAmount").value="";$("manualConfirmed").checked=false;
+    msg("manualBillingMsg",data.duplicate?"That receipt is already recorded. No second payment was added.":
+      action==="manual-payment"?"Payment recorded. No charge was attempted.":"Subscription updated.");
+    try{await loadManagement();}catch(error){if(session===adminSession)msg("manualBillingMsg","Saved, but refresh failed: "+error.message);}
+  }catch(error){if(session===adminSession)msg("manualBillingMsg",error.message);}
+  finally{$("saveManualBilling").disabled=false;}
+};
+$("manualPlanForm").onsubmit=async event=>{
+  event.preventDefault();
+  if(!adminSession)return;
+  const session=adminSession,limit=$("manualConfigLimit").value,button=$("saveManualPlan");
+  button.disabled=true;
+  try{
+    await managementApi({action:"manual-plan",planId:$("manualConfigTier").value,qrLimit:limit===""?null:Number(limit),graceDays:Number($("manualConfigGrace").value)});
+    await loadManagement();if(session===adminSession)msg("manualPlanMsg","Plan defaults saved. Existing paid terms are unchanged.");
+  }catch(error){if(session===adminSession)msg("manualPlanMsg",error.message);}
+  finally{button.disabled=false;}
+};
+$("manualHistory").onclick=async()=>{
+  const restaurantId=$("manualVenue").value,read=++manualRead,root=$("manualHistoryRows");
+  if(!restaurantId){msg("manualBillingMsg","Select a restaurant first.");return;}
+  root.replaceChildren();msg("manualBillingMsg","Loading private history…");
+  try{
+    const {history}=await managementApi({action:"manual-history",restaurantId});
+    if(read!==manualRead||!adminSession)return;
+    for(const v of history){
+      const li=document.createElement("li");
+      li.textContent=[date(v.createdAt),v.action.replace(/^manual-/,""),v.planName,
+        v.amountPaise?money(v.amountPaise/100):"",v.paidOn,v.reference,v.note].filter(Boolean).join(" · ");
+      root.append(li);
+    }
+    msg("manualBillingMsg",history.length?"":"No manual subscription history yet.");
+  }catch(error){if(read===manualRead&&adminSession)msg("manualBillingMsg",error.message);}
+};
 async function loadManagement() {
   const session = auth.currentUser;
   const data = await managementApi();
   if (!session || auth.currentUser?.uid !== session.uid || !adminSession) return;
   managementData = data;
+  fillManualCatalog();
   renderPlanCatalog();
   renderManagedSubscriptions();
   renderInvoices();
@@ -540,8 +643,10 @@ function renderPlanCatalog() {
     cell(tr, money(plan.totalAmount));
     cell(tr, badge(plan.active ? "active" : "archived"));
     const actions = document.createElement("div"); actions.className = "actions";
-    const edit = document.createElement("button"); edit.className = "secondary"; edit.textContent = "Edit"; edit.onclick = () => editPlan(plan); actions.append(edit);
-    if (plan.active) { const archive = document.createElement("button"); archive.className = "danger"; archive.textContent = "Archive"; archive.onclick = () => archivePlan(plan); actions.append(archive); }
+    if(managementData.sandboxCheckout===true){
+      const edit = document.createElement("button"); edit.className = "secondary"; edit.textContent = "Edit"; edit.onclick = () => editPlan(plan); actions.append(edit);
+    }else actions.textContent="Legacy reference";
+    if (managementData.sandboxCheckout===true&&plan.active) { const archive = document.createElement("button"); archive.className = "danger"; archive.textContent = "Archive"; archive.onclick = () => archivePlan(plan); actions.append(archive); }
     cell(tr, actions);
     root.append(tr);
   });
@@ -586,12 +691,13 @@ function renderManagedSubscriptions() {
     const tr = document.createElement("tr");
     cell(tr, sub.restaurantName + "\n" + sub.id + (sub.restaurantEmail ? "\n" + sub.restaurantEmail : ""));
     cell(tr, sub.planName);
-    cell(tr, money(sub.baseAmount) + " + GST / " + (sub.billingInterval || 1) + " " + (sub.billingPeriod || "monthly"));
+    cell(tr, money(sub.baseAmount) + (sub.billingMode==="manual"?" / ":" + GST / ") + (sub.billingInterval || 1) + " " + (sub.billingPeriod || "monthly"));
     cell(tr, badge(sub.status));
-    cell(tr, date(sub.currentPeriodEnd));
-    cell(tr, sub.razorpayStatus || (sub.razorpaySubscriptionId ? "Razorpay linked" : "Manual / legacy"));
+    cell(tr, sub.renewsOn||date(sub.currentPeriodEnd));
+    cell(tr, sub.billingMode==="manual"?(sub.paymentStatus==="paid"?"Manual · payment recorded":"Manual · awaiting payment"):
+      sub.razorpayStatus || (sub.razorpaySubscriptionId ? "Razorpay linked" : "Legacy"));
     const actionCell = cell(tr, "");
-    if (sub.razorpaySubscriptionId && ["active", "pending", "past_due"].includes(sub.status) && !sub.cancelAtCycleEndRequested) {
+    if (managementData.sandboxCheckout===true && sub.razorpaySubscriptionId && ["active", "pending", "past_due"].includes(sub.status) && !sub.cancelAtCycleEndRequested) {
       const button = document.createElement("button");
       button.className = "danger";
       button.textContent = "Cancel at period end";
@@ -619,7 +725,7 @@ function renderInvoices() {
   const root = $("invoiceRows"); root.innerHTML = "";
   managementData.invoices.forEach(invoice => {
     const tr = document.createElement("tr");
-    cell(tr, date(invoice.createdAt));
+    cell(tr, date(invoice.paidAt||invoice.createdAt));
     cell(tr, invoice.restaurantName);
     cell(tr, invoice.planName);
     cell(tr, money(invoice.baseAmountPaise / 100));
@@ -629,7 +735,7 @@ function renderInvoices() {
     cell(tr, badge(invoice.status));
     root.append(tr);
   });
-  if (!managementData.invoices.length) emptyRow(root, "No invoices yet. An invoice appears after Razorpay confirms a successful charge.");
+  if (!managementData.invoices.length) emptyRow(root, "No invoices yet. Payment records appear after a payment is verified and recorded.");
 }
 function renderQrCodes() {
   const root = $("qrRows"); root.innerHTML = "";

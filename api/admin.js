@@ -1,6 +1,7 @@
 "use strict";
 
 const admin = require("../lib/firebase-admin");
+const {statusOf:subscriptionStatusOf} = require("../lib/manual-subscriptions");
 const crypto = require("node:crypto");
 const { promisify } = require("node:util");
 const scrypt = promisify(crypto.scrypt);
@@ -165,14 +166,14 @@ module.exports = async (req, res) => {
         else if (r.status === "paused") counts.paused++;
         else if (r.status === "removed") counts.archived++;
       });
-      const paid = subscriptions.filter(s => s.status === "active");
+      const paid = subscriptions.filter(s => ["active","grace"].includes(subscriptionStatusOf(s)));
       const mrr = paid.reduce((sum, s) => sum + Number(s.baseAmount || s.baseAmountRupees || s.baseRupees || s.amountRupees || 0), 0);
       const metrics=subscriptionMetrics(subscriptions,invoices);
       return send(res, 200, {
         admin: { email: token.email },
         stats: {
           ...counts, paidSubscriptions: paid.length,
-          expiredSubscriptions: subscriptions.filter(s => ["expired", "completed", "cancelled", "suspended"].includes(s.status)).length,
+          expiredSubscriptions: subscriptions.filter(s => ["expired", "completed", "cancelled", "suspended"].includes(subscriptionStatusOf(s))).length,
           mrr, ...metrics,totalTables:tables.size, totalQrCodes: tables.docs.filter(doc => doc.data().active === true).length,
           totalOrders:orderCount.data().count
         },
@@ -186,7 +187,7 @@ module.exports = async (req, res) => {
         })).sort((a,b) => String(b.createdAt?.seconds || 0).localeCompare(String(a.createdAt?.seconds || 0))),
         subscriptions: subscriptions.map(s => ({
           id: s.id, planId: s.planId || "", planName: s.planName || "",
-          status: s.status || "unknown", currentPeriodEnd: s.currentPeriodEnd || null
+          status: subscriptionStatusOf(s), currentPeriodEnd: s.currentPeriodEnd || null
         })),
         activityLogs: activityLogs.map(log => ({
           id: log.id, action: log.action || "activity", restaurantId: log.restaurantId || "",

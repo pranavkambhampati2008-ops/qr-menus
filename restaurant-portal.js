@@ -398,7 +398,7 @@ $('generateQrs').onclick=async()=>{
 };
 $('copyMenu').onclick=()=>{document.getElementById('generateQrs').scrollIntoView({behavior:'smooth',block:'center'});setMsg('menuMsg','Generate a separate QR code for each registered table. Each QR opens the correct dine-in ordering page.');};
 
-let stopSubscription=null,stopInvoices=null,subscriptionBound=false,currentSubscriptionStatus='not_started',currentPlanId=null;
+let stopSubscription=null,stopInvoices=null,subscriptionBound=false,currentSubscriptionStatus='not_started',currentPlanId=null,billingMode='manual';
 function applyPlanAvailability(){
  const root=$('planOptions');if(!root)return;
  root.querySelectorAll('button[id^="subscribe_"]').forEach(button=>{
@@ -415,7 +415,7 @@ async function loadPlanOptions(){
   const response=await fetch('/api/billing/create-subscription',{cache:'no-store'}),data=await response.json();
   if(!current())return;
   if(!response.ok)throw Error(data.error||'Could not load plans.');
-  root.innerHTML='';
+  root.innerHTML='';billingMode=data.billingMode==='sandbox'?'sandbox':'manual';
   if(!data.plans.length){root.textContent='No subscription plans are currently available. Contact TableReach support.';return;}
   data.plans.forEach(plan=>{
    const card=document.createElement('div');card.className='stat';
@@ -423,11 +423,11 @@ async function loadPlanOptions(){
    const price=document.createElement('b');price.textContent='₹'+Number(plan.baseAmount).toLocaleString('en-IN');
    const cycle=document.createElement('span');cycle.style.fontSize='13px';cycle.textContent=' / '+(plan.billingInterval>1?plan.billingInterval+' ':'')+plan.billingPeriod;
    price.appendChild(cycle);
-   const allowance=document.createElement('span');allowance.className='muted';allowance.textContent=(plan.qrLimit===null?'Unlimited active QR codes':plan.qrLimit+' active QR codes')+' · GST '+plan.gstRate+'% extra';
+   const allowance=document.createElement('span');allowance.className='muted';allowance.textContent=(plan.qrLimit===null?'Unlimited active QR codes':plan.qrLimit+' active QR codes')+(billingMode==='sandbox'?' · GST '+plan.gstRate+'% extra':'');
    const total=document.createElement('span');total.className='muted';total.textContent='Total per cycle: ₹'+Number(plan.totalAmount).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
    const branding=document.createElement('span');branding.className='muted';branding.textContent=plan.showWatermark===false?'Guest menus without a TableReach watermark':'Guest menus with a TableReach watermark';
    const button=document.createElement('button');button.id='subscribe_'+plan.id;button.dataset.planName=plan.name;button.style.marginTop='12px';button.textContent='Choose '+plan.name;button.onclick=()=>startSubscription(plan.id);
-   card.append(title,price,allowance,total,branding,button);root.appendChild(card);
+   card.append(title,price,allowance,branding);if(billingMode==='sandbox')card.append(total,button);root.appendChild(card);
   });
   applyPlanAvailability();
  }catch(error){if(current())root.textContent='Subscription plans unavailable: '+error.message;}
@@ -435,9 +435,21 @@ async function loadPlanOptions(){
 function loadSubscription(){
  if(stopSubscription)stopSubscription();
  stopSubscription=watchWorkspace(db.collection('subscriptions').doc(restaurantId),s=>{
-  const status=s.exists?s.data().status:'not_started',plan=s.exists?s.data().planName:'No plan selected';currentSubscriptionStatus=status;currentPlanId=s.exists?s.data().planId:null;applyPlanAvailability();
+  const data=s.data()||{}, manual=data.billingMode==='manual';
+  let status=data.status||'not_started';
+  if(manual&&status==='active'){
+   const now=Date.now(),start=Date.parse(data.coverageStarts+'T00:00:00+05:30'),end=Date.parse(data.renewsOn+'T00:00:00+05:30');
+   if(now<start)status='scheduled';else if(now>=end)status=now<end+Number(data.graceDays||0)*86400000?'grace':'expired';
+  }
+  const plan=data.planName||'No plan selected';currentSubscriptionStatus=status;currentPlanId=data.planId||null;applyPlanAvailability();
   const statusEl=$('subscriptionStatus');if(statusEl)statusEl.textContent=plan+' · '+String(status).replace(/_/g,' ').toUpperCase();
-  const note=$('subscriptionNote');if(note)note.textContent=status==='active'?'Your subscription is active. QR tables and restaurant operations are enabled. Plan changes are not self-service yet.':status==='past_due'?'Payment is overdue. Complete renewal to restore operations.':status==='suspended'?'Subscription suspended. Renew to restore operations.':'Choose an available plan and complete Razorpay checkout to activate this restaurant.';
+  const note=$('subscriptionNote');if(note){
+   const text={active:'Plan active.',pending:'Plan assigned. Awaiting confirmed payment.',scheduled:'Payment recorded. Coverage starts on '+data.coverageStarts+' (IST).',
+    grace:'Renewal overdue. QR access is in its grace period.',expired:'Subscription expired. Contact TableReach to renew.',
+    past_due:'Payment overdue. Contact TableReach to renew.',suspended:'Subscription suspended. Contact TableReach for help.'};
+   note.textContent=(text[status]||'Contact TableReach to activate or renew a plan.')+
+    (manual&&data.renewsOn?' Renewal date: '+data.renewsOn+' (IST).':'')+(manual&&data.nextPlanName?' Next plan: '+data.nextPlanName+'.':'');
+  }
   if(s.exists&&s.data().status==='active')restaurant.planId=s.data().planId;
  },e=>{if($('subscriptionNote'))$('subscriptionNote').textContent='Subscription status unavailable: '+e.message;});
  if(stopInvoices)stopInvoices();
@@ -447,7 +459,8 @@ function loadSubscription(){
   s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.createdAt?.toMillis?.()||0)-(a.createdAt?.toMillis?.()||0)).forEach(inv=>{
    const row=document.createElement('div');row.className='ops-row';const info=document.createElement('div'),name=document.createElement('strong'),meta=document.createElement('small');
    name.textContent=(inv.planName||inv.planId||'TableReach plan')+' · ₹'+(Number(inv.totalAmountPaise||0)/100).toFixed(2);
-   meta.textContent='Paid · GST '+Number(inv.gstRate||18)+'% · '+(inv.createdAt?.toDate?.().toLocaleDateString('en-IN')||'Date pending');
+   meta.textContent=inv.billingMode==='manual'?'Payment recorded · '+(inv.paidOn||'Date pending'):
+    'Paid · GST '+Number(inv.gstRate??18)+'% · '+(inv.createdAt?.toDate?.().toLocaleDateString('en-IN')||'Date pending');
    info.append(name,meta);row.append(info);root.appendChild(row);
   });
  },e=>{$('subscriptionInvoices').textContent='Invoices unavailable: '+e.message;});
@@ -457,7 +470,11 @@ function loadSubscription(){
 async function startSubscription(planId){
  const button=$('subscribe_'+planId);if(button)button.disabled=true;
  try{
-  if(typeof Razorpay==='undefined')throw Error('Razorpay Checkout did not load. Refresh and try again.');
+  if(billingMode!=='sandbox')throw Error('Online subscription checkout is disabled.');
+  if(typeof Razorpay==='undefined')await new Promise((resolve,reject)=>{
+   const script=document.createElement('script');script.src='https://checkout.razorpay.com/v1/checkout.js';
+   script.onload=resolve;script.onerror=()=>reject(Error('Test checkout did not load.'));document.head.append(script);
+  });
   const token=await user.getIdToken(),response=await fetch('/api/billing/create-subscription',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},body:JSON.stringify({planId})});
   const data=await response.json();if(!response.ok)throw Error(data.error||'Could not start checkout.');
   const checkout=new Razorpay({key:data.keyId,subscription_id:data.subscriptionId,name:'TableReach',description:data.planName+' subscription',prefill:{name:restaurant.contactName||'',email:restaurant.email||''},notes:{restaurantId,planId},theme:{color:'#d9b46c'},handler:async result=>{

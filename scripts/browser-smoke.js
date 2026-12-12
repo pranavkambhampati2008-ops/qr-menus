@@ -63,7 +63,7 @@ async function testAdminInterface(browser, origin) {
   window.firebase={auth:authProvider,initializeApp(){}};
  },ADMIN_EMAIL);
  let issued=0,expired=false,revoked=false,activeToken,managementSeen=false;
- const observed=[];let festivalFixture;
+ const observed=[];let festivalFixture,manualFixture,received;
  await ctx.route(/^https?:\/\//,async route=>{
   const u=new URL(route.request().url());
   if(u.origin!==origin)return route.abort();
@@ -95,9 +95,24 @@ async function testAdminInterface(browser, origin) {
     festivalFixture={...data,version:data.version+1};
     return route.fulfill({json:{festival:festivalFixture}});
    }
-   return route.fulfill({json:{planCatalog:[],subscriptions:[],invoices:[],qrCodes:[]}});
+   if(action==="manual-assign"){
+    assert.equal(data.planId,"starter");assert.equal(data.restaurantId,"browser-billing");
+    manualFixture={id:"browser-billing",billingMode:"manual",restaurantName:"Billing fixture",planName:"Basic",baseAmount:399,status:"pending",revision:1};
+    return route.fulfill({json:{status:"pending",revision:1}});
+   }
+   if(action==="manual-payment"){
+    assert.equal(data.confirmed,true);assert.equal(data.amountPaise,39900);assert.equal(data.revision,1);
+    received={reference:data.reference,note:data.note,action,planName:"Basic",paidOn:data.paidOn,amountPaise:39900,createdAt:new Date().toISOString()};
+    manualFixture={...manualFixture,status:"active",paymentStatus:"paid",revision:2,renewsOn:"2027-01-04"};
+    return route.fulfill({json:{status:"active",revision:2}});
+   }
+   if(action==="manual-history")return route.fulfill({json:{history:received?[received]:[]}});
+   const manualPlans=[{id:"starter",name:"Basic",amountPaise:39900,qrLimit:7,graceDays:0},
+     {id:"professional",name:"Standard",amountPaise:69900,qrLimit:11,graceDays:0},{id:"premium",name:"Premium",amountPaise:99900,qrLimit:null,graceDays:0}];
+   return route.fulfill({json:{planCatalog:[],subscriptions:manualFixture?[manualFixture]:[],invoices:[],qrCodes:[],manualPlans,
+     sandboxCheckout:false,renewals:received?[{restaurantId:"browser-billing",name:"Billing fixture",planName:"Basic",nextRenewal:"2027-01-04",kind:"upcoming",subscriptionStatus:"active"}]:[]}});
   }
-  return route.fulfill({json:{stats:{},restaurants:[],subscriptions:[],recentOrders:[],activityLogs:[]}});
+  return route.fulfill({json:{stats:{},restaurants:[{id:"browser-billing",name:"Billing fixture",status:"active"}],subscriptions:[],recentOrders:[],activityLogs:[]}});
  });
  const page=await ctx.newPage();
  const browserErrors=[];
@@ -124,6 +139,22 @@ async function testAdminInterface(browser, origin) {
  await page.locator("#saveFestival").click();
  await page.locator("#festivalMsg").filter({hasText:"Inactive festival saved."}).waitFor();
  assert.equal(festivalFixture.active,false);
+ await page.locator("#manualVenue").selectOption("browser-billing");
+ await page.locator("#manualTier").selectOption("starter");
+ await page.locator("#manualStart").fill("2026-12-04");
+ await page.locator("#saveManualBilling").click();
+ await page.locator("#manualSummary").filter({hasText:"Basic · pending"}).waitFor();
+ await page.locator("#manualAction").selectOption("manual-payment");
+ await page.locator("#manualAmount").fill("399");
+ await page.locator("#manualPaidOn").fill("2026-12-04");
+ await page.locator("#manualReference").fill("fixture-receipt");
+ await page.locator("#manualConfirmed").check();
+ await page.locator("#saveManualBilling").click();
+ await page.locator("#manualBillingMsg").filter({hasText:"Payment recorded. No charge was attempted."}).waitFor();
+ await page.locator("#manualRenewalRows").getByText("Upcoming within 7 days").waitFor();
+ await page.locator("#manualHistory").click();
+ await page.locator("#manualHistoryRows").getByText(/fixture-receipt/).waitFor();
+ assert.equal(await page.locator("#planForm").isVisible(),false);
  expired=true;
  await page.locator("#refresh").click();
  await page.locator("#secretMsg").filter({hasText:"Unlock the Super Admin Portal with your PIN."}).waitFor();
@@ -131,6 +162,7 @@ async function testAdminInterface(browser, origin) {
  assert.equal(await page.locator("#stats").innerText(),"");
  assert.equal(await page.locator("#festivalRows").innerText(),"");
  assert.equal(await page.locator("#festivalName").inputValue(),"");
+ assert.equal(await page.locator("#manualHistoryRows").innerText(),"");
  await page.locator("#adminSecretInput").fill(testPin);
  await page.locator("#unlockAdmin").click();
  await page.locator("#dashboard").waitFor();
@@ -142,7 +174,7 @@ async function testAdminInterface(browser, origin) {
  assert.ok(observed.filter(x=>x.sentPin).every(x=>x.action==="unlock-session"));
  assert.deepEqual(browserErrors,[]);
  await ctx.close();
- console.log("PASS synthetic admin browser: PIN used only to unlock; both data endpoints use session, expiry locks the screen, explicit sign-out revokes.");
+ console.log("PASS synthetic admin browser: manual payment entry and private history, renewal reminder, PIN used only to unlock; both data endpoints use session, expiry locks the screen, explicit sign-out revokes.");
 }
 
 async function run(){
@@ -388,6 +420,8 @@ async function run(){
   await db.collection("userProfiles").doc(second.uid).set({restaurantId:"recovery"});
   await page.locator("#retryWorkspace").click();
   await page.locator("#appView").waitFor();
+  await page.locator("#planOptions").getByText("Basic · Base plan",{exact:true}).waitFor();
+  assert.equal(await page.locator("#planOptions button").count(),0);
   assert.equal(await page.locator("#welcome").innerText(),"Recovery House");
   assert.equal(await page.locator("#retryWorkspace").count(),0);
   assert.equal(await page.locator("#menuDesign").inputValue(),"signature");

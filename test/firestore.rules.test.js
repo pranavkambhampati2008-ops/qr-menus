@@ -251,3 +251,29 @@ test("platform festival calendar cannot be read or edited directly by any browse
     await assertFails(setDoc(doc(db,path),{entries:{}}));
   }
 });
+
+test("manual plan boundaries block expired/scheduled guest access and cannot be edited directly",async()=>{
+  const venue="restaurants/manual-venue",now=Date.now();
+  await env.withSecurityRulesDisabled(async context=>{
+    const db=context.firestore();
+    await setDoc(doc(db,venue),{name:"Test manual",status:"active",ownerUid:"manual-owner",ownerVerifiedAt:Timestamp.now(),
+      subscriptionStatus:"active",billingMode:"manual",subscriptionStartsAt:Timestamp.fromMillis(now-60000),
+      subscriptionAccessUntil:Timestamp.fromMillis(now-1000)});
+    await setDoc(doc(db,venue+"/members/manual-owner"),{uid:"manual-owner",role:"owner"});
+    await setDoc(doc(db,venue+"/tables/01"),{tableId:"01",active:true});
+    await setDoc(doc(db,"subscriptions/manual-venue/manualHistory/test"),{note:"fixture"});
+  });
+  const owner=env.authenticatedContext("manual-owner").firestore();
+  await assertFails(getDoc(doc(guestDb(),venue+"/tables/01")));
+  await assertFails(getDoc(doc(owner,"subscriptions/manual-venue/manualHistory/test")));
+  await assertFails(setDoc(doc(owner,"manualSubscriptionPlans/starter"),{qrLimit:999}));
+  await assertFails(updateDoc(doc(owner,venue),{subscriptionAccessUntil:Timestamp.fromMillis(now+60000)}));
+  await env.withSecurityRulesDisabled(async context=>{
+    await updateDoc(doc(context.firestore(),venue),{subscriptionAccessUntil:Timestamp.fromMillis(now+60000)});
+  });
+  await assertSucceeds(getDoc(doc(guestDb(),venue+"/tables/01")));
+  await env.withSecurityRulesDisabled(async context=>{
+    await updateDoc(doc(context.firestore(),venue),{subscriptionStartsAt:Timestamp.fromMillis(now+10000),subscriptionAccessUntil:Timestamp.fromMillis(now+60000)});
+  });
+  await assertFails(getDoc(doc(guestDb(),venue+"/tables/01")));
+});
