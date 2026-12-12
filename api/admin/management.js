@@ -175,6 +175,6 @@ module.exports = async (req, res) => {
     return adminApi.send(res, 400, { error: "Unsupported management action." });
   } catch (error) {
     console.error("super_admin_management_error", error.message);
-    return adminApi.send(res, error.status || 500, { error: error.message || "Super Admin management request failed." });
+    return adminApi.send(res, error.status || 500, { error: error.status ? error.message : "Super Admin management request failed.", ...(error.code === "ADMIN_UNLOCK_REQUIRED" ? {code:error.code} : {}) });
   }
 };

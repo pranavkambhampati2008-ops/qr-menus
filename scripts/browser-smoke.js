@@ -17,7 +17,7 @@ if (!firestore || !auth || ![firestore,auth].every(h=>/^(127\.0\.0\.1|localhost)
 for(const name of ["RESEND_API_KEY","WHATSAPP_ACCESS_TOKEN","WHATSAPP_PHONE_NUMBER_ID","WHATSAPP_BILL_TEMPLATE_NAME","RAZORPAY_KEY_ID","RAZORPAY_KEY_SECRET"])delete process.env[name];
 admin.initializeApp({projectId});
 const db=admin.getFirestore();
-const handlers={"/api/orders":require("../api/orders"),"/api/service-requests":require("../api/service-requests"),"/api/bills/settle":require("../api/bills/settle"),"/api/billing/create-subscription":require("../api/billing/create-subscription")};
+const handlers={"/api/orders":require("../api/orders"),"/api/tables":require("../api/tables"),"/api/service-requests":require("../api/service-requests"),"/api/bills/settle":require("../api/bills/settle"),"/api/billing/create-subscription":require("../api/billing/create-subscription")};
 const safeStatic=/^\/(index\.html|restaurant-portal\.html|restaurant-portal\.js|restaurant-menu\.html|restaurant-menu\.js|staff\.html|customer-greetings\.js|greetings-portal\.js|firebase-config\.js|menu-designs\.css|hotel-portal\.css|admin\.html|admin\.js|admin-sw\.js|admin-icon\.svg|admin\.webmanifest|control-room\.css)$/;
 const server=http.createServer(async(req,res)=>{
  try{
@@ -48,6 +48,76 @@ const server=http.createServer(async(req,res)=>{
   }else res.end(await fs.readFile(path.join(root,url.pathname.slice(1))));
  }catch(e){res.statusCode=500;res.end(JSON.stringify({error:e.message}));}
 });
+
+async function testAdminInterface(browser, origin) {
+ const ctx=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:"block"});
+ const testPin="01234567890123";
+ const {ADMIN_EMAIL}=require("../lib/admin-auth");
+ await ctx.addInitScript(ownerEmail=>{
+  const account={uid:"browser-admin-fixture",email:ownerEmail,emailVerified:true,getIdToken:async()=>"local-browser-token"};
+  const callbacks=[];
+  const auth={currentUser:account,onAuthStateChanged(fn){callbacks.push(fn);queueMicrotask(()=>fn(this.currentUser));},
+   async signOut(){this.currentUser=null;callbacks.forEach(fn=>fn(null));}};
+  function authProvider(){return auth;}
+  authProvider.GoogleAuthProvider=class{setCustomParameters(){}};
+  window.firebase={auth:authProvider,initializeApp(){}};
+ },ADMIN_EMAIL);
+ let issued=0,expired=false,revoked=false,activeToken,managementSeen=false;
+ const observed=[];
+ await ctx.route(/^https?:\/\//,async route=>{
+  const u=new URL(route.request().url());
+  if(u.origin!==origin)return route.abort();
+  if(u.pathname==="/api/orders"&&u.searchParams.has("publicConfig")){
+   return route.fulfill({contentType:"application/javascript",body:"window.FIREBASE_CONFIG={apiKey:'synthetic-browser-fixture'};"});
+  }
+  if(u.pathname!=="/api/admin"&&u.pathname!=="/api/admin/management")return route.continue();
+  const data=route.request().postDataJSON?.(), action=data?.action, headers=route.request().headers();
+  observed.push({action,hasPinHeader:Object.keys(headers).some(k=>k.toLowerCase()==="x-admin-secret"),
+   sentPin:Object.hasOwn(data||{},"pin")});
+  if(action==="pin-status")return route.fulfill({json:{configured:true}});
+  if(action==="unlock-session"){
+   if(data.pin!==testPin)return route.fulfill({status:403,json:{error:"PIN not accepted"}});
+   activeToken=(++issued===1?"A":"B").repeat(43);expired=false;
+   return route.fulfill({json:{sessionToken:activeToken,expiresAtMs:Date.now()+3600000,idleMs:900000}});
+  }
+  if(headers["x-admin-session"]!==activeToken||expired){
+   return route.fulfill({status:401,json:{code:"ADMIN_UNLOCK_REQUIRED",error:"Unlock the Super Admin Portal with your PIN."}});
+  }
+  if(action==="end-session"){revoked=true;return route.fulfill({json:{success:true}});}
+  if(u.pathname==="/api/admin/management"){
+   managementSeen=true;
+   return route.fulfill({json:{planCatalog:[],subscriptions:[],invoices:[],qrCodes:[]}});
+  }
+  return route.fulfill({json:{stats:{},restaurants:[],subscriptions:[],recentOrders:[],activityLogs:[]}});
+ });
+ const page=await ctx.newPage();
+ const browserErrors=[];
+ page.on("pageerror",error=>browserErrors.push(error.message));
+ await page.goto(origin+"/admin.html");
+ await page.locator("#adminSecretInput").waitFor();
+ await page.locator("#adminSecretInput").fill(testPin);
+ await page.locator("#unlockAdmin").click();
+ await page.locator("#dashboard").waitFor();
+ await page.getByText("No subscription records.",{exact:true}).waitFor();
+ assert.equal(managementSeen,true);
+ expired=true;
+ await page.locator("#refresh").click();
+ await page.locator("#secretMsg").filter({hasText:"Unlock the Super Admin Portal with your PIN."}).waitFor();
+ assert.equal(await page.locator("#dashboard").isVisible(),false);
+ assert.equal(await page.locator("#stats").innerText(),"");
+ await page.locator("#adminSecretInput").fill(testPin);
+ await page.locator("#unlockAdmin").click();
+ await page.locator("#dashboard").waitFor();
+ await page.locator("#signOut").click();
+ await page.locator("#loginPanel").waitFor();
+ assert.equal(revoked,true);
+ assert.equal(observed.some(x=>x.hasPinHeader),false);
+ assert.equal(observed.filter(x=>x.sentPin).length,2);
+ assert.ok(observed.filter(x=>x.sentPin).every(x=>x.action==="unlock-session"));
+ assert.deepEqual(browserErrors,[]);
+ await ctx.close();
+ console.log("PASS synthetic admin browser: PIN used only to unlock; both data endpoints use session, expiry locks the screen, explicit sign-out revokes.");
+}
 
 async function run(){
  const venue=db.doc("restaurants/browsersmoke");
@@ -222,6 +292,30 @@ async function run(){
   assert.equal(await page.locator("#welcome").innerText(),"Recovery House");
   assert.equal(await page.locator("#userLabel").innerText(),"recovery@qrmenus.example");
   console.log("PASS workspace session: signup persistence, explicit logout clears tenant state, missing workspace preserves login, retry recovers, second tenant survives reload.");
+  async function manageTables(body){
+   return page.evaluate(async body=>{
+    const token=await firebase.auth().currentUser.getIdToken();
+    const response=await fetch("/api/tables",{method:"POST",headers:{
+     "Content-Type":"application/json","Authorization":"Bearer "+token
+    },body:JSON.stringify(body)});
+    return {status:response.status,body:await response.json()};
+   },body);
+  }
+  const register={action:"register",tableNumbers:[2]};
+  assert.equal((await manageTables(register)).status,402);
+  await recoveryVenue.update({status:"active",subscriptionStatus:"active",ownerVerifiedAt:admin.Timestamp.now()});
+  const initialTable=await manageTables(register);
+  assert.equal(initialTable.status,200);
+  assert.equal(initialTable.body.created,1);
+  assert.equal((await manageTables(register)).body.created,0);
+  assert.equal((await manageTables({action:"setActive",tableId:"02",active:true})).body.activeCount,1);
+  await recoveryVenue.update({status:"suspended"});
+  assert.equal((await manageTables({action:"register",tableNumbers:[3]})).status,402);
+  const deactivate={action:"setActive",tableId:"02",active:false};
+  assert.equal((await manageTables(deactivate)).body.activeCount,0);
+  assert.equal((await manageTables(deactivate)).body.activeCount,0);
+  console.log("PASS tenant table entitlements: registration and activation are server-checked, IDs remain stable, and repeat deactivation is harmless.");
+  await testAdminInterface(browser, origin);
   assert.deepEqual(pageErrors,[]);
   console.log("PASS local Chromium: three guest designs, Base watermark, Premium watermark removal, keyboard cart, stale price review, idempotent order, receipt reload, counter bill, staff settlement, pending owner signup, and persisted hotel menu design.");
  }finally{await browser.close();}

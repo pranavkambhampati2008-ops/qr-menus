@@ -1,6 +1,7 @@
 "use strict";
 const admin=require("../lib/firebase-admin");
 const crypto=require("node:crypto");
+const {hasVenueEntitlement}=require("../lib/pilot-access");
 function database(){
  if(!admin.getApps().length){
   if(process.env.FIRESTORE_EMULATOR_HOST)admin.initializeApp({projectId:process.env.GCLOUD_PROJECT||"demo-qr-menus-rules"});
@@ -10,6 +11,9 @@ function database(){
 }
 function send(res,status,body){res.status(status).setHeader("Content-Type","application/json");res.setHeader("Cache-Control","no-store");res.end(JSON.stringify(body));}
 function fail(message,status=400){return Object.assign(new Error(message),{status});}
+function requireVenueEntitlement(venue){
+ if(!hasVenueEntitlement(venue))throw fail("This restaurant needs approval and an active subscription before it can grant team access.",402);
+}
 function digest(value){return crypto.createHash("sha256").update(value).digest("hex");}
 module.exports=async(req,res)=>{
  if(req.method!=="POST")return send(res,405,{error:"Method not allowed"});
@@ -26,17 +30,18 @@ module.exports=async(req,res)=>{
    const invite=inviteSnap.data(),restaurantId=invite.restaurantId;
    if(String(actor.email).toLowerCase()!==String(invite.email).toLowerCase())return send(res,403,{error:"Sign in with the exact email address this invitation was sent to."});
    if(!invite.expiresAt||invite.expiresAt.toMillis()<=Date.now())return send(res,410,{error:"This invitation has expired. Ask the restaurant owner for a new link."});
-   const profileRef=db.doc("userProfiles/"+actor.uid),memberRef=db.doc("restaurants/"+restaurantId+"/members/"+actor.uid);
-   const [profile,member]=await Promise.all([profileRef.get(),memberRef.get()]);
+   const venueRef=db.doc("restaurants/"+restaurantId),profileRef=db.doc("userProfiles/"+actor.uid),memberRef=venueRef.collection("members").doc(actor.uid);
+   const [profile,member,venue]=await Promise.all([profileRef.get(),memberRef.get(),venueRef.get()]);
+   requireVenueEntitlement(venue.data());
    if(profile.exists&&profile.data().restaurantId!==restaurantId)return send(res,409,{error:"This account is already linked to another restaurant."});
    if(member.exists)return send(res,409,{error:"This account is already a member of the restaurant."});
-   const claims=actor;
    const authUser=await admin.getAuth().getUser(actor.uid),previousClaims=authUser.customClaims||{};
    if(previousClaims.restaurantId&&previousClaims.restaurantId!==restaurantId)return send(res,409,{error:"This account is already assigned to another restaurant."});
    await admin.getAuth().setCustomUserClaims(actor.uid,{...previousClaims,staff:true,restaurantId});
    try{
     await db.runTransaction(async tx=>{
-     const [freshInvite,freshProfile,freshMember]=await Promise.all([tx.get(inviteRef),tx.get(profileRef),tx.get(memberRef)]);
+     const [freshInvite,freshProfile,freshMember,freshVenue]=await Promise.all([tx.get(inviteRef),tx.get(profileRef),tx.get(memberRef),tx.get(venueRef)]);
+     requireVenueEntitlement(freshVenue.data());
      if(!freshInvite.exists)throw fail("This invitation has already been used.",409);
      if(freshInvite.data().expiresAt.toMillis()<=Date.now())throw fail("This invitation has expired.",410);
      if(freshInvite.data().email.toLowerCase()!==String(actor.email).toLowerCase())throw fail("Invitation email does not match this account.",403);
@@ -59,6 +64,7 @@ module.exports=async(req,res)=>{
   if(!ownerSnap.exists||ownerSnap.data().role!=="owner")return send(res,403,{error:"Only the restaurant owner can manage team access."});
 
   if(body.action==="invite"){
+   requireVenueEntitlement((await restaurantRef.get()).data());
    const email=String(body.email||"").trim().toLowerCase(),displayName=String(body.displayName||"").trim().slice(0,80),role=body.role;
    if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||!["manager","staff"].includes(role))return send(res,400,{error:"Enter a valid email and choose Manager or Staff."});
    const existingUsers=await admin.getAuth().getUserByEmail(email).catch(error=>error.code==="auth/user-not-found"?null:Promise.reject(error));
@@ -70,7 +76,10 @@ module.exports=async(req,res)=>{
     if(await restaurantRef.collection("members").doc(existingUsers.uid).get().then(s=>s.exists))return send(res,409,{error:"This person is already on your team."});
    }
    const token=crypto.randomBytes(32).toString("base64url"),inviteRef=db.doc("teamInvites/"+digest(token));
-   await inviteRef.create({restaurantId,email,displayName,role,createdBy:actor.uid,status:"pending",createdAt:admin.FieldValue.serverTimestamp(),expiresAt:admin.Timestamp.fromMillis(Date.now()+7*24*60*60*1000)});
+   await db.runTransaction(async tx=>{
+    requireVenueEntitlement((await tx.get(restaurantRef)).data());
+    tx.create(inviteRef,{restaurantId,email,displayName,role,createdBy:actor.uid,status:"pending",createdAt:admin.FieldValue.serverTimestamp(),expiresAt:admin.Timestamp.fromMillis(Date.now()+7*24*60*60*1000)});
+   });
    const base=String(process.env.APP_BASE_URL||"https://qr-menus-private-preview.vercel.app").replace(/\/$/,"");
    return send(res,200,{success:true,email,role,expiresInDays:7,inviteUrl:base+"/staff-join.html?invite="+encodeURIComponent(token)+"&email="+encodeURIComponent(email)});
   }
@@ -82,7 +91,7 @@ module.exports=async(req,res)=>{
   const target=await admin.getAuth().getUser(uid),claims=target.customClaims||{};
   if(body.action==="set-role"){
    if(!["manager","staff"].includes(body.role))return send(res,400,{error:"Role must be Manager or Staff."});
-   await db.runTransaction(async tx=>{const fresh=await tx.get(memberRef);if(!fresh.exists||fresh.data().role==="owner")throw fail("Team member not found.",404);tx.update(memberRef,{role:body.role,updatedAt:admin.FieldValue.serverTimestamp(),updatedBy:actor.uid});});
+   await db.runTransaction(async tx=>{const [fresh,venue]=await Promise.all([tx.get(memberRef),tx.get(restaurantRef)]);requireVenueEntitlement(venue.data());if(!fresh.exists||fresh.data().role==="owner")throw fail("Team member not found.",404);tx.update(memberRef,{role:body.role,updatedAt:admin.FieldValue.serverTimestamp(),updatedBy:actor.uid});});
    await admin.getAuth().setCustomUserClaims(uid,{...claims,staff:true,restaurantId});
    return send(res,200,{success:true,uid,role:body.role,message:"Role updated. The member must sign in again."});
   }

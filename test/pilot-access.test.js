@@ -1,7 +1,7 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { acceptsGuests, lookupVerifiedOwner } = require("../lib/pilot-access");
+const { acceptsGuests, hasVenueEntitlement, lookupVerifiedOwner } = require("../lib/pilot-access");
 const { clientAddress, limiterKey } = require("../lib/guest-controls");
 
 test("only a verified, subscribed and active restaurant is open to guests", () => {
@@ -9,6 +9,15 @@ test("only a verified, subscribed and active restaurant is open to guests", () =
   assert.equal(acceptsGuests(verified), true);
   assert.equal(acceptsGuests({ ...verified, ownerVerifiedAt: null }), false);
   assert.equal(acceptsGuests({ ...verified, subscriptionStatus: "inactive" }), false);
+});
+test("only an approved venue with explicit active subscription may add operations", () => {
+  assert.equal(hasVenueEntitlement({status:"active",subscriptionStatus:"active"}),true);
+  assert.equal(hasVenueEntitlement({status:"paused",subscriptionStatus:"active"}),true);
+  for (const status of ["pending","suspended","archived"]) {
+    assert.equal(hasVenueEntitlement({status,subscriptionStatus:"active"}),false);
+  }
+  assert.equal(hasVenueEntitlement({status:"active"}),false);
+  assert.equal(hasVenueEntitlement({status:"active",subscriptionStatus:"past_due"}),false);
 });
 test("owner approval reads Firebase Auth and requires an enabled verified account", async () => {
   const good = { uid: "owner1", email: "owner1@example.com", emailVerified: true };

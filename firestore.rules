@@ -16,7 +16,8 @@ service cloud.firestore {
     }
     function hasActiveSubscription(rid) {
       let restaurant = get(/databases/$(database)/documents/restaurants/$(rid)).data;
-      return !('subscriptionStatus' in restaurant) || restaurant.subscriptionStatus == 'active';
+      return restaurant.status in ['active', 'paused']
+        && restaurant.subscriptionStatus == 'active';
     }
     function restaurantPath(rid) {
       return /databases/$(database)/documents/restaurants/$(rid);
@@ -117,7 +118,8 @@ service cloud.firestore {
           && resource.data.role != 'owner'
           && request.resource.data.role in ['manager', 'staff']
           && request.resource.data.uid == resource.data.uid;
-        allow delete: if isOwner(rid) && hasActiveSubscription(rid) && resource.data.role != 'owner';
+        // Revoking access is safe even after subscription or venue suspension.
+        allow delete: if isOwner(rid) && resource.data.role != 'owner';
       }
 
       match /tables/{tableId} {

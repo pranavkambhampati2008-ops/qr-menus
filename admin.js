@@ -2,7 +2,7 @@
 "use strict";
 const $ = id => document.getElementById(id);
 const ADMIN_EMAIL = "pranavkambhampati2008@gmail.com";
-let auth, user, adminSecret = "", latestData, managementData;
+let auth, user, adminSession = "", adminTimer, adminExpires, adminIdle, authEpoch=0, signingOut=false, latestData, managementData;
 
 if (!window.FIREBASE_CONFIG) {
   $("loginMsg").textContent = "Firebase configuration is missing.";
@@ -30,23 +30,67 @@ async function signIn() {
   }
 }
 $("googleSignIn").onclick = signIn;
-$("signOut").onclick = () => {
-  adminSecret = "";
-  auth.signOut();
+let adminDeadline = 0;
+function clearAdminWorkspace() {
+  adminSession = "";
+  adminDeadline = 0;
+  clearTimeout(adminTimer);
+  latestData = undefined;
+  managementData = undefined;
+  ["stats", "restaurantRows", "subscriptionRows", "planCatalogRows", "managedSubscriptionRows", "invoiceRows", "qrRows", "orderRows", "activityRows"].forEach(id => $(id).replaceChildren());
+  if ($("restaurantEditor").open) $("restaurantEditor").close();
+  $("restaurantEditorForm").reset();
+  $("adminSecretInput").value = "";
+  $("newAdminPin").value = "";
+  $("confirmAdminPin").value = "";
+}
+function lockAdmin(text) {
+  clearAdminWorkspace();
+  show(auth.currentUser ? "secretPanel" : "loginPanel");
+  msg(auth.currentUser ? "secretMsg" : "loginMsg", text);
+}
+function setSessionTimer() {
+  clearTimeout(adminTimer);
+  if (!adminSession) return;
+  adminDeadline = Math.min(adminExpires, Date.now() + adminIdle);
+  adminTimer = setTimeout(() => lockAdmin("Session expired. Enter your PIN to unlock again."),
+    Math.max(0, adminDeadline - Date.now()));
+}
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && adminSession && Date.now() >= adminDeadline) lockAdmin("Session expired. Enter your PIN to unlock again.");
+});
+
+$("signOut").onclick = async () => {
+  const button = $("signOut");
+  if(signingOut)return;
+  signingOut=true; ++authEpoch; button.disabled = true;
+  const account = auth.currentUser, session = adminSession;
+  // Clear the browser immediately even if the network is unavailable.
+  lockAdmin("Signing out…");
+  try {
+    if (account && session) {
+      try {
+        const token = await account.getIdToken();
+        const timeout = new AbortController();
+        const timer = setTimeout(() => timeout.abort(), 3000);
+        try {
+          await fetch("/api/admin", {method:"POST",cache:"no-store",signal:timeout.signal,
+            headers:{Authorization:"Bearer "+token,"Content-Type":"application/json","X-Admin-Session":session},
+            body:JSON.stringify({action:"end-session"})});
+        } finally { clearTimeout(timer); }
+      } catch { /* The server's short expiry remains in force. */ }
+    }
+    await auth.signOut();
+  } catch { msg("secretMsg", "Sign-out did not finish. Try again."); }
+  finally { signingOut=false; button.disabled = false; }
 };
 
 auth.onAuthStateChanged(async currentUser => {
+  const epoch = ++authEpoch;
+  clearAdminWorkspace();
   user = currentUser;
+  const current = () => epoch === authEpoch && auth.currentUser?.uid === currentUser?.uid;
   if (!currentUser) {
-    adminSecret = "";
-    latestData = undefined;
-    managementData = undefined;
-    ["stats", "restaurantRows", "subscriptionRows", "planCatalogRows", "managedSubscriptionRows", "invoiceRows", "qrRows", "orderRows", "activityRows"].forEach(id => $(id).replaceChildren());
-    if ($("restaurantEditor").open) $("restaurantEditor").close();
-    $("restaurantEditorForm").reset();
-    $("adminSecretInput").value = "";
-    $("newAdminPin").value = "";
-    $("confirmAdminPin").value = "";
     show("loginPanel");
     $("signOut").classList.add("hidden");
     $("adminIdentity").textContent = "Private control centre";
@@ -55,13 +99,14 @@ auth.onAuthStateChanged(async currentUser => {
   $("signOut").classList.remove("hidden");
   if ((currentUser.email || "").toLowerCase() !== ADMIN_EMAIL || !currentUser.emailVerified) {
     msg("loginMsg", "This Google account is not the authorised administrator.");
-    await auth.signOut();
+    if (current()) await auth.signOut();
     return;
   }
   $("adminIdentity").textContent = currentUser.email;
   show("secretPanel");
   try {
     const status = await api("POST", { action: "pin-status" });
+    if (!current()) return;
     if (status.configured) {
       show("secretPanel");
       msg("secretMsg", "Google account verified. Enter your administrator PIN.");
@@ -70,60 +115,92 @@ auth.onAuthStateChanged(async currentUser => {
       msg("pinSetupMsg", "First-time setup: create your private administrator PIN.");
     }
   } catch (error) {
+    if (!current()) return;
     show("secretPanel");
     msg("secretMsg", error.message);
   }
 });
 
+async function unlockWithPin(pin) {
+  if(signingOut)return;
+  const epoch = authEpoch, account = auth.currentUser;
+  const result = await api("POST", { action: "unlock-session", pin });
+  if (epoch !== authEpoch || auth.currentUser?.uid !== account?.uid) return;
+  if (!/^[A-Za-z0-9_-]{43}$/.test(result.sessionToken || "") ||
+      !Number.isSafeInteger(result.expiresAtMs) || !Number.isSafeInteger(result.idleMs)) {
+    throw new Error("The secure admin session could not be created.");
+  }
+  adminSession = result.sessionToken;
+  adminExpires = result.expiresAtMs;
+  adminIdle = result.idleMs;
+  setSessionTimer();
+  await loadDashboard();
+}
 $("createAdminPin").onclick = async () => {
+  if(signingOut)return;
   const pin = $("newAdminPin").value;
   const confirmPin = $("confirmAdminPin").value;
   if (!/^\d{14}$/.test(pin)) { msg("pinSetupMsg", "Choose a 14-digit numeric PIN."); return; }
   if (pin !== confirmPin) { msg("pinSetupMsg", "The PIN entries do not match."); return; }
+  $("newAdminPin").value = ""; $("confirmAdminPin").value = "";
   $("createAdminPin").disabled = true;
+  const epoch = authEpoch;
   msg("pinSetupMsg", "Securing your PIN…");
   try {
     await api("POST", { action: "setup-pin", pin });
-    adminSecret = pin;
-    $("newAdminPin").value = ""; $("confirmAdminPin").value = "";
-    await loadDashboard();
-  } catch (error) { msg("pinSetupMsg", error.message); }
-  finally { $("createAdminPin").disabled = false; }
+    if (epoch !== authEpoch) return;
+    show("secretPanel");
+    await unlockWithPin(pin);
+  } catch (error) {
+    if (epoch === authEpoch) {
+      const panel = $("pinSetupPanel").classList.contains("hidden") ? "secretMsg" : "pinSetupMsg";
+      msg(panel, error.message);
+    }
+  } finally { $("createAdminPin").disabled = false; }
 };
 $("unlockAdmin").onclick = async () => {
+  if(signingOut)return;
   const candidate = $("adminSecretInput").value.trim();
   if (!/^\d{14}$/.test(candidate)) {
     msg("secretMsg", "Enter your 14-digit administrator PIN.");
     return;
   }
-  adminSecret = candidate;
   $("adminSecretInput").value = "";
   $("unlockAdmin").disabled = true;
+  const epoch = authEpoch;
   msg("secretMsg", "Checking your PIN…");
-  try {
-    await auth.currentUser.getIdToken(true);
-    await loadDashboard();
-  } catch (error) {
-    adminSecret = "";
-    show("secretPanel");
-    msg("secretMsg", error.message);
-  } finally { $("unlockAdmin").disabled = false; }
+  try { await unlockWithPin(candidate); }
+  catch (error) { if (epoch === authEpoch) lockAdmin(error.message); }
+  finally { $("unlockAdmin").disabled = false; }
 };
 $("adminSecretInput").addEventListener("keydown", event => {
   if (event.key === "Enter") $("unlockAdmin").click();
 });
 
-async function api(method = "GET", body) {
-  const token = await auth.currentUser.getIdToken();
-  const response = await fetch("/api/admin", {
-    method,
-    headers: { Authorization: "Bearer " + token, "Content-Type": "application/json", "X-Admin-Secret": adminSecret },
+async function adminRequest(path, method, body) {
+  const account = auth.currentUser, session = adminSession, epoch = authEpoch;
+  if (!account) throw new Error("Sign in with Google first.");
+  const token = await account.getIdToken();
+  if (epoch !== authEpoch || auth.currentUser?.uid !== account.uid) throw new Error("The signed-in account changed.");
+  const response = await fetch(path, {
+    method, headers: { Authorization: "Bearer " + token, "Content-Type": "application/json",
+      ...(session ? {"X-Admin-Session": session} : {}) },
     body: body ? JSON.stringify(body) : undefined,
     cache: "no-store"
   });
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.error || "Admin request failed.");
+  if (epoch !== authEpoch || auth.currentUser?.uid !== account.uid || session !== adminSession) throw new Error("The admin session changed.");
+  if (!response.ok) {
+    if (data.code === "ADMIN_UNLOCK_REQUIRED" || (session && response.status === 401)) {
+      lockAdmin(data.error || "Session expired. Enter your PIN to unlock again.");
+    }
+    throw new Error(data.error || "Admin request failed.");
+  }
+  if (session) setSessionTimer();
   return data;
+}
+function api(method = "GET", body) {
+  return adminRequest("/api/admin", method, body);
 }
 function date(value) {
   if (!value) return "—";
@@ -160,7 +237,7 @@ async function loadDashboard() {
   const session = auth.currentUser;
   msg("restaurantMsg", "Loading platform data…");
   const data = await api();
-  if (!session || auth.currentUser?.uid !== session.uid || !adminSecret) return;
+  if (!session || auth.currentUser?.uid !== session.uid || !adminSession) return;
   latestData = data;
   renderStats(latestData.stats);
   renderRestaurants();
@@ -319,22 +396,13 @@ function renderSubscriptions() {
   });
   if (!latestData.subscriptions.length) emptyRow($("subscriptionRows"), "No subscription records yet.");
 }
-async function managementApi(body) {
-  const token = await auth.currentUser.getIdToken();
-  const response = await fetch("/api/admin/management", {
-    method: body ? "POST" : "GET",
-    headers: { Authorization: "Bearer " + token, "Content-Type": "application/json", "X-Admin-Secret": adminSecret },
-    body: body ? JSON.stringify(body) : undefined,
-    cache: "no-store"
-  });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.error || "Management request failed.");
-  return data;
+function managementApi(body) {
+  return adminRequest("/api/admin/management", body ? "POST" : "GET", body);
 }
 async function loadManagement() {
   const session = auth.currentUser;
   const data = await managementApi();
-  if (!session || auth.currentUser?.uid !== session.uid || !adminSecret) return;
+  if (!session || auth.currentUser?.uid !== session.uid || !adminSession) return;
   managementData = data;
   renderPlanCatalog();
   renderManagedSubscriptions();
@@ -523,7 +591,7 @@ function renderActivityLogs() {
 $("search").addEventListener("input", () => { if (latestData) renderRestaurants(); });
 $("refresh").onclick = async () => {
   try { await loadDashboard(); }
-  catch (error) { msg("restaurantMsg", error.message); }
+  catch (error) { if(adminSession)msg("restaurantMsg", error.message); }
 };
 const navLinks = Array.from(document.querySelectorAll(".nav-links a"));
 function syncDashboardNavigation() {

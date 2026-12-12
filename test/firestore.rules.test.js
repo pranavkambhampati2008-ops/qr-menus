@@ -3,7 +3,7 @@ const { after, before, test } = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const { initializeTestEnvironment, assertSucceeds, assertFails } = require("@firebase/rules-unit-testing");
-const { doc, getDoc, setDoc, updateDoc, writeBatch, Timestamp } = require("firebase/firestore");
+const { doc, getDoc, setDoc, updateDoc, deleteDoc, writeBatch, Timestamp } = require("firebase/firestore");
 
 let env;
 const projectId = "demo-qr-menus-rules";
@@ -168,4 +168,25 @@ test("private restaurant identity is member-only while the eligible table stays 
   await assertFails(getDoc(doc(guestDb(),"restaurants/r1")));
   await assertSucceeds(getDoc(doc(ownerDb(),"restaurants/r1")));
   await assertSucceeds(getDoc(doc(guestDb(),"restaurants/r1/tables/01")));
+});
+
+
+test("suspended and unentitled legacy venues cannot add access while owners may remove it", async () => {
+  await env.withSecurityRulesDisabled(async c => {
+    const db=c.firestore();
+    for(const [id,fields] of [
+      ["access-suspended",{status:"suspended",subscriptionStatus:"active"}],
+      ["access-legacy",{status:"active"}]
+    ]){
+      await setDoc(doc(db,"restaurants/"+id),{...fields,name:"Fixture",ownerUid:"access-owner"});
+      await setDoc(doc(db,"restaurants/"+id+"/members/access-owner"),{uid:"access-owner",role:"owner"});
+      await setDoc(doc(db,"restaurants/"+id+"/members/staff-access"),{uid:"staff-access",role:"staff",email:"fixture@example.test"});
+    }
+  });
+  const owner=env.authenticatedContext("access-owner").firestore();
+  for(const id of ["access-suspended","access-legacy"]){
+    const member=doc(owner,"restaurants/"+id+"/members/staff-access");
+    await assertFails(updateDoc(member,{role:"manager"}));
+    await assertSucceeds(deleteDoc(member));
+  }
 });

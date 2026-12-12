@@ -6,6 +6,7 @@ const { promisify } = require("node:util");
 const scrypt = promisify(crypto.scrypt);
 const { isSuperAdminToken } = require("../lib/admin-auth");
 const { lookupVerifiedOwner } = require("../lib/pilot-access");
+const { issueSession, verifySession, endSession } = require("../lib/admin-unlock-session");
 
 const isValidRestaurantEmail = value => typeof value === "string" && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 
@@ -28,7 +29,14 @@ async function verifyIdentity(req) {
   db();
   const header = req.headers?.authorization || "";
   if (!header.startsWith("Bearer ")) throw Object.assign(new Error("Sign in with the authorised Google account."), { status: 401 });
-  const token = await admin.getAuth().verifyIdToken(header.slice(7), true);
+  let token;
+  try { token = await admin.getAuth().verifyIdToken(header.slice(7), true); }
+  catch (error) {
+    if (["auth/argument-error","auth/invalid-id-token","auth/id-token-expired","auth/id-token-revoked","auth/user-disabled"].includes(error.code)) {
+      throw Object.assign(new Error("Sign in with the authorised Google account again."), { status: 401 });
+    }
+    throw error;
+  }
   if (!isSuperAdminToken(token)) throw Object.assign(new Error("This Google account is not authorised for the Super Admin Portal."), { status: 403 });
   return token;
 }
@@ -81,14 +89,11 @@ function send(res, status, body) {
   res.setHeader("Cache-Control", "no-store, max-age=0");
   res.end(JSON.stringify(body));
 }
-async function requireAdmin(req) {
-  db(); // Initialise the Admin SDK before verifying the Firebase ID token.
-  const header = req.headers?.authorization || "";
-  if (!header.startsWith("Bearer ")) throw Object.assign(new Error("Sign in with the authorised Google account."), { status: 401 });
-  const token = await admin.getAuth().verifyIdToken(header.slice(7), true);
-  if (!isSuperAdminToken(token)) throw Object.assign(new Error("This Google account is not authorised for the Super Admin Portal."), { status: 403 });
-  const suppliedSecret = req.headers?.["x-admin-secret"] || "";
-  const store = db();
+async function requireAdmin(req, verifiedIdentity) {
+  const token = verifiedIdentity || await verifyIdentity(req);
+  return verifySession(db(), token, req.headers?.["x-admin-session"]);
+}
+async function unlockAdmin(store, token, suppliedSecret) {
   const attemptRef = store.collection("adminSecretAttempts").doc(token.uid);
   const nowMs = Date.now();
   const attemptSnap = await attemptRef.get();
@@ -96,35 +101,27 @@ async function requireAdmin(req) {
   const blockedUntil = attemptData.blockedUntil?.toMillis?.() || 0;
   if (blockedUntil > nowMs) throw Object.assign(new Error("Too many incorrect PIN attempts. Try again later."), { status: 429 });
   const secretValid = await verifyAdminSecret(suppliedSecret, store);
-  if (!secretValid) {
-    await store.runTransaction(async tx => {
-      const snap = await tx.get(attemptRef);
-      const data = snap.exists ? snap.data() : {};
-      const windowStart = data.windowStartedAt?.toMillis?.() || 0;
-      const inWindow = windowStart && nowMs - windowStart < 15 * 60 * 1000;
-      const failures = (inWindow ? Number(data.failures || 0) : 0) + 1;
-      tx.set(attemptRef, {
-        failures,
-        windowStartedAt: inWindow ? data.windowStartedAt : admin.Timestamp.fromMillis(nowMs),
-        blockedUntil: failures >= 5 ? admin.Timestamp.fromMillis(nowMs + 15 * 60 * 1000) : null,
-        updatedAt: stamp()
-      });
+  const outcome = await store.runTransaction(async tx => {
+    const snap = await tx.get(attemptRef), data = snap.data() || {}, now = Date.now();
+    if ((data.blockedUntil?.toMillis?.() || 0) > now) return "locked";
+    if (secretValid) {
+      if (snap.exists) tx.delete(attemptRef);
+      return "ok";
+    }
+    const windowStart = data.windowStartedAt?.toMillis?.() || 0;
+    const inWindow = windowStart > 0 && now - windowStart < 15 * 60_000;
+    const failures = (inWindow ? Number(data.failures || 0) : 0) + 1;
+    tx.set(attemptRef, {
+      failures,
+      windowStartedAt: inWindow ? data.windowStartedAt : admin.Timestamp.fromMillis(now),
+      blockedUntil: failures >= 5 ? admin.Timestamp.fromMillis(now + 15 * 60_000) : null,
+      updatedAt: stamp()
     });
-    throw Object.assign(new Error("Administrator PIN is missing or incorrect."), { status: 403 });
-  }
-  if (attemptSnap.exists) await attemptRef.delete();
-  const sessionRef = store.collection("adminSessions").doc(token.uid + "_" + token.auth_time);
-  await store.runTransaction(async tx => {
-    const session = await tx.get(sessionRef);
-    const now = Date.now();
-    tx.set(sessionRef, {
-      uid: token.uid, email: token.email,
-      authTime: token.auth_time,
-      lastSeen: admin.Timestamp.fromMillis(now),
-      updatedAt: admin.FieldValue.serverTimestamp()
-    }, { merge: true });
+    return failures >= 5 ? "locked" : "failed";
   });
-  return token;
+  if (outcome === "locked") throw Object.assign(new Error("Too many incorrect PIN attempts. Try again later."), { status: 429 });
+  if (outcome !== "ok") throw Object.assign(new Error("Administrator PIN is missing or incorrect."), { status: 403 });
+  return issueSession(store, token);
 }
 const stamp = () => admin.FieldValue.serverTimestamp();
 async function snapshotRows(query) {
@@ -140,7 +137,14 @@ module.exports = async (req, res) => {
       req.adminToken = identityToken;
       return await handlePinSetup(req, res, store);
     }
-    const token = await requireAdmin(req);
+    if (req.method === "POST" && req.body?.action === "unlock-session") {
+      return send(res, 200, await unlockAdmin(store, identityToken, req.body.pin));
+    }
+    if (req.method === "POST" && req.body?.action === "end-session") {
+      await endSession(store, identityToken, req.headers?.["x-admin-session"]);
+      return send(res, 200, { success: true });
+    }
+    const token = await requireAdmin(req, identityToken);
     if (req.method === "GET") {
       const [restaurants, subscriptions, invoices, orders, tables, activityLogs] = await Promise.all([
         snapshotRows(store.collection("restaurants")),
@@ -301,7 +305,7 @@ module.exports = async (req, res) => {
     return send(res, 200, { success: true, ...outcome });
   } catch (error) {
     console.error("super_admin_api_error", error.message);
-    return send(res, error.status || (error.code === "auth/id-token-revoked" ? 401 : 500), { error: error.message || "Super Admin request failed." });
+    return send(res, error.status || (error.code === "auth/id-token-revoked" ? 401 : 500), { error: error.status ? error.message : "Super Admin request failed.", ...(error.code === "ADMIN_UNLOCK_REQUIRED" ? { code: error.code } : {}) });
   }
 };
 

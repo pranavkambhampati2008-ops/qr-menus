@@ -1,5 +1,6 @@
 "use strict";
 const admin=require("../lib/firebase-admin");
+const {hasVenueEntitlement}=require("../lib/pilot-access");
 const {PLANS,ownerContext,send,getPlanCatalog}=require("../lib/subscriptions");
 module.exports=async(req,res)=>{
  if(req.method!=="POST")return send(res,405,{error:"Method not allowed"});
@@ -11,9 +12,10 @@ module.exports=async(req,res)=>{
    const [restaurantSnap,subSnap]=await Promise.all([tx.get(restaurantRef),tx.get(subRef)]);
    if(!restaurantSnap.exists)throw Object.assign(new Error("Restaurant not found."),{status:404});
    const restaurant=restaurantSnap.data(),sub=subSnap.exists?subSnap.data():null;
-   if((restaurant.subscriptionStatus||"active")!=="active")throw Object.assign(new Error("An active subscription is required to manage QR tables."),{status:402});
+   if(!(action==="setActive"&&body.active===false)&&!hasVenueEntitlement(restaurant))throw Object.assign(new Error("An approved restaurant and active subscription are required to activate or register QR tables."),{status:402});
    const planId=sub?.planId||restaurant.planId||"starter",plan=planCatalog.find(item=>item.id===planId)||PLANS[planId]||PLANS.starter;
    const limit=sub&&sub.qrLimit!==undefined?sub.qrLimit:plan.qrLimit;
+   if(!(action==="setActive"&&body.active===false)&&limit!==null&&(!Number.isSafeInteger(limit)||limit<0))throw Object.assign(new Error("The table allowance is not configured. Contact TableReach support."),{status:409});
    const tableCol=restaurantRef.collection("tables");
    const activeQuery=tableCol.where("active","==",true),activeSnap=await tx.get(activeQuery);
    if(action==="register"){
@@ -32,8 +34,9 @@ module.exports=async(req,res)=>{
     const tableRef=tableCol.doc(tableId),tableSnap=await tx.get(tableRef);
     if(!tableSnap.exists)throw Object.assign(new Error("Registered table not found."),{status:404});
     if(body.active&&!tableSnap.data().active&&limit!==null&&activeSnap.size>=limit)throw Object.assign(new Error("Your "+plan.name+" plan is already at its "+limit+" active QR limit."),{status:409});
-    tx.update(tableRef,{active:body.active,updatedAt:admin.FieldValue.serverTimestamp()});
-    return {active:body.active,activeCount:activeSnap.size+(body.active?1:-1)};
+    const wasActive=tableSnap.data().active===true;
+    if(wasActive!==body.active)tx.update(tableRef,{active:body.active,updatedAt:admin.FieldValue.serverTimestamp()});
+    return {active:body.active,activeCount:activeSnap.size+(body.active?1:0)-(wasActive?1:0)};
    }
    throw Object.assign(new Error("Unknown table action."),{status:400});
   });
