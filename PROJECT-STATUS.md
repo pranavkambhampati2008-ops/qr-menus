@@ -103,6 +103,27 @@ security findings, live record contents, and credentials.
   pending. Live Firebase, Vercel, alias, billing and credentials are unchanged.
 - Next: Phase 5 platform administration with non-destructive access controls.
 
+## Phase 5 — Platform administration (local candidate)
+
+- The existing Super Admin console adds or edits venue records with an audit
+  entry. It assigns an existing, verified first owner without activating the
+  restaurant or modifying its billing contact or subscription.
+- A tenant-local access reset requires the assigned owner to sign in again.
+  No password is changed, no email is sent, and other accounts are unaffected.
+- Archiving requires typing the venue name and resolving any open visits or
+  active/pending subscriptions. Orders, table records and invoices are kept.
+  Restore returns the venue to suspended, not active.
+- Platform totals distinguish registered tables, active QR records, total
+  orders, paid INR subscription receipts this month, renewals and overdue counts.
+  Manual recording and delivery of reminders remain Phase 8.
+- Changed Super Admin UI/API, tenant auth checks, rules and platform helper;
+  [code commit](https://github.com/pranavkambhampati2008-ops/qr-menus/commit/4d562a9cbd5d6f6b531954beca0307f2daebd14b). Preflight, **73/73 local tests** and
+  the Chromium workflow passed. A Firestore emulator test verified owner
+  assignment, suspend, archive guard, restore and tenant-local access reset.
+  No real owner was linked, reset or emailed; hosted provider flows remain untested.
+- Live deployment, Firebase, alias and billing unchanged. Next: Phase 6 guest
+  ordering and service requests.
+
 ## Remaining phases
 
 | Phase | Status |
@@ -110,8 +131,8 @@ security findings, live record contents, and credentials.
 | 2. Critical bugs: auth, QR, ordering, portal and deployment | Candidate verified locally; hosted pending |
 | 3. Backend and security | Candidate verified locally; hosted pending |
 | 4. Restaurant operations | Candidate verified locally; uploads and hosted checks pending |
-| 5. Platform administration | Next |
-| 6. Guest ordering and table service | Pending |
+| 5. Platform administration | Candidate verified locally; hosted pending |
+| 6. Guest ordering and table service | Next |
 | 7. Local greetings and festival calendars | Pending |
 | 8. Manual subscriptions and renewal reminders | Pending |
 | 9. Usability and performance | Pending |
