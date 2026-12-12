@@ -56,6 +56,22 @@
     </div>
   </header>
 
+  <div id="tableService" class="guest-assistance guest-wrap guest-service-top" hidden>
+    <section class="guest-services" aria-labelledby="serviceHeading">
+      <div class="service-copy">
+        <p class="section-kicker">At your service</p>
+        <h2 id="serviceHeading">Table service</h2>
+      </div>
+      <div class="service-actions">
+        <button id="waiterBtn" class="add" type="button" hidden>Call waiter</button>
+        <button id="waterBtn" class="add" type="button" hidden>Request water</button>
+        <button id="helpBtn" class="add" type="button" hidden>Request assistance</button>
+        <button id="billBtn" class="add" type="button" hidden>Request final bill</button>
+      </div>
+      <div id="serviceMsg" class="msg" role="status"></div>
+    </section>
+  </div>
+
   <section id="guestProperty" class="guest-property guest-wrap" aria-label="Restaurant information" hidden>
     <img id="guestLogo" alt="" width="56" height="56" referrerpolicy="no-referrer" decoding="async" hidden>
     <div><p id="guestDescription" hidden></p><p id="guestAddress" hidden></p><p id="guestHours" hidden></p></div>
@@ -67,6 +83,11 @@
       <span class="section-index" aria-hidden="true">01</span>
       <h2 id="menuHeading">Explore the menu</h2>
       <span class="menu-divider" aria-hidden="true"></span>
+    </div>
+    <div id="menuSearchWrap" class="menu-search" hidden>
+      <label for="menuSearch">Search the menu</label>
+      <input id="menuSearch" type="search" maxlength="100" placeholder="Dish, category or description" aria-controls="menu" autocomplete="off">
+      <p id="menuSearchCount" role="status"></p>
     </div>
     <nav id="menuCategoryNav" class="menu-category-nav" aria-label="Menu categories" hidden></nav>
     <main id="menu" class="guest-menu" tabindex="-1">
@@ -82,18 +103,7 @@
       <button id="refreshOrder" class="add" type="button">Refresh order status</button>
     </section>
 
-    <section class="guest-services" aria-labelledby="serviceHeading">
-      <div class="service-copy">
-        <p class="section-kicker">At your service</p>
-        <h2 id="serviceHeading">Need anything else?</h2>
-      </div>
-      <div class="service-actions">
-        <button id="waiterBtn" class="add" type="button" hidden>Call waiter</button>
-        <button id="waterBtn" class="add" type="button" hidden>Request water</button>
-        <button id="billBtn" class="add" type="button" hidden>Request final bill</button>
-      </div>
-      <div id="serviceMsg" class="msg" role="status"></div>
-    </section>
+
   </div>
 
   <footer id="planWatermark" class="guest-watermark guest-wrap">

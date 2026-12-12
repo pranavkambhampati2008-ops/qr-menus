@@ -19,8 +19,8 @@
  function rotateKey(){idempotencyKey=newKey();try{sessionStorage.setItem(orderKeyName,idempotencyKey);}catch(e){}}
  try{if(!sessionStorage.getItem(orderKeyName))sessionStorage.setItem(orderKeyName,idempotencyKey);}catch(e){}
  if(!validLink){$('hotelName').textContent='Table QR required';$('menu').textContent='This table link is incomplete or invalid. Scan the QR code on your table, or ask restaurant staff for help.';return;}
- const serviceButtons=['waiterBtn','waterBtn','billBtn'];
- const setServiceVisible=ready=>serviceButtons.forEach(id=>$(id).hidden=!ready);
+ const serviceButtons=['waiterBtn','waterBtn','helpBtn','billBtn'];
+ function setServiceVisible(ready){$('tableService').hidden=!ready;serviceButtons.forEach(id=>$(id).hidden=!ready);}
  setServiceVisible(false);
  try{
   const config=window.FIREBASE_CONFIG;
@@ -35,6 +35,10 @@
  const ref=db.collection('restaurants').doc(restaurantId);
  const menuDesigns=new Set(['signature','botanical','noir']);
  const categoryNav=$('menuCategoryNav');
+ const searchWrap=$('menuSearchWrap'),searchInput=$('menuSearch'),searchStatus=$('menuSearchCount');
+ const searchText=value=>String(value??'').normalize('NFKC').toLocaleLowerCase();
+ const dietaryLabels=new Map([['vegetarian','Vegetarian'],['non_vegetarian','Non-vegetarian']]);
+ searchInput.addEventListener('input',()=>{if(active&&menuReady)render();});
  function applyPresentation(restaurant){
   document.documentElement.dataset.menuDesign=menuDesigns.has(restaurant?.menuDesign)?restaurant.menuDesign:'signature';
   const watermark=$('planWatermark');
@@ -64,6 +68,7 @@
     limited?'The menu is getting many requests. Wait a minute and try again.':
       'The menu could not connect. Refresh this page or ask restaurant staff for help.';
   if(categoryNav)categoryNav.hidden=true;
+  searchWrap.hidden=true;searchStatus.textContent='';
   applyPresentation(null);applyPublicProfile(null);
   menuReady=false; stopMenuListener(); setServiceVisible(false); drawCart();
  }
@@ -115,9 +120,17 @@
  function render(){
   const root=$('menu');root.replaceChildren();
   if(categoryNav){categoryNav.replaceChildren();categoryNav.hidden=true;}
+  searchWrap.hidden=!items.length;searchStatus.textContent='';
   if(!items.length){root.textContent='The restaurant is updating its menu. Please check again shortly.';return;}
+  const terms=searchText(searchInput.value).trim().split(/\s+/).filter(Boolean);
+  const matching=terms.length?items.filter(item=>{
+   const text=[item.name,item.category,item.description].map(searchText).join(' ');
+   return terms.every(term=>text.includes(term));
+  }):items;
+  if(terms.length)searchStatus.textContent=matching.length?
+   matching.length+(matching.length===1?' matching dish':' matching dishes'):'No dishes match your search.';
   const groups=new Map();
-  for(const item of items){const cat=item.category||'Menu';if(!groups.has(cat))groups.set(cat,[]);groups.get(cat).push(item);}
+  for(const item of matching){const cat=item.category||'Menu';if(!groups.has(cat))groups.set(cat,[]);groups.get(cat).push(item);}
   let index=0;
   for(const [cat,list] of groups){
    const section=document.createElement('section');section.className='menu-category';
@@ -138,6 +151,8 @@
     }
     const info=document.createElement('div');info.className='dishmain';
     const name=document.createElement('h3');name.textContent=x.name;info.append(name);
+    const dietary=dietaryLabels.get(x.dietary);
+    if(dietary){const badge=document.createElement('span');badge.className='dietary-tag';badge.dataset.dietary=x.dietary;badge.textContent=dietary;info.append(badge);}
     if(x.description){const description=document.createElement('div');description.className='desc';description.textContent=x.description;info.append(description);}
     const side=document.createElement('div');side.className='dishside';
     const price=document.createElement('div');price.className='price';price.textContent='₹'+Number(x.price).toLocaleString('en-IN');side.append(price);
@@ -168,7 +183,7 @@
   if(event.shiftKey&&document.activeElement===first){event.preventDefault();last.focus();}
   else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus();}
  });
- const statusLabels={new:'Sent',accepted:'Accepted',preparing:'Preparing',ready:'Ready',completed:'Completed',cancelled:'Cancelled'};
+ const statusLabels={new:'Pending',accepted:'Accepted',preparing:'Preparing',ready:'Ready',completed:'Served',cancelled:'Cancelled'};
  function showReceipt(data){
   if(!receipt)return;
   $('receiptPanel').hidden=false;
@@ -225,7 +240,9 @@
  };
  function serviceKey(type){const name='qr-service-key:'+restaurantId+':'+tableId+':'+type;try{let value=sessionStorage.getItem(name);if(!value){value=newKey();sessionStorage.setItem(name,value);}return value;}catch(e){return newKey();}}
  function clearServiceKey(type){try{sessionStorage.removeItem('qr-service-key:'+restaurantId+':'+tableId+':'+type);}catch(e){}}
- async function request(type,button){let customerPhone=null,whatsappConsent=false;if(type==='bill'&&window.confirm('Would you like the final paid receipt on WhatsApp? You can press Cancel to request the bill without a message.')){
+ const serviceLabels={waiter:'Call waiter',water:'Request water',assistance:'Request assistance',bill:'Request final bill'};
+ const serviceNouns={waiter:'Waiter',water:'Water',assistance:'Assistance'};
+ async function request(type,button){if(!menuReady||(type==='bill'&&billRequested))return;let customerPhone=null,whatsappConsent=false;if(type==='bill'&&window.confirm('Would you like the final paid receipt on WhatsApp? You can press Cancel to request the bill without a message.')){
  customerPhone=window.prompt('WhatsApp number with country code (example: +919876543210):');
  if(customerPhone){
   customerPhone=customerPhone.replace(/[\s().-]/g,'');
@@ -234,6 +251,6 @@
   whatsappConsent=window.confirm('Send this table visit’s final paid receipt to '+customerPhone+' after payment?');
   if(!whatsappConsent)customerPhone=null;
  }
-}button.disabled=true;button.textContent='Sending…';try{const r=await fetch('/api/service-requests',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({restaurantId,tableId,type,idempotencyKey:serviceKey(type),customerPhone,whatsappConsent})});const data=await r.json();if(!r.ok)throw Error(data.error||'Request failed');clearServiceKey(type);if(type==='bill'){billRequested=true;render();$('serviceMsg').textContent='Bill requested. Current unpaid total: ₹'+Number(data.billTotal||0).toLocaleString('en-IN')+'. Staff will bring your final bill. Online payment is not enabled yet.';['waiterBtn','waterBtn','billBtn'].forEach(id=>$(id).disabled=true);button.textContent='Bill requested';}else{$('serviceMsg').textContent=type==='waiter'?'A waiter has been requested at your table.':'Water has been requested at your table.';button.textContent='Request sent';setTimeout(()=>{button.disabled=false;button.textContent=type==='waiter'?'Call waiter':'Request water';},4000);}}catch(e){$('serviceMsg').textContent=e.message;button.disabled=false;button.textContent=type==='waiter'?'Call waiter':type==='water'?'Request water':'Request bill';}}
- $('waiterBtn').onclick=()=>request('waiter',$('waiterBtn'));$('waterBtn').onclick=()=>request('water',$('waterBtn'));$('billBtn').onclick=()=>request('bill',$('billBtn'));drawCart();
+}button.disabled=true;button.textContent='Sending…';try{const r=await fetch('/api/service-requests',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({restaurantId,tableId,type,idempotencyKey:serviceKey(type),customerPhone,whatsappConsent})});const data=await r.json();if(!r.ok)throw Error(data.error||'Request failed');clearServiceKey(type);if(type==='bill'){billRequested=true;render();$('serviceMsg').textContent='Bill requested. Current unpaid total: ₹'+Number(data.billTotal||0).toLocaleString('en-IN')+'. Staff will bring your final bill. Online payment is not enabled yet.';button.textContent='Bill requested';}else{$('serviceMsg').textContent=data.alreadyRequested?serviceNouns[type]+' is already requested for your table.':serviceNouns[type]+' requested for your table.';button.textContent='Request sent';setTimeout(()=>{button.disabled=false;button.textContent=serviceLabels[type];},3000);}}catch(e){$('serviceMsg').textContent=e.message;button.disabled=false;button.textContent=serviceLabels[type];}}
+ $('waiterBtn').onclick=()=>request('waiter',$('waiterBtn'));$('waterBtn').onclick=()=>request('water',$('waterBtn'));$('helpBtn').onclick=()=>request('assistance',$('helpBtn'));$('billBtn').onclick=()=>request('bill',$('billBtn'));drawCart();
 })();

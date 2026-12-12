@@ -123,7 +123,7 @@ async function run(){
  const venue=db.doc("restaurants/browsersmoke");
  await venue.set({name:"Aureline House",propertyType:"Hotel dining room",status:"active",subscriptionStatus:"active",planId:"starter",ownerVerifiedAt:admin.Timestamp.now()});
  await db.doc("restaurants/browsersmoke/tables/01").set({active:true,tableNumber:1});
- await db.doc("restaurants/browsersmoke/menuItems/dish").set({name:"Rice bowl",category:"Main courses",description:"Golden shallots, curry leaf and a light coconut broth.",price:100,available:true});
+ await db.doc("restaurants/browsersmoke/menuItems/dish").set({name:"Rice bowl",category:"Main courses",description:"Golden shallots, curry leaf and a light coconut broth.",price:100,available:true,dietary:"vegetarian"});
  await db.doc("restaurants/browsersmoke/menuItems/paneer").set({name:"Charred paneer",category:"Small plates",description:"Tamarind glaze, lemon labneh and toasted coriander.",price:690,available:true});
  await db.doc("restaurants/browsersmoke/menuItems/tart").set({name:"Saffron custard tart",category:"Desserts",description:"Pistachio praline and a spoonful of citrus cream.",price:520,available:true});
  const captures=process.env.QR_DESIGN_SCREENSHOTS;
@@ -173,6 +173,18 @@ async function run(){
   assert.equal((await recheck).status(),200);
   await page.getByRole("heading",{name:"Aureline House"}).waitFor();
   console.log("PASS QR guest states: refused unknown table, distinguished outage, recovered, and revalidated after a simulated mobile page-cache restore.");
+  await page.getByText("Vegetarian",{exact:true}).waitFor();
+  await page.getByLabel("Search the menu").fill("rice shallots");
+  await page.getByText("1 matching dish",{exact:true}).waitFor();
+  assert.equal(await page.getByText("Saffron custard tart",{exact:true}).count(),0);
+  await page.getByLabel("Search the menu").fill("unused menu name");
+  await page.getByText("No dishes match your search.",{exact:true}).waitFor();
+  await page.getByLabel("Search the menu").fill("");
+  await page.getByRole("button",{name:"Request water",exact:true}).click();
+  await page.getByText("Water requested for your table.",{exact:true}).waitFor();
+  await page.getByRole("button",{name:"Request assistance",exact:true}).click();
+  await page.getByText("Assistance requested for your table.",{exact:true}).waitFor();
+  assert.equal((await db.doc("restaurants/browsersmoke/tableSessions/01").get()).exists,false);
   async function waitForTheme(theme,showWatermark){
    await page.getByText("Rice bowl",{exact:true}).waitFor();
    await page.waitForFunction(t=>document.documentElement.dataset.menuDesign===t,theme);
@@ -219,7 +231,24 @@ async function run(){
   await page.locator("#email").fill("desk@qrmenus.example");
   await page.locator("#password").fill("emulator-only-password2");
   await page.locator("#signIn").click();
+  const water=page.locator("#requests .order").filter({hasText:"WATER · Table 01"});
+  await water.getByRole("button",{name:"Accept request",exact:true}).click();
+  await page.locator("#serviceNotice").getByText("Request accepted.",{exact:true}).waitFor();
+  await water.getByText(/Accepted/).waitFor();
+  await water.getByRole("button",{name:"Mark completed",exact:true}).click();
+  await page.locator("#serviceNotice").getByText("Request completed.",{exact:true}).waitFor();
+  await water.waitFor({state:"detached"});
+  const service=(await db.collection("serviceRequests").where("restaurantId","==","browsersmoke").where("type","==","water").get()).docs[0].data();
+  assert.equal(service.status,"handled");
+  console.log("PASS guest search, dietary badge, before-order water and assistance, and staff acceptance and completion.");
   await page.getByText(/waiting at least 3 minutes/).waitFor();
+  const trackedOrder=page.locator("#orders .order").filter({hasText:"Table 01"});
+  for(const label of ["Accept order","Start preparing","Mark ready","Mark served"]){
+   await trackedOrder.getByRole("button",{name:label,exact:true}).click();
+  }
+  await trackedOrder.getByText("Served · unpaid",{exact:true}).waitFor();
+  await page.evaluate(()=>firebase.firestore().waitForPendingWrites());
+  assert.equal((await orders.docs[0].ref.get()).data().status,"completed");
   await page.getByRole("button",{name:"Confirm payment & issue final bill"}).waitFor();
   page.once("dialog",d=>d.accept());
   await page.getByRole("button",{name:"Confirm payment & issue final bill"}).click();
@@ -281,9 +310,10 @@ async function run(){
   }
   await page.getByRole("heading",{name:"Linden Court",exact:true}).waitFor();
   await page.locator("#logout").click();
+  await page.getByText("Signed out.",{exact:true}).waitFor();
   await page.waitForFunction(()=>!firebase.auth().currentUser);
   await page.reload();
-  await page.locator("#authView").waitFor({state:"visible"});
+  await page.locator('#authView[data-session-state="signed-out"]').waitFor({state:"visible"});
   assert.equal(await page.locator("#appView").isVisible(),false);
   assert.equal(await page.locator("#userLabel").innerText(),"");
   assert.equal(await page.locator("#editRestaurantName").inputValue(),"");

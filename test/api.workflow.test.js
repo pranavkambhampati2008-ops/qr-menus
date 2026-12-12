@@ -29,7 +29,7 @@ async function clearCollection(name) {
 
 before(async () => {});
 beforeEach(async () => {
-  for (const name of ["orders", "serviceRequests", "bills", "restaurants", "guestRateLimits", "guestOrderReceipts"]) await clearCollection(name);
+  for (const name of ["orders", "serviceRequests", "bills", "restaurants", "guestRateLimits", "guestOrderReceipts", "guestServiceSlots"]) await clearCollection(name);
   await db.doc("restaurants/r1").set({ name: "Test Restaurant", status: "active", subscriptionStatus: "active", ownerVerifiedAt: admin.Timestamp.now() });
   await db.doc("restaurants/r1/tables/01").set({ tableId: "01", tableNumber: 1, active: true });
   await db.doc("restaurants/r1/menuItems/dish1").set({
@@ -143,7 +143,7 @@ test("final bill snapshots every unpaid order once and locks further ordering", 
   assert.equal(retryAfterRefresh.body.billTotal, 300);
 });
 
-test("waiter request is idempotent and cannot be added after bill request", async () => {
+test("waiter request is idempotent and table service remains available after bill request", async () => {
   await invoke(createOrder, orderBody("order_key_00000008"));
   const requestBody = { restaurantId: "r1", tableId: "01", type: "waiter", idempotencyKey: "waiter_key_0000001" };
   const first = await invoke(createServiceRequest, requestBody);
@@ -157,7 +157,30 @@ test("waiter request is idempotent and cannot be added after bill request", asyn
   const afterBill = await invoke(createServiceRequest, {
     restaurantId: "r1", tableId: "01", type: "water", idempotencyKey: "water_key_0000001"
   });
-  assert.equal(afterBill.status, 409);
+  assert.equal(afterBill.status, 201);
+  assert.equal(afterBill.body.type,"water");
+  assert.equal((await db.collection("bills").get()).size,1);
+});
+
+test("registered tables can request service before ordering without duplicate open tickets",async()=>{
+ const ask=(type,key)=>invoke(createServiceRequest,{restaurantId:"r1",tableId:"01",type,idempotencyKey:key});
+ for(const type of ["water","waiter","assistance"]){
+  const first=await ask(type,"request_prelunch_0001");
+  assert.equal(first.status,201,JSON.stringify(first.body));
+  assert.equal(first.body.sessionId,null);
+  const second=await ask(type,"request_prelunch_0002");
+  assert.equal(second.status,200);assert.equal(second.body.requestId,first.body.requestId);
+  if(type==="assistance"){
+   await db.doc("serviceRequests/"+first.body.requestId).update({status:"accepted"});
+   const accepted=await ask(type,"request_prelunch_0003");
+   assert.equal(accepted.body.requestId,first.body.requestId);
+   await db.doc("serviceRequests/"+first.body.requestId).update({status:"handled"});
+   const fresh=await ask(type,"request_prelunch_0004");
+   assert.equal(fresh.status,201);assert.notEqual(fresh.body.requestId,first.body.requestId);
+  }
+ }
+ assert.equal((await ask("bill","request_prelunch_0004")).status,409);
+ assert.equal((await db.collection("restaurants/r1/tableSessions").get()).size,0);
 });
 
 test("inactive subscription blocks new orders and table service", async () => {
@@ -246,7 +269,7 @@ test("simultaneous legitimate bill requests yield a single bill and usable confi
 test("a bill committed before a lost response is confirmed without another write", async () => {
   const created=await invoke(createOrder,orderBody("order_before_bill_retry_1"));
   assert.equal(created.status,201);
-  const runTransaction=db.runTransaction, injectedStatus=14;
+  const runTransaction=db.runTransaction, injectedStatus=3;
   db.runTransaction=async function(...args){
     const result=await runTransaction.apply(this,args);
     if(result?.duplicate===false&&result.billTotal===100)throw Object.assign(new Error("Synthetic lost commit response"),{code:injectedStatus});

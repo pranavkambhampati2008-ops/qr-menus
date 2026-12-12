@@ -55,6 +55,12 @@ service cloud.firestore {
         && profile.logoUrl is string && profile.logoUrl.size() <= 1024
         && (profile.logoUrl == '' || profile.logoUrl.matches('https://[^[:space:]]+'));
     }
+    function orderCanBeCancelled(order) {
+      let visit = /databases/$(database)/documents/restaurants/$(order.restaurantId)/tableSessions/$(order.tableId);
+      return order.paymentStatus == 'unpaid'
+        && (!exists(visit) || get(visit).data.sessionId != order.tableSessionId
+          || get(visit).data.status != 'bill_requested');
+    }
     function validOrderTransition() {
       return (resource.data.status == 'new'
           && request.resource.data.status in ['accepted', 'cancelled'])
@@ -167,7 +173,7 @@ service cloud.firestore {
         allow create, update: if canManage(rid) && hasActiveSubscription(rid)
           && request.resource.data.keys().hasOnly([
             'name', 'category', 'price', 'available', 'description',
-            'imageUrl', 'createdAt', 'updatedAt'
+            'imageUrl', 'dietary', 'createdAt', 'updatedAt'
           ])
           && request.resource.data.name is string
           && request.resource.data.name.size() > 0
@@ -182,7 +188,9 @@ service cloud.firestore {
           && request.resource.data.description is string
           && request.resource.data.description.size() <= 240
           && request.resource.data.imageUrl is string
-          && request.resource.data.imageUrl.size() <= 2048;
+          && request.resource.data.imageUrl.size() <= 2048
+          && (!('dietary' in request.resource.data)
+            || request.resource.data.dietary in ['vegetarian', 'non_vegetarian']);
         allow delete: if canManage(rid) && hasActiveSubscription(rid);
       }
     }
@@ -224,6 +232,7 @@ service cloud.firestore {
     }
     match /guestRateLimits/{bucketId} { allow read, write: if false; }
     match /guestOrderReceipts/{orderId} { allow read, write: if false; }
+    match /guestServiceSlots/{slotId} { allow read, write: if false; }
 
     match /bills/{billId} {
       allow read: if resource.data.restaurantId is string
@@ -244,9 +253,14 @@ service cloud.firestore {
       allow create, delete: if false;
       allow update: if resource.data.restaurantId is string
         && canOperateOrders(resource.data.restaurantId) && hasActiveSubscription(resource.data.restaurantId)
-        && resource.data.status == 'open'
-        && request.resource.data.status == 'handled'
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'handledAt']);
+        && (
+          (resource.data.status == 'open' && request.resource.data.status == 'accepted'
+            && request.resource.data.acceptedAt == request.time
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'acceptedAt']))
+          || (resource.data.status in ['open', 'accepted'] && request.resource.data.status == 'handled'
+            && request.resource.data.handledAt is timestamp
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'handledAt']))
+        );
     }
 
     match /orders/{orderId} {
@@ -255,6 +269,7 @@ service cloud.firestore {
       allow update: if resource.data.restaurantId is string
         && canOperateOrders(resource.data.restaurantId) && hasActiveSubscription(resource.data.restaurantId)
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])
+        && (request.resource.data.status != 'cancelled' || orderCanBeCancelled(resource.data))
         && validOrderTransition();
     }
   }

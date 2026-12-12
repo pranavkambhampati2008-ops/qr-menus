@@ -6,6 +6,7 @@ if(!window.FIREBASE_CONFIG||String(window.FIREBASE_CONFIG.apiKey).startsWith('RE
 try { firebase.initializeApp(window.FIREBASE_CONFIG); auth=firebase.auth(); db=firebase.firestore(); }
 catch { setMsg('authMsg','Could not initialise sign-in. Reload the page to try again.'); return; }
 let workspaceEpoch=0, workspaceUid=null, enrolment=null, signingOut=false, persistenceLimited=false;
+$('authView').dataset.sessionState='checking';
 const authReady=Promise.resolve().then(async()=>{
  try{await auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL);}
  catch{await auth.setPersistence(firebase.auth.Auth.Persistence.SESSION);persistenceLimited=true;}
@@ -107,8 +108,11 @@ $('logout').onclick=async()=>{
  signingOut=true; enrolment=null;
  resetWorkspace(null);
  for(const id of ['loginEmail','loginPassword','signupEmail','signupPassword','restaurantName','contactName','phone','city'])$(id).value='';
- try{await authReady;await auth.signOut();}
- catch{
+ try{
+  await authReady;await auth.signOut();
+  $('authView').dataset.sessionState='signed-out';
+  setMsg('authMsg','Signed out.');
+ }catch{
   if(auth.currentUser){signingOut=false;await restoreWorkspace(auth.currentUser,true);}
   setMsg(auth.currentUser&&!$('appView').classList.contains('hidden')?'menuMsg':'authMsg','Sign-out did not finish. Please retry.');
  }finally{signingOut=false;}
@@ -133,9 +137,10 @@ function resetWorkspace(account){
  currentSubscriptionStatus='not_started';currentPlanId=null;
  $('retryWorkspace')?.remove();
  $('appView').classList.add('hidden');$('authView').classList.remove('hidden');
+ $('authView').dataset.sessionState=account?'signed-in':signingOut?'signing-out':'signed-out';
  $('logout').classList.toggle('hidden',!account);$('itemEditor').classList.add('hidden');$('verifyPanel').classList.add('hidden');
  for(const id of ['profileLine','verifyMsg','menuList','menuMsg','itemMsg','qrMsg','qrGrid','tableRegistry','ordersList','menuLink','planOptions','subscriptionInvoices'])setMsg(id,'');
- for(const id of ['editRestaurantName','editContactName','businessEmail','editPhone','editCity','editPropertyType','editState','editRegion','editTimezone','publicAddress','publicHours','publicLogo','publicDescription','itemName','itemCategory','itemPrice','itemDescription','itemImage','tableEnd'])$(id).value='';
+ for(const id of ['editRestaurantName','editContactName','businessEmail','editPhone','editCity','editPropertyType','editState','editRegion','editTimezone','publicAddress','publicHours','publicLogo','publicDescription','itemName','itemCategory','itemPrice','itemDietary','itemDescription','itemImage','tableEnd'])$(id).value='';
  for(const id of ['itemCount','availableCount','orderCount','tableCount'])setMsg(id,'0');
  setMsg('welcome','Your restaurant');setMsg('accountRole','');setMsg('subscriptionStatus','Loading…');
  setMsg('subscriptionNote','Loading your subscription and billing status…');
@@ -224,9 +229,9 @@ if(designInput&&saveDesign){
 }
 function listenItems(){stopItems=watchWorkspace(db.collection('restaurants').doc(restaurantId).collection('menuItems'),s=>{items=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(a.category||'').localeCompare(b.category||'')||(a.name||'').localeCompare(b.name||''));$('itemCount').textContent=items.length;$('availableCount').textContent=items.filter(x=>x.available!==false).length;renderItems();},e=>setMsg('menuMsg',e.message));}
 function renderItems(){const root=$('menuList');root.innerHTML='';if(!items.length){root.textContent='No menu items yet. Add the first dish to start building your menu.';return;}const groups=Object.create(null);items.forEach(x=>(groups[x.category||'Other']??=[]).push(x));Object.entries(groups).forEach(([cat,list])=>{const h=document.createElement('h3');h.textContent=cat;h.style.color='var(--gold)';root.appendChild(h);list.forEach(x=>{const row=document.createElement('div');row.className='item';const left=document.createElement('div');const title=document.createElement('strong');title.textContent=x.name;const desc=document.createElement('div');desc.className='muted';desc.textContent=x.description||'';const meta=document.createElement('div');meta.className='muted';meta.textContent='₹'+Number(x.price).toLocaleString('en-IN')+' · '+(x.available===false?'Unavailable':'Available');left.append(title,desc,meta);const actions=document.createElement('div');actions.className='actions';const edit=document.createElement('button');edit.className='secondary';edit.textContent='Edit';edit.onclick=()=>openEditor(x);const toggle=document.createElement('button');toggle.className='secondary';toggle.textContent=x.available===false?'Make available':'Mark unavailable';toggle.onclick=async()=>{try{await db.collection('restaurants').doc(restaurantId).collection('menuItems').doc(x.id).update({available:x.available===false,updatedAt:firebase.firestore.FieldValue.serverTimestamp()});setMsg('menuMsg','Availability updated.');}catch(e){setMsg('menuMsg','Could not update availability: '+e.message);}};const del=document.createElement('button');del.className='danger';del.textContent='Delete';del.onclick=async()=>{if(!confirm('Delete '+x.name+' from the menu?'))return;try{await db.collection('restaurants').doc(restaurantId).collection('menuItems').doc(x.id).delete();setMsg('menuMsg','Menu item deleted.');}catch(e){setMsg('menuMsg','Could not delete menu item: '+e.message);}};actions.append(edit,toggle,del);row.append(left,actions);root.appendChild(row);});});}
-function openEditor(item){editingId=item?.id||null;$('itemEditorTitle').textContent=item?'Edit menu item':'Add menu item';$('itemName').value=item?.name||'';$('itemCategory').value=item?.category||'Main course';$('itemPrice').value=item?.price??'';$('itemAvailable').value=item?.available===false?'false':'true';$('itemDescription').value=item?.description||'';$('itemImage').value=item?.imageUrl||'';$('itemEditor').classList.remove('hidden');setMsg('itemMsg','');$('itemEditor').scrollIntoView({behavior:'smooth'});}
+function openEditor(item){editingId=item?.id||null;$('itemEditorTitle').textContent=item?'Edit menu item':'Add menu item';$('itemName').value=item?.name||'';$('itemCategory').value=item?.category||'Main course';$('itemPrice').value=item?.price??'';$('itemAvailable').value=item?.available===false?'false':'true';$('itemDietary').value=['vegetarian','non_vegetarian'].includes(item?.dietary)?item.dietary:'';$('itemDescription').value=item?.description||'';$('itemImage').value=item?.imageUrl||'';$('itemEditor').classList.remove('hidden');setMsg('itemMsg','');$('itemEditor').scrollIntoView({behavior:'smooth'});}
 $('newItem').onclick=()=>openEditor(null);$('cancelItem').onclick=$('cancelItem2').onclick=()=>{$('itemEditor').classList.add('hidden');};
-$('saveItem').onclick=async()=>{try{const name=$('itemName').value.trim(),category=$('itemCategory').value.trim(),price=Number($('itemPrice').value);if(!name||!category||!Number.isInteger(price)||price<1||price>200000)throw Error('Enter a dish name, category and whole-number price from ₹1 to ₹2,00,000.');const data={name,category,price,available:$('itemAvailable').value==='true',description:$('itemDescription').value.trim(),imageUrl:$('itemImage').value.trim(),updatedAt:firebase.firestore.FieldValue.serverTimestamp()};const col=db.collection('restaurants').doc(restaurantId).collection('menuItems');if(editingId)await col.doc(editingId).update(data);else await col.add({...data,createdAt:firebase.firestore.FieldValue.serverTimestamp()});$('itemEditor').classList.add('hidden');setMsg('menuMsg','Menu saved. Your public QR menu is updating live.');}catch(e){setMsg('itemMsg',e.message);}};
+$('saveItem').onclick=async()=>{try{const name=$('itemName').value.trim(),category=$('itemCategory').value.trim(),price=Number($('itemPrice').value);if(!name||!category||!Number.isInteger(price)||price<1||price>200000)throw Error('Enter a dish name, category and whole-number price from ₹1 to ₹2,00,000.');const data={name,category,price,available:$('itemAvailable').value==='true',description:$('itemDescription').value.trim(),imageUrl:$('itemImage').value.trim(),updatedAt:firebase.firestore.FieldValue.serverTimestamp()};const dietary=$('itemDietary').value;if(dietary&&!['vegetarian','non_vegetarian'].includes(dietary))throw Error('Choose a supported dietary label.');if(dietary)data.dietary=dietary;else if(editingId)data.dietary=firebase.firestore.FieldValue.delete();const col=db.collection('restaurants').doc(restaurantId).collection('menuItems');if(editingId)await col.doc(editingId).update(data);else await col.add({...data,createdAt:firebase.firestore.FieldValue.serverTimestamp()});$('itemEditor').classList.add('hidden');setMsg('menuMsg','Menu saved. Your public QR menu is updating live.');}catch(e){setMsg('itemMsg',e.message);}};
 $('saveProfile').onclick=async()=>{
  const current=workspaceGuard(), target=restaurantId, button=$('saveProfile');
  if(!current())return;
@@ -473,7 +478,7 @@ function mountOperations(){
  const style=document.createElement('style');style.id='tableReachOpsStyle';style.textContent='.workspace-nav{position:sticky;top:0;z-index:5;display:flex;gap:8px;overflow:auto;padding:10px;background:#0d151e;border:1px solid var(--line);border-radius:12px}.workspace-nav a{white-space:nowrap;text-decoration:none;color:#f1d39b;border:1px solid #34485a;border-radius:8px;padding:8px 12px;font-size:12px;font-weight:700}.workspace-nav a:hover{background:#203346}.ops-list{display:grid;gap:9px}.ops-row{display:flex;justify-content:space-between;gap:12px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}.ops-row:last-child{border:0}.ops-row small{display:block;color:var(--muted)}.ops-empty{color:var(--muted);padding:12px 0}';
  document.head.appendChild(style);$('appView').prepend(nav);
  const cards=[
-  ['ops-service','Service desk','Live waiter, water and bill requests','serviceRequestsList'],
+  ['ops-service','Service desk','Live waiter, water, assistance and bill requests','serviceRequestsList'],
   ['ops-billing','Billing & payments','Outstanding consolidated bills and settlement tracking','billingList'],
   ['ops-team','Team access','Restaurant members and role assignments','teamList'],
   ['ops-reports','Daily service snapshot','Orders, active tables, open requests and paid guest bills','reportsList']
@@ -489,17 +494,28 @@ function mountOperations(){
 }
 function listenServiceDesk(){
  if(stopRequests)stopRequests();
- stopRequests=watchWorkspace(db.collection('serviceRequests').where('restaurantId','==',restaurantId).where('status','==','open'),s=>{
+ stopRequests=watchWorkspace(db.collection('serviceRequests').where('restaurantId','==',restaurantId).where('status','in',['open','accepted']),s=>{
   reportOpen=s.metadata?.fromCache?null:s.size;renderReports();
   const docs=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.createdAt?.toMillis?.()||0)-(a.createdAt?.toMillis?.()||0));
   const root=$('serviceRequestsList');root.innerHTML='';
-  const open=docs.filter(x=>x.status==='open');
-  if(!open.length){root.innerHTML='<div class="ops-empty">No open service requests. New waiter, water and bill requests will appear here.</div>';return;}
+  const open=docs.filter(x=>x.status==='open'||x.status==='accepted');
+  if(!open.length){root.innerHTML='<div class="ops-empty">No outstanding service requests.</div>';return;}
   open.forEach(x=>{
    const row=document.createElement('div');row.className='ops-row';
    const info=document.createElement('div');const strong=document.createElement('strong');strong.textContent=(x.type||'Service').toUpperCase()+' · TABLE '+x.tableId;
-   const small=document.createElement('small');small.textContent='Received '+(x.createdAt?.toDate?.().toLocaleString('en-IN')||'just now')+(x.billTotal!=null?' · ₹'+Number(x.billTotal).toLocaleString('en-IN'):'');
-   info.append(strong,small);const btn=document.createElement('button');btn.textContent='Mark handled';btn.onclick=async()=>{btn.disabled=true;try{await db.collection('serviceRequests').doc(x.id).update({status:'handled',handledAt:firebase.firestore.FieldValue.serverTimestamp()});}catch(e){setMsg('menuMsg','Could not close service request: '+e.message);btn.disabled=false;}};row.append(info,btn);root.appendChild(row);
+   const small=document.createElement('small');small.textContent=(x.status==='accepted'?'Accepted':'New')+' · '+(x.createdAt?.toDate?.().toLocaleString('en-IN')||'Just now')+(x.billTotal!=null?' · ₹'+Number(x.billTotal).toLocaleString('en-IN'):'');
+   info.append(strong,small);
+   const actions=document.createElement('div');actions.className='actions';
+   for(const [status,label,stamp] of (x.status==='open'?
+    [['accepted','Accept request','acceptedAt'],['handled','Mark completed','handledAt']]:
+    [['handled','Mark completed','handledAt']])){
+    const b=document.createElement('button');b.type='button';b.textContent=label;
+    b.onclick=async()=>{const current=workspaceGuard();if(!current())return;b.disabled=true;try{
+     await db.collection('serviceRequests').doc(x.id).update({status,[stamp]:firebase.firestore.FieldValue.serverTimestamp()});
+    }catch{if(current()){setMsg('menuMsg','Could not update this service request. Refresh and check its status.');b.disabled=false;}}};
+    actions.append(b);
+   }
+   row.append(info,actions);root.appendChild(row);
   });
  },e=>{reportOpen=null;renderReports();$('serviceRequestsList').textContent='Service desk unavailable: '+e.message;},{includeMetadataChanges:true});
 }

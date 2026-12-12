@@ -3,7 +3,7 @@ const { after, before, test } = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const { initializeTestEnvironment, assertSucceeds, assertFails } = require("@firebase/rules-unit-testing");
-const { doc, getDoc, setDoc, updateDoc, deleteDoc, writeBatch, Timestamp } = require("firebase/firestore");
+const { doc, getDoc, setDoc, updateDoc, deleteDoc, writeBatch, Timestamp, serverTimestamp } = require("firebase/firestore");
 
 let env;
 const projectId = "demo-qr-menus-rules";
@@ -213,4 +213,32 @@ test("a restaurant owner access reset requires a fresh sign-in for that venue",a
   await assertFails(getDoc(doc(old,"restaurants/reset-fixture")));
   await assertSucceeds(getDoc(doc(fresh,"restaurants/reset-fixture")));
   assert.equal((await getDoc(doc(fresh,"restaurants/reset-fixture"))).data().ownerUid,"reset-owner");
+});
+
+
+test("the assigned staff desk accepts and completes a service request",async()=>{
+ await env.withSecurityRulesDisabled(async ctx=>{
+  await setDoc(doc(ctx.firestore(),"restaurants/r1/members/service-staff"),{uid:"service-staff",role:"staff"});
+  await setDoc(doc(ctx.firestore(),"serviceRequests/accept-fixture"),{restaurantId:"r1",tableId:"01",type:"assistance",status:"open"});
+ });
+ const staff=env.authenticatedContext("service-staff").firestore();
+ const ref=doc(staff,"serviceRequests/accept-fixture");
+ await assertSucceeds(updateDoc(ref,{status:"accepted",acceptedAt:serverTimestamp()}));
+ await assertSucceeds(updateDoc(ref,{status:"handled",handledAt:serverTimestamp()}));
+ await assertFails(updateDoc(ref,{status:"accepted",acceptedAt:serverTimestamp()}));
+});
+
+
+test("a table order with an outstanding final bill cannot be cancelled from staff UI",async()=>{
+ await env.withSecurityRulesDisabled(async ctx=>{
+  const db=ctx.firestore();
+  await setDoc(doc(db,"restaurants/r1/members/bill-operator"),{uid:"bill-operator",role:"staff"});
+  await setDoc(doc(db,"orders/billed-order"),{restaurantId:"r1",tableId:"01",tableSessionId:"01-1",status:"ready",paymentStatus:"unpaid"});
+  await setDoc(doc(db,"orders/open-order"),{restaurantId:"r1",tableId:"03",tableSessionId:"03-1",status:"ready",paymentStatus:"unpaid"});
+  await setDoc(doc(db,"restaurants/r1/tableSessions/03"),{sessionId:"03-1",status:"open"});
+ });
+ const service=env.authenticatedContext("bill-operator").firestore();
+ await assertFails(updateDoc(doc(service,"orders/billed-order"),{status:"cancelled",updatedAt:serverTimestamp()}));
+ await assertSucceeds(updateDoc(doc(service,"orders/billed-order"),{status:"completed",updatedAt:serverTimestamp()}));
+ await assertSucceeds(updateDoc(doc(service,"orders/open-order"),{status:"cancelled",updatedAt:serverTimestamp()}));
 });

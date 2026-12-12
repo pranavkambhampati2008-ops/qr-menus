@@ -709,3 +709,16 @@ html[data-menu-design="botanical"] :is(.guest-services, .guest-receipt) { border
 .guest-property p{margin:0;overflow-wrap:anywhere}
 .guest-property p+p{margin-top:.25rem}
 .guest-property #guestAddress,.guest-property #guestHours{color:var(--muted);font-size:.9rem}
+
+.guest-service-top{margin-block:1rem}
+.guest-service-top .service-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.45rem}
+.guest-service-top .service-actions button{min-height:2.75rem;white-space:normal}
+.menu-search{display:grid;gap:.25rem;max-width:30rem;margin:.85rem 0}
+.menu-search label{color:var(--ink);font-weight:650;font-size:.9rem}
+.menu-search input{min-height:2.75rem;width:100%;padding:.55rem .8rem;border:1px solid var(--rule);border-radius:.45rem;background:var(--surface);color:var(--ink);font:inherit}
+.menu-search input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.menu-search p{margin:0;color:var(--muted);font-size:.875rem}
+.menu-search p:empty{display:none}
+.dietary-tag{display:inline-flex;align-items:center;gap:.32rem;margin:.28rem 0 0;padding:.12rem .45rem;border:1px solid var(--rule);border-radius:1rem;background:var(--surface);color:var(--ink);font-size:.78rem;font-weight:650}
+.dietary-tag::before{content:'';width:.4rem;height:.4rem;border-radius:50%;background:#437a52}
+.dietary-tag[data-dietary='non_vegetarian']::before{background:#a64f47}
