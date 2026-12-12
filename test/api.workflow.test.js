@@ -243,6 +243,26 @@ test("simultaneous legitimate bill requests yield a single bill and usable confi
   assert.equal((await db.collection("bills").get()).size,1);
 });
 
+test("a bill committed before a lost response is confirmed without another write", async () => {
+  const created=await invoke(createOrder,orderBody("order_before_bill_retry_1"));
+  assert.equal(created.status,201);
+  const runTransaction=db.runTransaction, injectedStatus=14;
+  db.runTransaction=async function(...args){
+    const result=await runTransaction.apply(this,args);
+    if(result?.duplicate===false&&result.billTotal===100)throw Object.assign(new Error("Synthetic lost commit response"),{code:injectedStatus});
+    return result;
+  };
+  try{
+    const q={restaurantId:"r1",tableId:"01",type:"bill",idempotencyKey:"bill_ack_recovery_001"};
+    const response=await invoke(createServiceRequest,q);
+    assert.equal(response.status,200);
+    assert.equal(response.body.alreadyRequested,true);
+    assert.equal(response.body.billTotal,100);
+    assert.equal((await db.collection("bills").get()).size,1);
+    assert.equal((await invoke(createServiceRequest,q)).body.billId,response.body.billId);
+  }finally{db.runTransaction=runTransaction;}
+});
+
 test("a guest can request a counter bill without providing a phone or WhatsApp consent", async () => {
   const created = await invoke(createOrder, orderBody("counter_only_order_0001"));
   assert.equal(created.status, 201);

@@ -18,6 +18,16 @@ function db() {
 function json(res,status,body){res.status(status).setHeader("Content-Type","application/json");res.setHeader("Cache-Control","no-store");res.end(JSON.stringify(body));}
 function safeId(v){return typeof v==="string"&&/^[A-Za-z0-9_-]{1,40}$/.test(v);}
 function digest(v){return crypto.createHash("sha256").update(v).digest("hex");}
+const uncertainBillCommit = error => [4,6,10,14,"deadline-exceeded","already-exists","aborted","unavailable"].includes(error?.code);
+async function confirmedBill(store, restaurantRef, tableRef, sessionRef, billRef, restaurantId, tableId, sessionId) {
+ const [venue,table,visit,stored]=await store.getAll(restaurantRef,tableRef,sessionRef,billRef);
+ const s=visit.data(),b=stored.data();
+ if(!acceptsGuests(venue.data())||table.data()?.active!==true||
+    s?.sessionId!==sessionId||s.status!=="bill_requested"||s.billId!==billRef.id||
+    b?.restaurantId!==restaurantId||b.tableId!==tableId||b.tableSessionId!==sessionId||
+    b.status!=="outstanding"||!Number.isSafeInteger(b.total)||b.total<1)return null;
+ return {duplicate:true,billTotal:b.total};
+}
 module.exports=async(req,res)=>{
  if(req.method!=="POST")return json(res,405,{error:"Method not allowed"});
  try{
@@ -56,15 +66,17 @@ module.exports=async(req,res)=>{
   if(type==="bill"){
    billId=digest(restaurantId+"|"+sessionId+"|final-bill");
    const billRef=store.collection("bills").doc(billId);
-   const outcome=await store.runTransaction(async tx=>{
-    const [freshRestaurant,freshTable,fresh,priorRequest,priorBill]=await Promise.all([
-      tx.get(restaurantRef),tx.get(tableRef),tx.get(sessionRef),tx.get(requestRef),tx.get(billRef)]);
+   let outcome;
+   try {
+    outcome=await store.runTransaction(async tx=>{
+    const [freshRestaurant,freshTable,fresh,priorRequest,priorBill]=await tx.getAll(restaurantRef,tableRef,sessionRef,requestRef,billRef);
+    if(!acceptsGuests(freshRestaurant.data())||freshTable.data()?.active!==true)throw new Error("TABLE_UNAVAILABLE");
+    if(fresh.data()?.sessionId!==sessionId)throw new Error("BILL_ALREADY_REQUESTED");
     if (priorRequest.exists) return { duplicate: true, billTotal: priorRequest.data().billTotal };
     if (fresh.data()?.sessionId===sessionId && fresh.data()?.status==="bill_requested" && priorBill.exists) {
       return { duplicate: true, billTotal: priorBill.data().total };
     }
-    if(!acceptsGuests(freshRestaurant.data())||!freshTable.exists||freshTable.data().active!==true)throw new Error("TABLE_UNAVAILABLE");
-    if(!fresh.exists||fresh.data().sessionId!==sessionId||fresh.data().status!=="open")throw new Error("BILL_ALREADY_REQUESTED");
+    if(fresh.data().status!=="open")throw new Error("BILL_ALREADY_REQUESTED");
     const orderQuery=store.collection("orders").where("tableSessionId","==",sessionId);
     const orderSnapshot=await tx.get(orderQuery);
     const orders=orderSnapshot.docs.map(d=>({id:d.id,...d.data()}));
@@ -79,21 +91,32 @@ module.exports=async(req,res)=>{
     tx.update(sessionRef,{status:"bill_requested",billId,billRequestedAt:timestamp,billTotal,customerPhone:phone,whatsappConsent:consent,updatedAt:timestamp});
     tx.create(requestRef,{restaurantId,tableId,tableSessionId:sessionId,type,status:"open",billId,billTotal,orderCount:bill.orderCount,createdAt:timestamp});
     return { duplicate: false, billTotal };
-   });
+    });
+   } catch(error) {
+    if(!uncertainBillCommit(error))throw error;
+    // A concurrent request or lost acknowledgment can follow a successful
+    // commit. Confirm the canonical bill before answering a retry, never write a second bill.
+    outcome=await confirmedBill(store,restaurantRef,tableRef,sessionRef,billRef,restaurantId,tableId,sessionId).catch(()=>null);
+    if(!outcome)throw Object.assign(new Error("BILL_TEMPORARILY_UNVERIFIED"),{code:error.code});
+   }
    ({duplicate,billTotal}=outcome);
   }else{
    duplicate=await store.runTransaction(async tx=>{
     const [freshRestaurant,freshTable,fresh,priorRequest]=await Promise.all([
       tx.get(restaurantRef),tx.get(tableRef),tx.get(sessionRef),tx.get(requestRef)]);
-    if (priorRequest.exists) return true;
-    if(!freshRestaurant.exists||freshRestaurant.data().status!=="active"||!freshTable.exists||freshTable.data().active!==true)throw new Error("TABLE_UNAVAILABLE");
+    if(!acceptsGuests(freshRestaurant.data())||freshTable.data()?.active!==true)throw new Error("TABLE_UNAVAILABLE");
     if(!fresh.exists||fresh.data().sessionId!==sessionId||fresh.data().status!=="open")throw new Error("BILL_ALREADY_REQUESTED");
+    if (priorRequest.exists) return true;
     tx.create(requestRef,{restaurantId,tableId,tableSessionId:sessionId,type,status:"open",createdAt:admin.FieldValue.serverTimestamp()});
     return false;
    });
   }
   return json(res,duplicate?200:201,{requestId,sessionId,type,billTotal,billId,alreadyRequested:duplicate});
  }catch(error){
+  if(error.message==="BILL_TEMPORARILY_UNVERIFIED"){
+   logFailure("bill_confirmation_unavailable",error);
+   return json(res,503,{error:"The bill could not be confirmed. Try the same request again or ask staff for help."});
+  }
   if(error.message==="BILL_ALREADY_REQUESTED")return json(res,409,{error:"A bill has already been requested for this table."});
   if(error.message==="TABLE_UNAVAILABLE")return json(res,404,{error:"This restaurant table is unavailable."});
   if(error.message==="NO_UNPAID_ORDERS")return json(res,409,{error:"There are no unpaid orders in this table visit."});
