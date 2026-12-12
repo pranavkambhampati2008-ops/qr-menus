@@ -233,11 +233,38 @@ security findings, live record contents, and credentials.
   an old undated record remained accessible, venue counts and paid revenue
   matched, and unrelated venue rows were excluded. The desk fit a simulated
   320 px screen. This is fixture coverage, not a hosted cost or speed measure.
-- GitHub CI on this candidate, deployed indexes, real Android/iPhone scans and
-  hosted sign-in are not yet verified. [Firestore's emulator does not enforce
+- [GitHub CI](https://github.com/pranavkambhampati2008-ops/qr-menus/actions/runs/48934698170) passed on the exact Phase 9 candidate. Deployed indexes, real Android/iPhone scans and hosted sign-in are not yet verified. [Firestore's emulator does not enforce
   compound indexes](https://firebase.google.com/docs/emulator-suite/connect_firestore#how_the_cloud_firestore_emulator_differs_from_production).
   No hosting, billing, data or Firestore rules/indexes were deployed. Next:
   Phase 10 final regression and security verification.
+
+## Requested release-gap additions — photos, renewal email, and Google login
+
+- Inspected the Firebase Auth/account linkage, logo and dish editor fields,
+  existing public menu projection, Firestore plan and owner reminder flow.
+- Direct dish and logo uploads now fit the existing Firestore project without
+  adding Firebase Cloud Storage or upgrading its plan. Uploads become
+  size-limited JPEGs and are stored separately from the menu list. The server
+  checks tenant membership and public eligibility; existing HTTPS URLs remain.
+- Restaurant Google sign-in now supports the same authorized UID and
+  membership used by the original workspace. A Google identity alone grants
+  no role. Password access remains; verify legacy password email before
+  using Google to avoid provider collision with an unverified credential.
+- Added an alternative owner-only email path through the existing Google
+  account, without a new sender domain. The protected production-only route
+  exposes only counts and date to a dedicated credential; the owner script
+  never accepts a recipient from that response. This path is not activated.
+- Changed the restaurant and guest UI, existing API handlers, media, auth and
+  reminder helpers, Firestore source rules/indexes, and the release checks and
+  tests. [Code commit](https://github.com/pranavkambhampati2008-ops/qr-menus/commit/b4c9610f034d7afe616c17f233a3c512595fda22);
+  [limits and activation notes](RELEASE-GAPS.md).
+- Preflight, **100/100** emulator/unit checks, and local Chromium passed.
+  The browser verified both photo types in a guest QR menu. The Google
+  role/link/recovery cases and owner reminder delivery logic use fixtures and
+  mocks; actual hosted OAuth and mail delivery are not verified.
+- Preview and production are unchanged. Activate neither an email trigger
+  nor a provider key without the authorized hosted acceptance steps.
+  Next: Phase 10 exact release checks and hosted test preparation.
 
 ## Remaining phases
 
@@ -250,7 +277,7 @@ security findings, live record contents, and credentials.
 | 6. Guest ordering and table service | Local and GitHub checks passed; hosted pending |
 | 7. Local greetings and festival calendars | Local and GitHub checks passed; hosted pending |
 | 8. Manual subscriptions and renewal reminders | Local and GitHub checks passed; hosted and outbound delivery pending |
-| 9. Usability and performance | Local candidate tested; GitHub and hosted checks pending |
+| 9. Usability and performance | Local and GitHub checks passed; hosted pending |
 | 10. Final automation and security verification | Next |
 | 11. Existing-project Preview acceptance | Pending |
 | 12. Release preparation and explicit approval | Pending |
