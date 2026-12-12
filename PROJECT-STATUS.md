@@ -266,19 +266,50 @@ security findings, live record contents, and credentials.
   nor a provider key without the authorized hosted acceptance steps.
   Next: Phase 10 exact release checks and hosted test preparation.
 
+## Phase 10 — Final regression and security verification
+
+- The exact photo, Google login and renewal-email candidate passed
+  [GitHub CI](https://github.com/pranavkambhampati2008-ops/qr-menus/actions/runs/48936387493).
+  Inspected the static publication boundary, scope config, billing route
+  controls, privilege tests, emulator coverage, and original Vercel alias.
+- Built a static allowlist: 26 browser assets, no private backend, test,
+  rules or operations files, with the same 12 server routes. Browser tests
+  read from the built output. The release check now parses the three inline
+  page scripts and the Apps Script source as well as standalone JavaScript.
+- Fixed an inconsistent Preview/staging mode check. The existing optional
+  gateway checkout, verification and webhook now require isolated Preview
+  and test credentials; the product defaults to manual billing. A synthetic
+  request to each route in a mis-scoped production environment left the
+  subscription and invoice ledger unchanged.
+- Changed release and browser scripts, billing route guards, fixture tests,
+  package/Vercel build settings, and [the acceptance and rollback runbook](RELEASE-ACCEPTANCE.md).
+  [Code commit](https://github.com/pranavkambhampati2008-ops/qr-menus/commit/228792e59f533633e47a224a9a6c3067366022a3).
+- Local build and syntax checks passed; **103/103** emulator/unit checks
+  passed, with zero skipped. The production-dependency audit reported
+  **zero advisories** at check time. Chromium completed the workflow with
+  the built assets, excluded internal files, and checked the guest menu,
+  restaurant portal and Super Admin at 320, 390, 768 and 1440 px.
+  No test used a hosted or real restaurant record.
+- **Not deployed.** The stable alias still points to the older protected
+  deployment. Next: authorized fixture-only Preview on the existing
+  project; confirm real Google login, deployed rules/indexes, signed-out
+  QR scans on Android and iPhone, and hosted runtime logs. Confirm hosting
+  plan eligibility and rehearsed data recovery before release. Production
+  still requires separate explicit approval.
+
 ## Remaining phases
 
 | Phase | Status |
 | --- | --- |
 | 2. Critical bugs: auth, QR, ordering, portal and deployment | Candidate verified locally; hosted pending |
 | 3. Backend and security | Candidate verified locally; hosted pending |
-| 4. Restaurant operations | Candidate verified locally; uploads and hosted checks pending |
+| 4. Restaurant operations | Photo uploads and portal verified locally; hosted checks pending |
 | 5. Platform administration | Candidate verified locally; hosted pending |
 | 6. Guest ordering and table service | Local and GitHub checks passed; hosted pending |
 | 7. Local greetings and festival calendars | Local and GitHub checks passed; hosted pending |
 | 8. Manual subscriptions and renewal reminders | Local and GitHub checks passed; hosted and outbound delivery pending |
 | 9. Usability and performance | Local and GitHub checks passed; hosted pending |
-| 10. Final automation and security verification | Next |
+| 10. Final automation and security verification | Local build, audit, emulator and browser passed |
 | 11. Existing-project Preview acceptance | Pending |
 | 12. Release preparation and explicit approval | Pending |
 
