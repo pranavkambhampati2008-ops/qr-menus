@@ -373,13 +373,91 @@ function renderQrCard(tableId,tableNumber,append=false,verified=null){
   };
  }catch{preview.textContent='The QR image could not be prepared. Reload and try again.';}
 }
+const openOrderStatuses=['awaiting_payment','new','accepted','preparing','ready'];
+const orderLabels={awaiting_payment:'Awaiting payment',new:'Pending',accepted:'Accepted',preparing:'Preparing',ready:'Ready',completed:'Served',cancelled:'Cancelled'};
+const newest=(a,b)=>(b.createdAt?.toMillis?.()||0)-(a.createdAt?.toMillis?.()||0)||(a.id<b.id?-1:a.id>b.id?1:0);
+let stopOrderHistory=null,stopBillHistory=null;
 function listenOrders(){
- stopOrders=watchWorkspace(db.collection('orders').where('restaurantId','==',restaurantId),s=>{
-  const docs=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.createdAt?.toMillis?.()||0)-(a.createdAt?.toMillis?.()||0));
-  reconcileReportOrders(s.metadata?.fromCache?null:docs);renderOrders(docs);
- },e=>{$('ordersList').textContent='Orders unavailable: '+e.message;reconcileReportOrders(null);},{includeMetadataChanges:true});
+ const orders=db.collection('orders').where('restaurantId','==',restaurantId);
+ stopOrders=watchWorkspace(orders.where('status','in',openOrderStatuses),snapshot=>{
+  const cached=snapshot.metadata.fromCache;
+  setMsg('orderFeedNotice',cached?'Reconnecting. Showing last available open orders.':'');
+  renderOrders($('ordersList'),snapshot.docs.map(d=>({...d.data(),id:d.id})).sort(newest),true,cached);
+  if(!cached)queueOrderReport();
+ },()=>{
+  setMsg('orderFeedNotice','Open orders could not connect. Reopen the workspace to try again.');
+  $('ordersList').replaceChildren();
+ },{includeMetadataChanges:true});
+ stopOrderHistory=mountHistory($('ordersHistory'),orders,'Order history',(root,rows)=>renderOrders(root,rows,false));
 }
-function renderOrders(orders){const root=$('ordersList');root.innerHTML='';if(!orders.length){root.textContent='No dine-in orders received yet.';return;}orders.slice(0,30).forEach(o=>{const row=document.createElement('div');row.className='item';const left=document.createElement('div');const h=document.createElement('strong');h.textContent='Table '+o.tableId+' · '+o.id.slice(0,8);const info=document.createElement('div');info.className='muted';info.textContent=(o.items||[]).map(i=>i.quantity+' × '+i.name).join(', ')+' · ₹'+o.total+' · '+o.paymentMethod+' / '+o.paymentStatus;const status=document.createElement('div');status.className='muted';status.textContent='Status: '+o.status;left.append(h,info,status);const select=document.createElement('select');const transitions={new:['accepted','cancelled'],accepted:['preparing','cancelled'],preparing:['ready','cancelled'],ready:['completed','cancelled']};const allowed=transitions[o.status]||[];const current=document.createElement('option');current.value=o.status;current.textContent=o.status==='awaiting_payment'?'Awaiting payment':o.status;select.appendChild(current);allowed.forEach(v=>{const op=document.createElement('option');op.value=v;op.textContent=v;select.appendChild(op);});select.disabled=allowed.length===0;select.onchange=async()=>{try{await db.collection('orders').doc(o.id).update({status:select.value,updatedAt:firebase.firestore.FieldValue.serverTimestamp()});}catch(e){setMsg('menuMsg','Order status was not changed: '+e.message);select.value=o.status;}};row.append(left,select);root.appendChild(row);});}
+function renderOrders(root,orders,isOpen,cached=false){
+ root.replaceChildren();
+ if(!orders.length){
+  const empty=document.createElement('p');empty.className='ops-empty';
+  empty.textContent=isOpen?(cached?'Waiting for an online update.':'No open orders right now.'):'No matching orders.';
+  root.append(empty);return;
+ }
+ for(const o of orders){
+  const row=document.createElement('article');row.className='ops-row order-record';row.dataset.recordId=o.id;
+  const left=document.createElement('div'),name=document.createElement('strong'),items=document.createElement('small'),state=document.createElement('small');
+  name.textContent='Table '+o.tableId+' · '+o.id.slice(0,8);
+  items.textContent=(o.items||[]).map(i=>i.quantity+' × '+i.name).join(', ')+' · ₹'+Number(o.total||0).toLocaleString('en-IN');
+  state.textContent=(orderLabels[o.status]||'Unknown status')+' · '+(o.paymentStatus||'Unknown payment status')+
+   ' · '+(o.createdAt?.toDate?.().toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})||'Date unavailable');
+  left.append(name,items,state);row.append(left);
+  const allowed={new:['accepted','cancelled'],accepted:['preparing','cancelled'],preparing:['ready','cancelled'],ready:['completed','cancelled']}[o.status];
+  if(isOpen&&allowed?.length){
+   const select=document.createElement('select');select.setAttribute('aria-label','Update order status for table '+o.tableId);
+   select.add(new Option(orderLabels[o.status],o.status));
+   for(const value of allowed)select.add(new Option(orderLabels[value],value));
+   select.disabled=cached;
+   select.onchange=async()=>{
+    const current=workspaceGuard();if(!current()||select.disabled)return;
+    select.disabled=true;
+    try{
+     await db.collection('orders').doc(o.id).update({status:select.value,updatedAt:firebase.firestore.FieldValue.serverTimestamp()});
+     if(current())queueOrderReport();
+    }catch{
+     if(current()){
+      setMsg('orderFeedNotice','The order status was not changed. Check the connection and try again.');
+      select.value=o.status;select.disabled=false;
+     }
+    }
+   };
+   row.append(select);
+  }
+  root.append(row);
+ }
+}
+function mountHistory(host,query,title,renderer){
+ const current=workspaceGuard(),label=document.createElement('label'),select=document.createElement('select'),
+   heading=document.createElement('h3'),bar=document.createElement('div'),more=document.createElement('button'),
+   reset=document.createElement('button'),notice=document.createElement('p'),list=document.createElement('div');
+ host.replaceChildren();host.className='record-history';
+ heading.textContent=title;bar.className='record-history__controls';
+ label.textContent='Sort '+title.toLowerCase();
+ select.add(new Option('Recent dated records','recent'));select.add(new Option('All records by reference (includes undated)','reference'));
+ label.append(select);
+ more.type=reset.type='button';more.className=reset.className='secondary';
+ reset.textContent='Refresh history';reset.hidden=true;
+ notice.className='msg';notice.setAttribute('role','status');
+ list.className='ops-list history-records';list.setAttribute('aria-label',title+' records');
+ bar.append(label,more,reset);host.append(heading,bar,notice,list);
+ const pager=window.TableReachRecordHistory.pager({query,documentId:firebase.firestore.FieldPath.documentId(),current,
+   onRows:rows=>renderer(list,rows),onState:state=>{
+    more.disabled=state.busy||state.done;select.disabled=state.busy;reset.hidden=!state.loaded;reset.disabled=state.busy;
+    more.textContent=state.busy?'Loading…':state.error?'Retry history':state.loaded?'Load more':'Load history';
+    notice.textContent=state.error?'History could not be verified. Your active queue is separate.':
+      state.loaded?state.count+' record'+(state.count===1?'':'s')+' loaded'+(state.done?' · End of results.':'.'):
+      'History is fetched only when you open it.';
+   }});
+ more.onclick=()=>void pager.more();
+ reset.onclick=()=>{pager.reset(select.value);void pager.more();};
+ select.onchange=()=>{pager.reset(select.value);void pager.more();};
+ pager.reset();
+ list.replaceChildren();
+ return ()=>{pager.dispose();host.replaceChildren();};
+}
 $('generateQrs').onclick=async()=>{
  if(typeof QRCode==='undefined'){setMsg('qrMsg','QR generator library did not load. Refresh and try again.');return;}
  const start=Number($('tableStart').value),end=Number($('tableEnd').value);
@@ -487,7 +565,7 @@ async function startSubscription(planId){
 }
 
 let stopRequests=null,stopBills=null,stopMembers=null,operationMounted=false;
-function stopWorkspaceListeners(){stopReports();[stopItems,stopOrders,stopTables,stopSubscription,stopInvoices,stopRequests,stopBills,stopMembers].forEach(stop=>{if(typeof stop==='function')stop();});stopItems=stopOrders=stopTables=stopSubscription=stopInvoices=stopRequests=stopBills=stopMembers=null;document.querySelectorAll('.workspace-nav,#tableReachOpsStyle,#ops-service,#ops-billing,#ops-team,#ops-reports').forEach(node=>node.remove());operationMounted=false;}
+function stopWorkspaceListeners(){stopReports();[stopItems,stopOrders,stopTables,stopSubscription,stopInvoices,stopRequests,stopBills,stopMembers,stopOrderHistory,stopBillHistory].forEach(stop=>{if(typeof stop==='function')stop();});stopItems=stopOrders=stopTables=stopSubscription=stopInvoices=stopRequests=stopBills=stopMembers=stopOrderHistory=stopBillHistory=null;document.querySelectorAll('.workspace-nav,#tableReachOpsStyle,#ops-service,#ops-billing,#ops-team,#ops-reports').forEach(node=>node.remove());operationMounted=false;}
 function mountOperations(){
  if(operationMounted)return;operationMounted=true;
  const nav=document.createElement('nav');nav.className='workspace-nav';
@@ -536,19 +614,34 @@ function listenServiceDesk(){
   });
  },e=>{reportOpen=null;renderReports();$('serviceRequestsList').textContent='Service desk unavailable: '+e.message;},{includeMetadataChanges:true});
 }
+function renderBills(root,rows,active){
+ root.replaceChildren();
+ if(!rows.length){
+  const p=document.createElement('p');p.className='ops-empty';p.textContent=active?'No outstanding bills.':'No matching bills.';root.append(p);return;
+ }
+ for(const x of rows){
+  const row=document.createElement('div');row.className='ops-row order-record';row.dataset.recordId=x.id;
+  const info=document.createElement('div'),strong=document.createElement('strong'),small=document.createElement('small');
+  strong.textContent='Table '+x.tableId+' · ₹'+Number(x.total||0).toLocaleString('en-IN');
+  small.textContent=(x.status||'unknown').toUpperCase()+' · '+(x.orderCount||0)+' orders · '+
+    (x.createdAt?.toDate?.().toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})||'Date unavailable');
+  info.append(strong,small);row.append(info);
+  if(active){
+   const link=document.createElement('a');link.href='/staff.html';link.textContent='Open Staff Order Desk';row.append(link);
+  }
+  root.append(row);
+ }
+}
 function listenBilling(){
  if(stopBills)stopBills();
- stopBills=watchWorkspace(db.collection('bills').where('restaurantId','==',restaurantId),s=>{
-  const docs=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.createdAt?.toMillis?.()||0)-(a.createdAt?.toMillis?.()||0));
-  const root=$('billingList');root.innerHTML='';const outstanding=docs.filter(x=>x.status==='outstanding');
-  if(!docs.length){root.innerHTML='<div class="ops-empty">No bills have been generated yet. Customers can request a consolidated bill after placing an order.</div>';return;}
-  docs.slice(0,50).forEach(x=>{
-   const row=document.createElement('div');row.className='ops-row';const info=document.createElement('div');const strong=document.createElement('strong');strong.textContent='Table '+x.tableId+' · ₹'+Number(x.total||0).toLocaleString('en-IN');
-   const small=document.createElement('small');small.textContent=(x.status||'unknown').toUpperCase()+' · '+(x.orderCount||0)+' orders · '+(x.createdAt?.toDate?.().toLocaleString('en-IN')||'date unavailable');info.append(strong,small);row.append(info);
-   if(x.status==='outstanding'){const note=document.createElement('small');note.textContent='Payment confirmation and final receipt issuance must be completed in the secure Staff Order Desk.';note.style.maxWidth='320px';row.append(note);const link=document.createElement('a');link.href='/staff.html';link.textContent='Open Staff Order Desk';link.style.color='var(--gold)';link.style.fontWeight='700';row.append(link);}
-   root.appendChild(row);
-  });
- },e=>{$('billingList').textContent='Billing data unavailable: '+e.message;});
+ const query=db.collection('bills').where('restaurantId','==',restaurantId),root=$('billingList'),section=$('ops-billing'),
+  notice=document.createElement('p'),history=document.createElement('div');
+ notice.className='msg';notice.setAttribute('role','status');root.before(notice);section.append(history);
+ stopBillHistory=mountHistory(history,query,'Bill history',(host,rows)=>renderBills(host,rows,false));
+ stopBills=watchWorkspace(query.where('status','==','outstanding'),snapshot=>{
+  notice.textContent=snapshot.metadata.fromCache?'Reconnecting. Showing last available outstanding bills.':'';
+  renderBills(root,snapshot.docs.map(d=>({...d.data(),id:d.id})).sort(newest),true);
+ },()=>{notice.textContent='Outstanding bills could not connect.';root.replaceChildren();},{includeMetadataChanges:true});
 }
 async function teamApi(body){
  const token=await user.getIdToken();
@@ -572,9 +665,9 @@ function listenTeam(){
  },e=>{$('teamList').textContent='Team directory unavailable: '+e.message;});
 }
 const istOffset=330*60*1000,reportDayLength=24*60*60*1000;
-const pendingOrderStatuses=new Set(['awaiting_payment','new','accepted','preparing','ready']);
 const reportInr=new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR',maximumFractionDigits:0});
 let reportDay=null,reportOrders=null,reportPaid=null,reportOpen=null,reportActive=null,stopPaidInvoices=null,reportClock=null;
+let orderReportTimer=null,orderReportRequest=null,reportStartAt=0,reportDirty=false;
 function istDay(now=Date.now()){
  const local=new Date(now+istOffset);
  const start=Date.UTC(local.getUTCFullYear(),local.getUTCMonth(),local.getUTCDate())-istOffset;
@@ -617,31 +710,51 @@ function alignReportDay(){
  },()=>{if(reportDay===day){reportPaid=null;renderReports();}},{includeMetadataChanges:true});
  renderReports();
 }
-function reconcileReportOrders(docs){
- alignReportDay();
- if(docs===null){reportOrders=null;renderReports();return;}
- const today={total:docs.length,today:0,pending:0,completed:0};
- for(const row of docs){
-  const timestamp=row.createdAt?.toMillis?.();
-  if(!Number.isFinite(timestamp)||timestamp<reportDay.start||timestamp>=reportDay.end)continue;
-  today.today++;
-  if(pendingOrderStatuses.has(row.status))today.pending++;
-  else if(row.status==='completed')today.completed++;
- }
- reportOrders=today;renderReports();
+function queueOrderReport(){
+ if(!restaurantId||!reportDay||document.hidden)return;
+ reportDirty=true;
+ if(orderReportTimer!==null||orderReportRequest)return;
+ const current=workspaceGuard();
+ orderReportTimer=setTimeout(()=>{
+  orderReportTimer=null;if(current())void refreshOrderReport(current);
+ },Math.max(120,3000-(Date.now()-reportStartAt)));
 }
+async function refreshOrderReport(current){
+ if(!current()||document.hidden||orderReportRequest)return;
+ const request=new AbortController(),day=reportDay, account=user;
+ orderReportRequest=request;reportDirty=false;reportStartAt=Date.now();
+ const timeout=setTimeout(()=>request.abort(),9000);
+ try{
+  const token=await account.getIdToken();if(!current()||request!==orderReportRequest)return;
+  const res=await fetch('/api/orders',{method:'POST',signal:request.signal,cache:'no-store',headers:{
+    'Content-Type':'application/json','Authorization':'Bearer '+token},body:JSON.stringify({action:'venue-report'})});
+  if(!res.ok)throw Error();
+  const data=await res.json();
+  if(current()&&request===orderReportRequest&&reportDay===day){
+   const valid=data?.dayStart===day.start&&['total','today','pending','completed'].every(key=>Number.isSafeInteger(data[key])&&data[key]>=0);
+   reportOrders=valid?data:null;renderReports();
+  }
+ }catch{if(current()&&request===orderReportRequest&&reportDay===day){reportOrders=null;renderReports();}}
+ finally{
+  clearTimeout(timeout);
+  if(request===orderReportRequest){orderReportRequest=null;if(current()&&reportDirty)queueOrderReport();}
+ }
+}
+function resumeReports(){
+ if(!restaurantId||!reportClock||document.hidden)return;
+ alignReportDay();queueOrderReport();
+}
+document.addEventListener('visibilitychange',resumeReports);
+window.addEventListener('online',resumeReports);
 function listenReports(){
  alignReportDay();const current=workspaceGuard();
- reportClock=setInterval(()=>{
-  if(!current())return;
-  const prior=reportDay;alignReportDay();
-  if(prior!==reportDay){if(stopOrders)stopOrders();listenOrders();}
- },30000);
- renderReports();
+ reportClock=setInterval(()=>{if(current())resumeReports();},45000);
+ queueOrderReport();renderReports();
 }
 function stopReports(){
  if(stopPaidInvoices)stopPaidInvoices();
- clearInterval(reportClock);stopPaidInvoices=null;reportClock=null;
+ clearInterval(reportClock);clearTimeout(orderReportTimer);orderReportRequest?.abort();
+ stopPaidInvoices=reportClock=orderReportTimer=orderReportRequest=null;reportStartAt=0;reportDirty=false;
  reportDay=null;reportOrders=null;reportPaid=null;reportOpen=null;reportActive=null;
 }
 

@@ -258,3 +258,16 @@ p { margin-block: .45rem; }
  body.qr-printing .qr-print-target img{width:50mm;height:50mm;object-fit:contain}
  body.qr-printing .qr-print-target :is(a,button,form,.muted){display:none!important}
 }
+
+/* Keep the active queue visually separate from browsed records. */
+.record-history { margin-top: 1.25rem; padding-top: .95rem; border-top: 1px solid var(--line); }
+.record-history__controls { display: flex; align-items: end; flex-wrap: wrap; gap: .6rem .8rem; margin-block: .75rem .35rem; }
+.record-history__controls label { width: min(100%, 23rem); }
+.order-record > div { flex: 1 1 13rem; overflow-wrap: anywhere; min-width: 0; }
+.order-record select { width: min(100%, 13rem); }
+.order-record a { font-weight: 680; }
+@media (max-width: 440px) {
+  .record-history__controls label { flex: 1 1 100%; }
+  .record-history__controls button { flex: 1 0 auto; }
+  .order-record select { width: 100%; }
+}

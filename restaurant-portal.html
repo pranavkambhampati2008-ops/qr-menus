@@ -156,7 +156,10 @@
         <div class="list-heading"><h3>Registered table identities</h3><p class="muted">Deactivate or reactivate a table without changing its QR. Registered tables cannot be deleted or reassigned.</p></div><div id="tableRegistry" class="ops-list"></div>
       </section>
       <section class="card" id="dine-in-orders" aria-labelledby="orders-heading">
-        <div class="eyebrow">Table service</div><h2 id="orders-heading">Recent dine-in orders</h2><p class="muted">Orders placed from your restaurant's table QR codes.</p><div id="ordersList" class="ops-list">Loading orders…</div>
+        <div class="eyebrow">Table service</div><h2 id="orders-heading">Dine-in orders</h2>
+        <h3>Open orders</h3><p class="muted">New and in-progress orders stay here until the team closes them, even if they were placed earlier.</p>
+        <p id="orderFeedNotice" class="msg" role="status"></p><div id="ordersList" class="ops-list">Loading orders…</div>
+        <div id="ordersHistory"></div>
       </section>
       <section class="card" id="subscriptionPlans" aria-labelledby="subscription-heading">
         <div class="eyebrow">TableReach subscriptions</div><h2 id="subscription-heading">Subscription &amp; billing</h2>
@@ -178,6 +181,7 @@
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
   <script src="/vendor/qrcode.min.js"></script>
   <script src="/api/orders?publicConfig=1"></script>
+  <script src="/record-history.js"></script>
   <script src="/restaurant-portal.js"></script>
   <script src="/greetings-portal.js"></script>
 </body>

@@ -565,3 +565,37 @@ test("owner reminders claim a single synthetic daily digest and reuse its counts
     assert.equal(n,1);
   }finally{await ref.delete();await sub.delete();}
 });
+
+test("venue order report counts all records, rejects foreign profiles and excludes old/undated rows from today's totals",async()=>{
+  const {reportDay}=require("../lib/venue-reports");
+  const {start,end}=reportDay();
+  const owner={uid:"report-fixture",auth_time:1701511122};
+  const auth=admin.getAuth(),verify=auth.verifyIdToken;
+  auth.verifyIdToken=async token=>token==="owner"?owner:{uid:"unknown-profile",auth_time:1701511122};
+  const profile=db.doc("userProfiles/"+owner.uid), member=db.doc("restaurants/r1/members/"+owner.uid);
+  const batch=db.batch();
+  batch.set(profile,{restaurantId:"r1"});batch.set(member,{role:"manager",uid:owner.uid});
+  const fixtures=[
+    ["first","r1","new",start],["last","r1","completed",end-1],["canceled","r1","cancelled",start+12],
+    ["before","r1","new",start-1],["after","r1","completed",end],["undated","r1","completed",null],
+    ["foreign","r2","new",start]
+  ];
+  for(const [id,restaurantId,status,createdAt] of fixtures)batch.set(db.doc("orders/"+id),
+    {restaurantId,status,...(createdAt===null?{}:{createdAt:admin.Timestamp.fromMillis(createdAt)})});
+  await batch.commit();
+  const call=async(token)=>{
+    const res={statusCode:200,status(code){this.statusCode=code;return this;},setHeader(){},end(a){this.body=JSON.parse(a);}};
+    await createOrder({method:"POST",headers:token?{authorization:"Bearer "+token}:{},
+      body:{action:"venue-report",restaurantId:"r2"}},res);
+    return res;
+  };
+  try{
+    assert.equal((await call(null)).statusCode,401);
+    assert.equal((await call("other")).statusCode,403);
+    const result=await call("owner");
+    assert.equal(result.statusCode,200,JSON.stringify(result.body));
+    assert.deepEqual(result.body,{dayStart:start,total:6,today:3,pending:1,completed:1});
+    await member.update({role:"staff"});
+    assert.equal((await call("owner")).statusCode,403);
+  }finally{auth.verifyIdToken=verify;await profile.delete();}
+});

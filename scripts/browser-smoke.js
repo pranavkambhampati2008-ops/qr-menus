@@ -18,7 +18,7 @@ for(const name of ["RESEND_API_KEY","WHATSAPP_ACCESS_TOKEN","WHATSAPP_PHONE_NUMB
 admin.initializeApp({projectId});
 const db=admin.getFirestore();
 const handlers={"/api/orders":require("../api/orders"),"/api/tables":require("../api/tables"),"/api/service-requests":require("../api/service-requests"),"/api/bills/settle":require("../api/bills/settle"),"/api/billing/create-subscription":require("../api/billing/create-subscription")};
-const safeStatic=/^\/(index\.html|restaurant-portal\.html|restaurant-portal\.js|restaurant-menu\.html|restaurant-menu\.js|greeting-clock\.js|staff\.html|customer-greetings\.js|greetings-portal\.js|firebase-config\.js|menu-designs\.css|hotel-portal\.css|admin\.html|admin\.js|admin-sw\.js|admin-icon\.svg|admin\.webmanifest|control-room\.css)$/;
+const safeStatic=/^\/(index\.html|restaurant-portal\.html|restaurant-portal\.js|record-history\.js|restaurant-menu\.html|restaurant-menu\.js|greeting-clock\.js|staff\.html|customer-greetings\.js|greetings-portal\.js|firebase-config\.js|menu-designs\.css|hotel-portal\.css|admin\.html|admin\.js|admin-sw\.js|admin-icon\.svg|admin\.webmanifest|control-room\.css)$/;
 const server=http.createServer(async(req,res)=>{
  try{
   const url=new URL(req.url,"http://localhost");
@@ -335,7 +335,8 @@ async function run(){
   for(const label of ["Accept order","Start preparing","Mark ready","Mark served"]){
    await trackedOrder.getByRole("button",{name:label,exact:true}).click();
   }
-  await trackedOrder.getByText("Served · unpaid",{exact:true}).waitFor();
+  await page.locator("#closedOrderSection summary").click();
+  await page.locator("#closedOrders .order").filter({hasText:"Table 01"}).getByText("Served · unpaid",{exact:true}).waitFor();
   await page.evaluate(()=>firebase.firestore().waitForPendingWrites());
   assert.equal((await orders.docs[0].ref.get()).data().status,"completed");
   await page.getByRole("button",{name:"Confirm payment & issue final bill"}).waitFor();
@@ -488,6 +489,43 @@ async function run(){
   await report("Completed from today","1");await report("Outstanding service requests","1");
   await report("Active QR tables","1");
   console.log("PASS restaurant operations: public profile, public label with unchanged QR, PNG and print flow, and paid INR revenue excluding unpaid, subscription and other tenant records.");
+  const historyBatch=db.batch();
+  const sameDate=admin.Timestamp.fromMillis(require("../lib/venue-reports").reportDay().start-60000);
+  const legacyOrder={restaurantId:"recovery",tableId:"09",status:"completed",paymentStatus:"paid",items:[],total:1};
+  for(let n=0;n<52;n++)historyBatch.set(db.doc("orders/history-"+String(n).padStart(2,"0")),{...legacyOrder,createdAt:sameDate});
+  historyBatch.set(db.doc("orders/undated"),legacyOrder);
+  historyBatch.set(db.doc("orders/old-open"),{...legacyOrder,tableId:"88",status:"preparing",paymentStatus:"unpaid",createdAt:sameDate});
+  historyBatch.set(db.doc("orders/foreign-history"),{...legacyOrder,restaurantId:"someone-else",createdAt:sameDate});
+  for(let n=0;n<60;n++)historyBatch.set(db.doc("bills/closed-"+String(n).padStart(2,"0")),{restaurantId:"recovery",status:"settled",tableId:"02",total:1,createdAt:n%2?sameDate:stamp});
+  historyBatch.set(db.doc("bills/old-bill"),{restaurantId:"recovery",status:"outstanding",tableId:"88",total:420,createdAt:admin.Timestamp.fromMillis(sameDate.toMillis()-86400000)});
+  historyBatch.set(db.doc("bills/foreign-bill"),{restaurantId:"someone-else",status:"outstanding",tableId:"90",total:420,createdAt:sameDate});
+  await historyBatch.commit();
+  await page.locator('#ordersList [data-record-id="old-open"]').waitFor();
+  await page.locator('#billingList [data-record-id="old-bill"]').waitFor();
+  assert.equal(await page.locator("#ordersList [data-record-id]").count(),2);
+  assert.equal(await page.locator("#billingList [data-record-id]").count(),1);
+  assert.equal(await page.locator("#ordersHistory [data-record-id],#ops-billing .history-records [data-record-id]").count(),0);
+  await report("Recorded orders","56");await report("Orders placed today","2");await report("Paid venue revenue today","₹260");
+  const history=page.locator("#ordersHistory"),rows=history.locator("[data-record-id]");
+  await history.getByRole("button",{name:"Load history",exact:true}).click();
+  await page.waitForFunction(()=>document.querySelectorAll("#ordersHistory [data-record-id]").length===24);
+  await history.getByRole("button",{name:"Load more",exact:true}).click();
+  await page.waitForFunction(()=>document.querySelectorAll("#ordersHistory [data-record-id]").length===48);
+  await history.getByRole("button",{name:"Load more",exact:true}).click();
+  await history.getByText(/55 records loaded.*End of results/).waitFor();
+  const ids=await rows.evaluateAll(e=>e.map(x=>x.dataset.recordId));
+  assert.equal(new Set(ids).size,55);assert.ok(!ids.includes("foreign-history")&&!ids.includes("undated"));
+  await history.getByLabel("Sort order history").selectOption("reference");
+  await page.locator('#ordersHistory [data-record-id="undated"]').waitFor();
+  await page.locator('#ordersHistory [data-record-id="undated"]').getByText(/Date unavailable/).waitFor();
+  const billHistory=page.locator("#ops-billing .record-history");
+  await billHistory.getByRole("button",{name:"Load history",exact:true}).click();
+  await billHistory.getByText("24 records loaded.").waitFor();
+  await page.setViewportSize({width:320,height:700});
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),true,"operations fit narrow mobile layout");
+  await page.setViewportSize({width:390,height:844});
+  console.log("PASS phone-sized history: 2 open orders and 1 old outstanding bill loaded before history from 56 orders and 61 bills in the tenant fixture; tied dates page without overlap; undated and foreign rows handled; exact counts and recorded revenue preserved.");
+
   await recoveryVenue.update({status:"suspended"});
   assert.equal((await manageTables({action:"register",tableNumbers:[3]})).status,402);
   const deactivate={action:"setActive",tableId:"02",active:false};

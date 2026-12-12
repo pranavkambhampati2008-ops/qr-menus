@@ -7,6 +7,7 @@ const { protectGuest, logFailure } = require("../lib/guest-controls");
 const { guestPresentation } = require("../lib/menu-presentation");
 const { projectPublicProfile } = require("../lib/public-profile");
 const { guestGreeting } = require("../lib/festival-calendar");
+const { readVenueReport } = require("../lib/venue-reports");
 const RECEIPT_MS = 24 * 60 * 60 * 1000;
 
 function db() {
@@ -65,6 +66,14 @@ module.exports = async (req, res) => {
   try {
     const { action, restaurantId, tableId, items, idempotencyKey } = req.body || {};
     if (action === "status") return await lookup(req, res, db());
+    if (action === "venue-report") {
+      try { return json(res,200,await readVenueReport(req)); }
+      catch(error){
+        if(error.status)return json(res,error.status,{error:error.message});
+        logFailure("venue_report_unavailable",error);
+        return json(res,503,{error:"Order totals could not be verified."});
+      }
+    }
     if (action === "menu-info") {
       if (!safeId(restaurantId) || !safeId(tableId)) return json(res, 404, { error: "This table QR is unavailable." });
       const store = db();
