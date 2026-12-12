@@ -5,18 +5,40 @@
  const anchor=app.querySelector('.card');if(anchor)anchor.after(card);else app.appendChild(card);
  const $=id=>document.getElementById(id);let db,auth;
  try{db=firebase.firestore();auth=firebase.auth();}catch(e){$('greetingMsg').textContent='Firebase is not ready.';return;}
- let activeRestaurant=null;
- auth.onAuthStateChanged(async user=>{activeRestaurant=null;if(!user){card.classList.add('hidden');return;}try{
-  const profile=await db.collection('userProfiles').doc(user.uid).get();if(!profile.exists){card.classList.add('hidden');return;}
-  const rid=profile.data().restaurantId,member=await db.collection('restaurants').doc(rid).collection('members').doc(user.uid).get();
-  if(!member.exists||!['owner','manager'].includes(member.data().role)){card.classList.add('hidden');return;}
-  card.classList.remove('hidden');activeRestaurant=rid;const snap=await db.collection('restaurants').doc(rid).collection('greetingSettings').doc('public').get();
-  if(!snap.exists)return;const c=snap.data();$('gState').value=c.stateCode||'';$('gRegion').value=c.region||'';$('gTimezone').value=c.timezone||'Asia/Kolkata';$('gEnabled').value=c.enabled===false?'false':'true';
-  $('gMorning').value=c.timeMessages?.morning||'Good morning! Welcome.';$('gAfternoon').value=c.timeMessages?.afternoon||'Good afternoon! Welcome.';$('gEvening').value=c.timeMessages?.evening||'Good evening! Welcome.';
-  $('gFestivals').value=(c.festivals||[]).map(f=>f.scope==='national'?[f.date,'national',f.name,f.message].join('|'):f.scope==='state'?[f.date,'state',f.stateCode,f.name,f.message].join('|'):[f.date,'region',f.region,f.name,f.message].join('|')).join('\n');
- }catch(e){$('greetingMsg').textContent='Could not load greeting settings: '+e.message;}});
- $('saveGreetings').onclick=async()=>{try{
-  if(!activeRestaurant)throw Error('Sign in as a restaurant owner or manager first.');
+ let activeRestaurant=null,workspaceEpoch=0;
+ function clearGreetingWorkspace(){
+  activeRestaurant=null;card.classList.add('hidden');
+  for(const [id,value] of Object.entries({gState:'',gRegion:'',gTimezone:'Asia/Kolkata',
+   gEnabled:'true',gMorning:'Good morning! Welcome.',gAfternoon:'Good afternoon! Welcome.',
+   gEvening:'Good evening! Welcome.',gFestivals:''}))$(id).value=value;
+  $('saveGreetings').disabled=false;$('greetingMsg').textContent='';
+ }
+ auth.onAuthStateChanged(async account=>{
+  const epoch=++workspaceEpoch;clearGreetingWorkspace();
+  if(!account)return;
+  const current=()=>epoch===workspaceEpoch&&auth.currentUser?.uid===account.uid;
+  try{
+   const profile=await db.collection('userProfiles').doc(account.uid).get({source:'server'});
+   if(!current()||!profile.exists)return;
+   const rid=profile.data().restaurantId;
+   if(typeof rid!=='string'||!rid||rid.includes('/'))return;
+   const ref=db.collection('restaurants').doc(rid);
+   const member=await ref.collection('members').doc(account.uid).get({source:'server'});
+   if(!current()||!member.exists||!['owner','manager'].includes(member.data().role))return;
+   const snap=await ref.collection('greetingSettings').doc('public').get({source:'server'});
+   if(!current())return;
+   activeRestaurant=rid;card.classList.remove('hidden');
+   if(!snap.exists)return;
+   const c=snap.data();$('gState').value=c.stateCode||'';$('gRegion').value=c.region||'';$('gTimezone').value=c.timezone||'Asia/Kolkata';$('gEnabled').value=c.enabled===false?'false':'true';
+   $('gMorning').value=c.timeMessages?.morning||'Good morning! Welcome.';$('gAfternoon').value=c.timeMessages?.afternoon||'Good afternoon! Welcome.';$('gEvening').value=c.timeMessages?.evening||'Good evening! Welcome.';
+   $('gFestivals').value=(c.festivals||[]).map(f=>f.scope==='national'?[f.date,'national',f.name,f.message].join('|'):f.scope==='state'?[f.date,'state',f.stateCode,f.name,f.message].join('|'):[f.date,'region',f.region,f.name,f.message].join('|')).join('\n');
+  }catch(e){if(current())$('greetingMsg').textContent='Could not load greeting settings: '+e.message;}
+ });
+ $('saveGreetings').onclick=async()=>{
+  const rid=activeRestaurant,epoch=workspaceEpoch,uid=auth.currentUser?.uid;
+  const current=()=>rid&&uid&&rid===activeRestaurant&&epoch===workspaceEpoch&&uid===auth.currentUser?.uid;
+  if(!current())return;
+  try{
   const timezone=$('gTimezone').value.trim();try{new Intl.DateTimeFormat('en',{timeZone:timezone});}catch(e){throw Error('Enter a valid IANA timezone, for example Asia/Kolkata.');}
   const stateCode=$('gState').value.trim().toUpperCase(),region=$('gRegion').value.trim();if(stateCode&&!/^[A-Z]{2,3}$/.test(stateCode))throw Error('Use a 2–3 letter state/UT code, for example TS or AP.');
   const festivals=[];for(const [index,line] of $('gFestivals').value.split(/\r?\n/).entries()){if(!line.trim())continue;const p=line.split('|').map(x=>x.trim());let f;
@@ -29,7 +51,7 @@
    festivals.push(f);
   }
   $('saveGreetings').disabled=true;
-  await db.collection('restaurants').doc(activeRestaurant).collection('greetingSettings').doc('public').set({enabled:$('gEnabled').value==='true',stateCode,region,timezone,timeMessages:{morning:$('gMorning').value.trim(),afternoon:$('gAfternoon').value.trim(),evening:$('gEvening').value.trim()},festivals,updatedAt:firebase.firestore.FieldValue.serverTimestamp()});
-  $('greetingMsg').textContent='Greeting settings saved. Active customer menus will update automatically.';
- }catch(e){$('greetingMsg').textContent=e.message;}finally{$('saveGreetings').disabled=false;}};
+  await db.collection('restaurants').doc(rid).collection('greetingSettings').doc('public').set({enabled:$('gEnabled').value==='true',stateCode,region,timezone,timeMessages:{morning:$('gMorning').value.trim(),afternoon:$('gAfternoon').value.trim(),evening:$('gEvening').value.trim()},festivals,updatedAt:firebase.firestore.FieldValue.serverTimestamp()});
+  if(current())$('greetingMsg').textContent='Greeting settings saved. Active customer menus will update automatically.';
+ }catch(e){if(current())$('greetingMsg').textContent=e.message;}finally{if(current())$('saveGreetings').disabled=false;}};
 })();

@@ -192,6 +192,36 @@ async function run(){
    await page.locator("#menuDesign").scrollIntoViewIfNeeded();
    await page.screenshot({path:path.join(captures,"hotel-menu-design.png"),animations:"disabled"});
   }
+  await page.getByRole("heading",{name:"Linden Court",exact:true}).waitFor();
+  await page.locator("#logout").click();
+  await page.waitForFunction(()=>!firebase.auth().currentUser);
+  await page.reload();
+  await page.locator("#authView").waitFor({state:"visible"});
+  assert.equal(await page.locator("#appView").isVisible(),false);
+  assert.equal(await page.locator("#userLabel").innerText(),"");
+  assert.equal(await page.locator("#editRestaurantName").inputValue(),"");
+  const second=await admin.getAuth().createUser({email:"recovery@qrmenus.example",password:"emulator-only-password3",emailVerified:true});
+  await page.locator("#loginEmail").fill("recovery@qrmenus.example");
+  await page.locator("#loginPassword").fill("emulator-only-password3");
+  await page.locator("#login").click();
+  await page.locator("#retryWorkspace").waitFor();
+  await page.getByText(/You are still signed in, but your restaurant workspace could not load/).waitFor();
+  assert.equal(await page.evaluate(()=>firebase.auth().currentUser.email),"recovery@qrmenus.example");
+  assert.equal(await page.locator("#appView").isVisible(),false);
+  const recoveryVenue=db.collection("restaurants").doc("recovery");
+  await recoveryVenue.set({name:"Recovery House",ownerUid:second.uid,status:"pending",subscriptionStatus:"inactive"});
+  await recoveryVenue.collection("members").doc(second.uid).set({role:"owner",uid:second.uid});
+  await db.collection("userProfiles").doc(second.uid).set({restaurantId:"recovery"});
+  await page.locator("#retryWorkspace").click();
+  await page.locator("#appView").waitFor();
+  assert.equal(await page.locator("#welcome").innerText(),"Recovery House");
+  assert.equal(await page.locator("#retryWorkspace").count(),0);
+  assert.equal(await page.locator("#menuDesign").inputValue(),"signature");
+  await page.reload();
+  await page.locator("#appView").waitFor();
+  assert.equal(await page.locator("#welcome").innerText(),"Recovery House");
+  assert.equal(await page.locator("#userLabel").innerText(),"recovery@qrmenus.example");
+  console.log("PASS workspace session: signup persistence, explicit logout clears tenant state, missing workspace preserves login, retry recovers, second tenant survives reload.");
   assert.deepEqual(pageErrors,[]);
   console.log("PASS local Chromium: three guest designs, Base watermark, Premium watermark removal, keyboard cart, stale price review, idempotent order, receipt reload, counter bill, staff settlement, pending owner signup, and persisted hotel menu design.");
  }finally{await browser.close();}
