@@ -81,14 +81,36 @@ security findings, live record contents, and credentials.
   remain unchanged. Run the existing-project protected Preview acceptance
   before approving any release. Next: Phase 4 restaurant operations.
 
+## Phase 4 — Restaurant operations (local candidate)
+
+- Venue staff can save state, region and timezone, and display public address,
+  hours, description and logo URL. Private billing contact stays off the menu.
+- The daily dashboard separates paid INR guest invoices from unpaid orders and
+  platform subscription invoices. It shows totals, today's pending and completed
+  orders, active tables and outstanding service requests in IST.
+- Owners and managers can label a table, check database readiness, open the
+  exact link, download the PNG and print. Labels don't alter the QR or ID.
+  On nonproduction environments the controls label QR output test-only.
+- Changed the hotel and guest portals, profile projection, table endpoints,
+  Firebase rules and source index, QR asset and functional tests.
+  [Restaurant operations commit](https://github.com/pranavkambhampati2008-ops/qr-menus/commit/c710a1c8009f5a4b0503471cfa3a4f3b9b8554b7).
+- Preflight and **69/69** local tests passed. Chromium verified profile
+  save/refresh, label and identical QR URL, PNG and print dialog entry, and
+  ₹260 of eligible guest revenue excluding unpaid, SaaS and unrelated venues.
+- Direct photo upload is pending: the existing Firebase Spark plan cannot
+  access Cloud Storage without a billing change. Image links still work.
+  Full historical pagination, live indexes and physical mobile checks are
+  pending. Live Firebase, Vercel, alias, billing and credentials are unchanged.
+- Next: Phase 5 platform administration with non-destructive access controls.
+
 ## Remaining phases
 
 | Phase | Status |
 | --- | --- |
 | 2. Critical bugs: auth, QR, ordering, portal and deployment | Candidate verified locally; hosted pending |
 | 3. Backend and security | Candidate verified locally; hosted pending |
-| 4. Restaurant operations | Next |
-| 5. Platform administration | Pending |
+| 4. Restaurant operations | Candidate verified locally; uploads and hosted checks pending |
+| 5. Platform administration | Next |
 | 6. Guest ordering and table service | Pending |
 | 7. Local greetings and festival calendars | Pending |
 | 8. Manual subscriptions and renewal reminders | Pending |
