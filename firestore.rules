@@ -71,8 +71,11 @@ service cloud.firestore {
         && request.resource.data.ownerUid == resource.data.ownerUid
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'name', 'contactName', 'email', 'phone', 'city', 'propertyType',
-          'brandColor', 'status', 'updatedAt'
+          'brandColor', 'menuDesign', 'status', 'updatedAt'
         ])
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['menuDesign'])
+          || ('menuDesign' in request.resource.data
+            && request.resource.data.menuDesign in ['signature', 'botanical', 'noir']))
         && request.resource.data.name is string
         && request.resource.data.name.size() > 0
         && request.resource.data.name.size() <= 120

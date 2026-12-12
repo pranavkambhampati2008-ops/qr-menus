@@ -1,73 +1,176 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Restaurant Portal · QR Menus</title><style>
-:root{--bg:#0b0b0a;--panel:#151513;--line:#333027;--gold:#c9a84c;--text:#f3efe5;--muted:#aaa18d;--green:#7eb38c;--red:#df8276}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px Inter,system-ui,sans-serif}header{padding:22px 5vw;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center}header h1{font:300 28px Georgia;color:var(--gold);margin:0}a{color:var(--gold)}button{background:var(--gold);color:#17130a;border:0;border-radius:7px;padding:11px 15px;font-weight:700;cursor:pointer}button.secondary{background:transparent;border:1px solid var(--line);color:var(--text)}button.danger{background:#552d28;color:#ffe1dc}input,select,textarea{background:#0d0d0b;border:1px solid #494333;border-radius:7px;color:var(--text);padding:11px;font:inherit;width:100%}label{display:grid;gap:6px;color:var(--muted);font-size:12px}.muted{color:var(--muted);line-height:1.55}.wrap{max-width:1180px;margin:28px auto;padding:0 18px}.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px;margin-bottom:16px}.auth{max-width:540px;margin:8vh auto}.tabs,.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.tabs button{flex:1}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}.wide{grid-column:1/-1}.hidden{display:none!important}.eyebrow{font-size:10px;letter-spacing:.18em;text-transform:uppercase;color:var(--gold)}h2{font:300 27px Georgia;margin:8px 0 16px}h3{font-size:16px;margin:0 0 10px}.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}.stat{padding:14px;border:1px solid var(--line);border-radius:9px}.stat b{font:300 26px Georgia;color:var(--gold);display:block}.item{display:grid;grid-template-columns:1fr auto;gap:12px;border-bottom:1px solid #302d25;padding:12px 0}.item:last-child{border:0}.pill{font-size:10px;padding:4px 8px;border-radius:30px;background:#2b2a22;color:#d7c17d}.actions{display:flex;gap:6px;flex-wrap:wrap}.actions button{padding:7px 10px;font-size:12px}.qr-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px}.qr{background:#f4f0e6;color:#17130c;border-radius:9px;padding:12px;text-align:center}.qr h4{margin:0 0 8px}.qr canvas,.qr img{margin:auto;max-width:130px}.qr a{display:block;color:#17130c;background:var(--gold);padding:8px;margin-top:8px;border-radius:6px;text-decoration:none;font-weight:700;font-size:12px}.msg{white-space:pre-wrap;color:var(--gold);font-size:12px;margin-top:10px}.topnav{display:flex;gap:8px;align-items:center}.topnav span{color:var(--muted);font-size:12px}
-
-/* Stable portal layout: intentionally stack sections to prevent grid collisions */
-:root{--bg:#0b1118;--panel:#121c27;--line:#2a3a49;--gold:#d9b46c;--text:#edf3f8;--muted:#9aabba;--green:#69c69a;--red:#e4877d}
-*{box-sizing:border-box}
-body{background:linear-gradient(180deg,#101c28 0,#0b1118 360px);color:var(--text);font-family:Inter,ui-sans-serif,system-ui,-apple-system,sans-serif;line-height:1.5}
-header{position:relative;z-index:2;padding:16px clamp(16px,4vw,48px);background:#0d151e;border-bottom:1px solid var(--line)}
-header h1{font:700 18px Inter,system-ui;letter-spacing:.12em;color:#f1d39b}
-header h1 span{color:var(--muted)!important;letter-spacing:.04em}
-.wrap{width:min(1120px,100%);margin:24px auto;padding:0 18px}
-#appView{display:flex;flex-direction:column;gap:16px;min-width:0}
-#appView>.card{display:block;width:100%;min-width:0;margin:0;padding:22px;background:var(--panel);border:1px solid var(--line);border-radius:14px;box-shadow:0 8px 24px rgba(0,0,0,.16)}
-#appView>.card:first-child{background:linear-gradient(120deg,#172b3d,#17212b);padding:24px}
-h2{font:600 24px Inter,system-ui;color:#f2f5f7;margin:7px 0 12px}
-h3{color:#e7edf3}
-.eyebrow{font-size:10px;font-weight:700;letter-spacing:.16em;color:#e0b96e;text-transform:uppercase}
-.muted{color:var(--muted)}
-.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:20px}
-.stat{min-width:0;padding:16px;background:#0d151e;border:1px solid #2a3a49;border-radius:11px}
-.stat b{display:block;font:650 27px Inter,system-ui;color:#f1cb82;margin-bottom:4px}
-button{background:linear-gradient(135deg,#e5c27f,#c99c4c);color:#17130a;border:0;border-radius:8px;padding:11px 15px;font-weight:700;cursor:pointer}
-button:disabled{opacity:.55;cursor:wait}
-button:hover:not(:disabled){filter:brightness(1.06)}
-button.secondary{background:#182534;border:1px solid #34485a;color:#dce6ee}
-button.danger{background:#542d32;color:#ffe1dc}
-input,select,textarea{width:100%;min-width:0;background:#0a1119;border:1px solid #34485a;border-radius:8px;color:#edf3f8;padding:11px;font:inherit}
-input:focus,select:focus,textarea:focus{outline:2px solid rgba(215,173,98,.3);border-color:#d7ad62}
-label{min-width:0;color:#aab9c6;font-weight:600}
-.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
-.grid .wide{grid-column:1/-1}
-.row{display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap}
-.row>label{flex:1 1 180px}
-.row>button{flex:0 0 auto}
-#appView .item{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:14px;padding:15px 0;border-bottom:1px solid #2b3a49}
-#appView .item:last-child{border-bottom:0}
-.actions{display:flex;gap:7px;flex-wrap:wrap}
-.actions button{font-size:12px;padding:8px 10px}
-.pill{display:inline-flex;align-items:center;background:rgba(105,198,154,.13);color:#8fe0b6;border:1px solid rgba(105,198,154,.25);font-size:11px;font-weight:700;letter-spacing:.06em;padding:7px 11px;border-radius:30px}
-.qr-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:12px}
-.qr{min-width:0;background:#f4f0e6;color:#17130c;border:1px solid #d7d0bd;border-radius:10px;padding:14px;text-align:center;overflow:hidden}
-.qr h4{margin:0 0 10px}
-.qr canvas,.qr img{display:block;margin:0 auto;max-width:100%;height:auto}
-.qr a{display:block;color:#17130c;background:var(--gold);padding:9px;margin-top:10px;border-radius:6px;text-decoration:none;font-weight:700;font-size:12px}
-.msg{white-space:pre-wrap;color:#e5c27f;font-size:13px;margin-top:10px;overflow-wrap:anywhere}
-#authView{background:linear-gradient(145deg,#142230,#101820);border:1px solid #2b3c4d;border-radius:16px}
-.auth{box-shadow:0 24px 70px rgba(0,0,0,.25)}
-@media(max-width:700px){.wrap{margin:16px auto;padding:0 12px}#appView>.card{padding:17px}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.grid{grid-template-columns:1fr}.grid .wide{grid-column:auto}.row{align-items:stretch}.row>label{flex:1 1 100%}.row>button{width:100%}#appView .item{grid-template-columns:1fr}.actions button{flex:1}}
-@media(max-width:420px){header{padding:14px}header h1{font-size:15px}.stats{gap:8px}.stat{padding:12px}.stat b{font-size:23px}}
-</style></head><body>
-<header><h1>QR MENUS <span class="muted" style="font:12px system-ui">/ RESTAURANT PORTAL</span></h1><div class="topnav"><span id="userLabel"></span><button class="secondary hidden" id="logout">Sign out</button></div></header>
-<main class="wrap">
-<section id="authView" class="card auth"><div class="eyebrow">Restaurant partner access</div><h2 id="authTitle">Welcome back</h2><p class="muted">Sign in to manage your restaurant, menu, orders, tables, billing and team.</p><div class="tabs"><button class="secondary" id="showSignup">Create account</button><button id="showLogin">Sign in</button></div>
-<div id="signupFields" class="grid hidden" style="margin-top:18px"><label class="wide">Restaurant / hotel name<input id="restaurantName" placeholder="e.g. The Grand Oak"></label><label>Contact person<input id="contactName" placeholder="Your name"></label><label>Business email<input id="signupEmail" type="email" placeholder="you@hotel.com"></label><label>Phone<input id="phone" type="tel" placeholder="+91..."></label><label>City<input id="city" placeholder="Hyderabad"></label><label>Property type<select id="propertyType"><option>Independent restaurant</option><option>Hotel restaurant</option><option>2-star hotel</option><option>3-star hotel</option><option>4-star hotel</option><option>5-star hotel</option><option>Luxury resort</option></select></label><label>Password<input id="signupPassword" type="password" minlength="8" placeholder="At least 8 characters"></label><div class="wide"><button id="signup">Create restaurant account</button></div></div>
-<div id="loginFields" class="grid" style="margin-top:18px"><label class="wide">Email<input id="loginEmail" type="email"></label><label class="wide">Password<input id="loginPassword" type="password"></label><div class="wide"><button id="login">Sign in</button> <button type="button" class="secondary" id="resetPassword">Reset password</button></div></div><div id="authMsg" class="msg"></div>
-</section>
-<section id="appView" class="hidden">
-<div class="card"><div class="row" style="justify-content:space-between"><div><div class="eyebrow">Restaurant workspace</div><h2 id="welcome">Your restaurant</h2><p id="profileLine" class="muted"></p>
-<div class="hidden" id="verifyPanel"><p class="muted">Verify your email before your restaurant can be approved.</p>
-<button class="secondary" id="resendVerification" type="button">Resend verification email</button>
-<button class="secondary" id="refreshVerification" type="button">I verified my email</button></div>
-<p id="verifyMsg" class="msg" role="status"></p></div><span class="pill" id="accountRole">OWNER</span></div><div class="stats"><div class="stat"><b id="itemCount">0</b><span class="muted">Menu items</span></div><div class="stat"><b id="availableCount">0</b><span class="muted">Available now</span></div><div class="stat"><b id="orderCount">0</b><span class="muted">Orders</span></div><div class="stat"><b id="tableCount">0</b><span class="muted">QR tables registered</span></div></div></div>
-<div class="card"><div class="row" style="justify-content:space-between"><div><div class="eyebrow">Live digital menu</div><h2>Menu management</h2><p class="muted">Save a change and it appears on your restaurant's QR menu immediately. No QR reprint required when only the menu changes.</p></div><button id="newItem">+ Add menu item</button></div><div class="grid"><label>Restaurant display name<input id="editRestaurantName" maxlength="120"></label><label>Contact person<input id="editContactName" maxlength="80"></label><label>Business email for paid bill receipts<input id="businessEmail" type="email" placeholder="billing@restaurant.com"></label><label>Business phone<input id="editPhone" type="tel" maxlength="20" placeholder="+91…"></label><label>City / locality<input id="editCity" maxlength="80"></label><label>Property type<input id="editPropertyType" maxlength="60"></label><label>Brand accent colour<input id="brandColor" type="color" value="#c9a84c"></label><label>Public menu status<select id="menuStatus"><option value="pending">Pending approval</option><option value="active">Published</option><option value="paused">Temporarily paused</option></select></label><div style="align-self:end"><button id="saveProfile">Save restaurant settings</button></div></div><div id="menuList" style="margin-top:18px"></div><div id="menuMsg" class="msg"></div></div>
-<div class="card hidden" id="itemEditor"><div class="row" style="justify-content:space-between"><h2 id="itemEditorTitle">Add menu item</h2><button class="secondary" id="cancelItem">Close</button></div><div class="grid"><label>Dish name<input id="itemName" maxlength="80"></label><label>Category<input id="itemCategory" maxlength="40" placeholder="Starters, Main course..."></label><label>Price (INR)<input id="itemPrice" type="number" min="1" max="200000" step="1"></label><label>Availability<select id="itemAvailable"><option value="true">Available</option><option value="false">Sold out / unavailable</option></select></label><label class="wide">Description<textarea id="itemDescription" rows="2" maxlength="240"></textarea></label><label class="wide">Image URL (optional)<input id="itemImage" type="url" placeholder="https://..."></label><div class="wide row"><button id="saveItem">Save menu item</button><button class="secondary" id="cancelItem2">Cancel</button></div></div><div id="itemMsg" class="msg"></div></div>
-<div class="card" id="subscriptionPlans"><div class="eyebrow">TableReach subscriptions</div><h2>Subscription & billing</h2><div class="row"><strong>Current subscription: <span id="subscriptionStatus">Loading…</span></strong></div><p id="subscriptionNote" class="muted">Loading your subscription and billing status…</p><p class="muted">Plan prices are exclusive of GST. Applicable GST is calculated separately at checkout. Only active registered tables count. QR identities remain permanent through renewals, plan changes and suspension.</p><div id="planOptions" class="grid"><p class="muted">Loading available subscription plans…</p></div><h3 style="margin-top:20px">Subscription invoices</h3><div id="subscriptionInvoices" class="ops-list">No subscription invoices yet.</div><div class="msg">This private preview accepts test-mode payments only. Live Razorpay keys are rejected by the backend.</div></div>
-<div class="card"><div class="eyebrow">Table activation</div><h2>Your restaurant QR codes</h2><p class="muted">Enter your restaurant’s actual table range. For example, if you have 18 tables numbered 1–18, enter 18. Each table gets its own QR; existing registered tables are counted below.</p><div class="row"><label>First table<input id="tableStart" type="number" min="1" max="999" value="1"></label><label>Last table number<input id="tableEnd" type="number" min="1" max="999" placeholder="Enter your last table number"></label><button id="generateQrs">Generate QR codes</button></div><div id="qrMsg" class="msg"></div><div id="qrGrid" class="qr-grid" style="margin-top:14px"></div><h3 style="margin-top:22px">Registered table identities</h3><p class="muted">Deactivate or reactivate tables without changing their QR. Registered tables cannot be deleted or reassigned.</p><div id="tableRegistry" class="ops-list"></div></div>
-<div class="card"><div class="eyebrow">Restaurant operations</div><h2>Recent dine-in orders</h2><p class="muted">Orders placed from your restaurant's table QR codes.</p><div id="ordersList" class="muted">Loading orders…</div></div>
-<div class="card"><div class="eyebrow">Share with your team</div><h2>Restaurant menu link</h2><p class="muted" id="menuLink"></p><button class="secondary" id="copyMenu">Go to table QR codes</button></div>
-</section>
-</main>
-<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script><script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script><script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script><script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script><script src="https://checkout.razorpay.com/v1/checkout.js"></script><script src="/api/orders?publicConfig=1"></script><script src="/restaurant-portal.js"></script><script src="/greetings-portal.js"></script>
-</body></html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#2c2023">
+  <meta name="robots" content="noindex,nofollow">
+  <title>TableReach · Property Console</title>
+  <link rel="stylesheet" href="/hotel-portal.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to workspace</a>
+  <header class="site-header">
+    <div class="site-header__inner">
+      <a class="brand" href="/restaurant-portal.html" aria-label="TableReach property console">
+        <svg class="brand__mark" width="33" height="37" viewBox="0 0 33 37" fill="none" aria-hidden="true"><path d="M4 31V12a12.5 12.5 0 0 1 25 0v19M0 31h33M4 35h25M10 14h13m-6.5 0v12" stroke="currentColor" stroke-width="1.3"/></svg>
+        <span class="brand__wordmark">TableReach</span>
+      </a>
+      <span class="header-context">Property console</span>
+      <div class="topnav"><span id="userLabel"></span><button class="secondary hidden" id="logout" type="button">Sign out</button></div>
+    </div>
+  </header>
+  <main class="wrap" id="main" tabindex="-1">
+    <section id="authView" class="auth" aria-labelledby="authTitle">
+      <div class="auth-intro">
+        <div class="auth-intro__copy">
+          <div class="eyebrow ornament">TableReach for hospitality</div>
+          <p class="auth-intro__headline">A considered <br>guest experience.</p>
+          <p class="auth-intro__intro">Give guests a menu that feels like your property, and your team one place to run service.</p>
+        </div>
+        <div class="auth-intro__foot">Menus <span aria-hidden="true">·</span> Service <span aria-hidden="true">·</span> Operations</div>
+      </div>
+      <div class="auth-form">
+        <div class="eyebrow">Property access</div>
+        <h1 id="authTitle">Welcome back</h1>
+        <p class="muted">Sign in to manage menus, table service and your team.</p>
+        <div class="tabs" aria-label="Account access">
+          <button id="showLogin" type="button">Sign in</button>
+          <button class="secondary" id="showSignup" type="button">Create account</button>
+        </div>
+        <div id="loginFields" class="grid auth-fields">
+          <label class="wide">Work email<input id="loginEmail" type="email" autocomplete="username" placeholder="you@hotel.com"></label>
+          <label class="wide">Password<input id="loginPassword" type="password" autocomplete="current-password"></label>
+          <div class="wide auth-actions"><button id="login" type="button">Sign in to console</button><button type="button" class="secondary" id="resetPassword">Reset password</button></div>
+        </div>
+        <div id="signupFields" class="grid auth-fields hidden">
+          <label class="wide">Restaurant or hotel name<input id="restaurantName" autocomplete="organization" placeholder="e.g. The Grand Oak"></label>
+          <label>Contact person<input id="contactName" autocomplete="name" placeholder="Your name"></label>
+          <label>Business email<input id="signupEmail" type="email" autocomplete="email" placeholder="you@hotel.com"></label>
+          <label>Phone<input id="phone" type="tel" autocomplete="tel" placeholder="+91…"></label>
+          <label>City<input id="city" autocomplete="address-level2" placeholder="Hyderabad"></label>
+          <label class="wide">Property type<select id="propertyType"><option>Independent restaurant</option><option>Hotel restaurant</option><option>2-star hotel</option><option>3-star hotel</option><option>4-star hotel</option><option>5-star hotel</option><option>Luxury resort</option></select></label>
+          <label class="wide">Password<input id="signupPassword" type="password" autocomplete="new-password" minlength="8" placeholder="At least 8 characters"></label>
+          <div class="wide"><button id="signup" type="button">Create restaurant account</button></div>
+        </div>
+        <div id="authMsg" class="msg" role="status"></div>
+      </div>
+    </section>
+    <section id="appView" class="hidden" aria-label="Property workspace">
+      <aside class="workspace-rail">
+        <div class="workspace-rail__inner">
+          <p class="eyebrow rail-title">Property workspace</p>
+          <nav aria-label="Property workspace sections" class="property-nav">
+            <a href="#workspace-overview"><span aria-hidden="true">01</span>Overview</a>
+            <a href="#menu-management"><span aria-hidden="true">02</span>Menu &amp; design</a>
+            <a href="#table-qr-codes"><span aria-hidden="true">03</span>Table QR codes</a>
+            <a href="#ops-service"><span aria-hidden="true">04</span>Service desk</a>
+            <a href="#dine-in-orders"><span aria-hidden="true">05</span>Orders</a>
+            <a href="#ops-billing"><span aria-hidden="true">06</span>Guest billing</a>
+            <a href="#ops-team"><span aria-hidden="true">07</span>Team access</a>
+            <a href="#ops-reports"><span aria-hidden="true">08</span>Reports</a>
+            <a href="#greetingSettingsCard"><span aria-hidden="true">09</span>Guest greetings</a>
+            <a href="#subscriptionPlans"><span aria-hidden="true">10</span>Subscription</a>
+          </nav>
+          <div class="rail-foot">TABLE<span aria-hidden="true"> / </span>REACH</div>
+        </div>
+      </aside>
+      <section class="card workspace-hero" id="workspace-overview" aria-labelledby="welcome">
+        <div class="section-head">
+          <div>
+            <div class="eyebrow ornament">Property overview</div>
+            <h1 id="welcome">Your restaurant</h1>
+            <p id="profileLine" class="muted profile-line"></p>
+            <div class="hidden verification" id="verifyPanel">
+              <p class="muted">Verify your email before your restaurant can be approved.</p>
+              <div class="actions"><button class="secondary" id="resendVerification" type="button">Resend verification email</button><button class="secondary" id="refreshVerification" type="button">I verified my email</button></div>
+            </div>
+            <p id="verifyMsg" class="msg" role="status"></p>
+          </div>
+          <span class="pill" id="accountRole">OWNER</span>
+        </div>
+        <div class="stats" aria-label="Property totals">
+          <div class="stat"><span>Menu items</span><b id="itemCount">0</b></div>
+          <div class="stat"><span>Available now</span><b id="availableCount">0</b></div>
+          <div class="stat"><span>Orders</span><b id="orderCount">0</b></div>
+          <div class="stat"><span>Active QR tables</span><b id="tableCount">0</b></div>
+        </div>
+      </section>
+      <section class="card" id="menu-management" aria-labelledby="menu-heading">
+        <div class="section-head">
+          <div><div class="eyebrow">Guest experience</div><h2 id="menu-heading">Menu management</h2><p class="muted">Update dishes, availability and the look of your guest menu without reprinting your QR codes.</p></div>
+          <button id="newItem" type="button">Add menu item</button>
+        </div>
+        <section class="design-panel" aria-labelledby="design-heading">
+          <div class="design-panel__intro"><div class="eyebrow">Design studio</div><h3 id="design-heading">Choose your menu design</h3><p class="muted" id="menuDesignHint">All three designs use the same menu and QR links. On the Base plan, your guest menu carries a small TableReach watermark.</p></div>
+          <div class="design-samples" aria-hidden="true">
+            <div class="design-sample" data-design="signature"><div class="sample-page sample-signature"><i></i><b>Menu</b><i></i></div><span>Signature</span></div>
+            <div class="design-sample" data-design="botanical"><div class="sample-page sample-botanical"><i></i><b>Menu</b><i></i></div><span>Botanical</span></div>
+            <div class="design-sample" data-design="noir"><div class="sample-page sample-noir"><i></i><b>Menu</b><i></i></div><span>Noir</span></div>
+          </div>
+          <div class="design-controls"><label>Guest menu design<select id="menuDesign" aria-describedby="menuDesignHint"><option value="signature">Signature</option><option value="botanical">Botanical</option><option value="noir">Noir</option></select></label><button type="button" id="saveMenuDesign">Save menu design</button></div>
+          <p id="menuDesignMessage" class="msg" role="status"></p>
+        </section>
+        <details class="property-settings" open><summary>Restaurant profile &amp; publishing</summary>
+          <div class="grid settings-fields">
+            <label>Restaurant display name<input id="editRestaurantName" maxlength="120"></label>
+            <label>Contact person<input id="editContactName" maxlength="80"></label>
+            <label>Business email for paid bill receipts<input id="businessEmail" type="email" placeholder="billing@restaurant.com"></label>
+            <label>Business phone<input id="editPhone" type="tel" maxlength="20" placeholder="+91…"></label>
+            <label>City / locality<input id="editCity" maxlength="80"></label>
+            <label>Property type<input id="editPropertyType" maxlength="60"></label>
+            <label>Brand accent colour<input id="brandColor" type="color" value="#c9a84c"></label>
+            <label>Public menu status<select id="menuStatus"><option value="pending">Pending approval</option><option value="active">Published</option><option value="paused">Temporarily paused</option></select></label>
+            <div class="wide"><button class="secondary" id="saveProfile" type="button">Save restaurant settings</button></div>
+          </div>
+        </details>
+        <div class="list-heading"><h3>Menu catalogue</h3><p class="muted">Edit dishes and mark sold-out items unavailable.</p></div>
+        <div id="menuList" class="ops-list"></div><div id="menuMsg" class="msg" role="status"></div>
+      </section>
+      <section class="card hidden item-editor" id="itemEditor" aria-labelledby="itemEditorTitle">
+        <div class="section-head"><div><div class="eyebrow">Menu catalogue</div><h2 id="itemEditorTitle">Add menu item</h2></div><button class="secondary" id="cancelItem" type="button">Close</button></div>
+        <div class="grid">
+          <label>Dish name<input id="itemName" maxlength="80"></label>
+          <label>Category<input id="itemCategory" maxlength="40" placeholder="Starters, Main course…"></label>
+          <label>Price (INR)<input id="itemPrice" type="number" min="1" max="200000" step="1"></label>
+          <label>Availability<select id="itemAvailable"><option value="true">Available</option><option value="false">Sold out / unavailable</option></select></label>
+          <label class="wide">Description<textarea id="itemDescription" rows="2" maxlength="240"></textarea></label>
+          <label class="wide">Image URL (optional)<input id="itemImage" type="url" placeholder="https://…"></label>
+          <div class="wide row"><button id="saveItem" type="button">Save menu item</button><button class="secondary" id="cancelItem2" type="button">Cancel</button></div>
+        </div><div id="itemMsg" class="msg" role="status"></div>
+      </section>
+      <section class="card" id="table-qr-codes" aria-labelledby="table-qr-heading">
+        <div class="eyebrow">Table setup</div><h2 id="table-qr-heading">Your restaurant QR codes</h2>
+        <p class="muted">Register the real table numbers in your dining room. Each table keeps the same QR when you update the menu or deactivate that table.</p>
+        <div class="row fields-row"><label>First table<input id="tableStart" type="number" min="1" max="999" value="1"></label><label>Last table number<input id="tableEnd" type="number" min="1" max="999" placeholder="e.g. 18"></label><button id="generateQrs" type="button">Generate QR codes</button></div>
+        <div id="qrMsg" class="msg" role="status"></div><div id="qrGrid" class="qr-grid"></div>
+        <div class="list-heading"><h3>Registered table identities</h3><p class="muted">Deactivate or reactivate a table without changing its QR. Registered tables cannot be deleted or reassigned.</p></div><div id="tableRegistry" class="ops-list"></div>
+      </section>
+      <section class="card" id="dine-in-orders" aria-labelledby="orders-heading">
+        <div class="eyebrow">Table service</div><h2 id="orders-heading">Recent dine-in orders</h2><p class="muted">Orders placed from your restaurant's table QR codes.</p><div id="ordersList" class="ops-list">Loading orders…</div>
+      </section>
+      <section class="card" id="subscriptionPlans" aria-labelledby="subscription-heading">
+        <div class="eyebrow">TableReach subscriptions</div><h2 id="subscription-heading">Subscription &amp; billing</h2>
+        <p class="plan-status"><strong>Current subscription:</strong> <span id="subscriptionStatus">Loading…</span></p>
+        <p id="subscriptionNote" class="muted">Loading your subscription and billing status…</p>
+        <p class="muted">Prices exclude GST, which is calculated at checkout. Only active registered tables count towards your plan. QR identities remain permanent through renewals, plan changes and suspension.</p>
+        <div id="planOptions" class="grid"><p class="muted">Loading available subscription plans…</p></div>
+        <div class="list-heading"><h3>Subscription invoices</h3></div><div id="subscriptionInvoices" class="ops-list">No subscription invoices yet.</div>
+        <div class="preview-note"><b>Test payments only.</b> Live Razorpay keys are not accepted in this preview.</div>
+      </section>
+      <section class="card" id="restaurant-menu-link" aria-labelledby="menu-link-heading">
+        <div class="eyebrow">Share with your team</div><h2 id="menu-link-heading">Restaurant menu link</h2><p class="muted" id="menuLink"></p><button class="secondary" id="copyMenu" type="button">Go to table QR codes</button>
+      </section>
+    </section>
+  </main>
+  <footer class="site-footer"><span>TableReach</span><span>Property console</span></footer>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+  <script src="/api/orders?publicConfig=1"></script>
+  <script src="/restaurant-portal.js"></script>
+  <script src="/greetings-portal.js"></script>
+</body>
+</html>

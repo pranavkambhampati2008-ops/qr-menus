@@ -4,6 +4,7 @@ const admin = require("../lib/firebase-admin");
 const { acceptsGuests } = require("../lib/pilot-access");
 const { targetConfig } = require("../lib/firebase-target");
 const { protectGuest, logFailure } = require("../lib/guest-controls");
+const { guestPresentation } = require("../lib/menu-presentation");
 const RECEIPT_MS = 24 * 60 * 60 * 1000;
 
 function db() {
@@ -73,7 +74,8 @@ module.exports = async (req, res) => {
       return json(res, 200, {
         name: typeof r.name === "string" ? r.name : "Restaurant",
         propertyType: typeof r.propertyType === "string" ? r.propertyType : "Restaurant",
-        brandColor: /^#[0-9a-f]{6}$/i.test(r.brandColor || "") ? r.brandColor : "#c9a84c"
+        brandColor: /^#[0-9a-f]{6}$/i.test(r.brandColor || "") ? r.brandColor : "#c9a84c",
+        ...guestPresentation(r)
       });
     }
     if (action !== undefined && action !== "create") return json(res, 400, { error: "Unsupported order action." });

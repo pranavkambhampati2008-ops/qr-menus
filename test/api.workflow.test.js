@@ -47,6 +47,24 @@ const orderBody = (key, quantity = 1) => ({
   idempotencyKey: key
 });
 
+test("public menu exposes theme and watermark only as presentation metadata", async () => {
+  const getMenu=() => invoke(createOrder,{action:"menu-info",restaurantId:"r1",tableId:"01",showWatermark:false});
+  const ref=db.doc("restaurants/r1");
+  await ref.update({email:"private@example.invalid",phone:"not for guests",ownerUid:"private-owner",planId:"starter",menuDesign:"noir"});
+  const base=await getMenu();
+  assert.equal(base.status,200);
+  assert.equal(base.headers["Cache-Control"],"no-store");
+  assert.deepEqual(base.body,{name:"Test Restaurant",propertyType:"Restaurant",brandColor:"#c9a84c",menuDesign:"noir",showWatermark:true});
+  await ref.update({planId:"professional",menuDesign:"botanical"});
+  const upgraded=await getMenu();
+  assert.equal(upgraded.body.menuDesign,"botanical");
+  assert.equal(upgraded.body.showWatermark,false);
+  await ref.update({planId:"unrecognized",menuDesign:"unrecognized"});
+  const fallback=await getMenu();
+  assert.equal(fallback.body.menuDesign,"signature");
+  assert.equal(fallback.body.showWatermark,true);
+});
+
 test("orders are table-validated, idempotent and grouped into one visit", async () => {
   const first = await invoke(createOrder, orderBody("order_key_00000001", 2));
   assert.equal(first.status, 201);
@@ -273,6 +291,6 @@ test("public menu metadata is a narrow projection for a valid table", async () =
   await db.doc("restaurants/r1").update({ownerUid:"private-owner",phone:"+919000000000",email:"private@example.com"});
   const shown=await invoke(createOrder,{action:"menu-info",restaurantId:"r1",tableId:"01"});
   assert.equal(shown.status,200);
-  assert.deepEqual(Object.keys(shown.body).sort(),["brandColor","name","propertyType"]);
+  assert.deepEqual(Object.keys(shown.body).sort(),["brandColor","menuDesign","name","propertyType","showWatermark"]);
   assert.equal((await invoke(createOrder,{action:"menu-info",restaurantId:"r1",tableId:"99"})).status,404);
 });

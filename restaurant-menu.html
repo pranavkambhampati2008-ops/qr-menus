@@ -1,7 +1,123 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Restaurant Menu</title><style>
-:root{--accent:#c9a84c;--bg:#090806;--panel:#17140e;--muted:#a99c83}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#f0e8d5;font:15px system-ui,sans-serif}header{text-align:center;padding:48px 18px 26px;border-bottom:1px solid #3b3120}header h1{font:italic 42px Georgia;font-weight:300;margin:8px;color:var(--accent)}header p{color:var(--muted);font-size:12px}main{max-width:850px;margin:25px auto;padding:0 16px}.category{font:italic 25px Georgia;color:var(--accent);margin:28px 0 12px}.dish{display:flex;gap:14px;align-items:center;border-bottom:1px solid #30291c;padding:16px 0}.dish img{width:76px;height:76px;object-fit:cover;border-radius:8px}.dishmain{flex:1}.dish h3{font:22px Georgia;font-weight:400;margin:0 0 5px}.desc{font-size:12px;color:var(--muted);line-height:1.5}.price{color:var(--accent);font:22px Georgia;white-space:nowrap}.add{display:block;margin-top:8px;background:var(--accent);color:#17120a;border:0;border-radius:6px;padding:7px 12px;font-weight:700}.sold{font-size:11px;color:#d58d80}.cart{position:fixed;bottom:15px;left:50%;transform:translateX(-50%);background:var(--accent);color:#17120a;border:0;border-radius:30px;padding:14px 22px;font-weight:800;box-shadow:0 8px 30px #0008}.layer{display:none;position:fixed;inset:0;background:#000b;z-index:9;align-items:end;justify-content:center;padding:12px}.panel{background:#17140e;border:1px solid var(--accent);border-radius:14px;padding:20px;width:min(540px,100%);max-height:85vh;overflow:auto}.line{display:flex;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid #ffffff1a}.qty button{background:var(--accent);border:0;padding:5px 10px}.submit{width:100%;padding:13px;background:var(--accent);border:0;border-radius:7px;font-weight:800;margin-top:12px}.pay{display:flex;gap:10px;flex-wrap:wrap}.pay label{padding:10px;border:1px solid #5b4c2e;border-radius:8px}.msg{color:var(--accent);white-space:pre-wrap;font-size:12px;margin-top:10px}
-</style></head><body><header><div id="hotelMeta">RESTAURANT MENU</div><h1 id="hotelName">Loading menu…</h1><p id="tableLabel"></p></header><div id="greetingBanner" hidden style="max-width:850px;margin:18px auto 0;padding:13px 18px;text-align:center;border:1px solid var(--accent);border-radius:10px;color:var(--accent);font:italic 18px Georgia"></div><main id="menu"><p style="color:#a99c83">Loading menu…</p></main><button id="cartButton" class="cart" hidden>Your order · ₹0</button><div id="layer" class="layer"><section class="panel"><div style="display:flex;justify-content:space-between"><h2 style="font:italic 28px Georgia;color:var(--accent);margin:0">Your order</h2><button id="close" style="background:transparent;color:white;border:1px solid #555;border-radius:6px">Close</button></div><div id="lines"></div><p style="display:flex;justify-content:space-between;font-size:20px;color:var(--accent)"><span>Total</span><b id="total">₹0</b></p><button id="submit" class="submit">Place order</button><div id="msg" class="msg" role="status"></div></section></div><section style="max-width:540px;margin:12px auto;padding:0 16px 90px;text-align:center"><h3 style="color:var(--accent)">Need anything else?</h3><div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center"><button id="waiterBtn" class="add">Call waiter</button><button id="waterBtn" class="add">Request water</button><button id="billBtn" class="add">Request final bill</button></div><div id="serviceMsg" class="msg"></div></section>
-<section id="receiptPanel" hidden style="max-width:540px;margin:12px auto 85px;padding:0 16px">
-<h3>Your last order</h3><p id="receiptStatus" role="status"></p>
-<button id="refreshOrder" class="add" type="button">Refresh order status</button></section>
-<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script><script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script><script src="/api/orders?publicConfig=1"></script><script src="/restaurant-menu.js"></script><script src="/customer-greetings.js"></script></body></html>
+<!doctype html>
+<html lang="en" data-menu-design="signature">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Dining menu</title>
+  <link rel="stylesheet" href="/menu-designs.css">
+</head>
+<body>
+  <a class="guest-skip" href="#menu">Skip to the menu</a>
+  <header class="guest-header">
+    <div class="guest-rail guest-wrap">
+      <a href="#menu" class="rail-mark">
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="7"/><path d="M12 8v8m-4-4h8"/></svg>
+        <span>Dining menu</span>
+      </a>
+      <p id="tableLabel" class="table-label"></p>
+    </div>
+    <div class="guest-hero guest-wrap">
+      <div class="hero-copy">
+        <p class="hero-overline" id="hotelMeta">Restaurant menu</p>
+        <h1 id="hotelName">Loading menu…</h1>
+        <div class="hero-rule" aria-hidden="true"></div>
+      </div>
+      <div class="hero-ornament" aria-hidden="true">
+        <svg class="motif motif-signature" viewBox="0 0 368 248" focusable="false">
+          <defs>
+            <pattern id="linen" width="6" height="6" patternUnits="userSpaceOnUse"><path d="M0 0h6M0 0v6" opacity=".4"/></pattern>
+          </defs>
+          <path d="M1 1h366v246H1z" class="art-frame"/>
+          <path d="M16 16h336v216H16z" class="art-inner"/>
+          <path d="M37 87V37h50m244 50V37h-50M37 161v50h50m244-50v50h-50" class="art-corner"/>
+          <path d="M124 64h120v120H124z" transform="rotate(45 184 124)" fill="url(#linen)" class="art-linen"/>
+          <circle cx="184" cy="124" r="82"/><circle cx="184" cy="124" r="75"/>
+          <circle cx="184" cy="124" r="58"/><circle cx="184" cy="124" r="54" class="art-inner"/>
+          <path d="M184 90c0 20 14 34 34 34-20 0-34 14-34 34 0-20-14-34-34-34 20 0 34-14 34-34z" class="art-inner"/>
+          <circle cx="184" cy="124" r="6" class="art-corner"/>
+          <path d="M60 124h28m192 0h28M184 23v12m0 178v12"/>
+        </svg>
+        <svg class="motif motif-botanical" viewBox="0 0 340 260" focusable="false">
+          <path d="M73 231V121a97 97 0 0 1 194 0v110zM87 231V121a83 83 0 0 1 166 0v110z" class="art-frame"/>
+          <path d="M170 38v193M130 53v178m80-178v178M88 126h164M88 172h164M112 79h116M62 232h216" class="art-inner"/>
+          <path d="M173 231c-27-27-54-64-58-113m58 113c26-35 46-73 52-115m-52 115c-8-36-27-59-55-78m55 78c18-26 42-43 72-53" class="art-corner"/>
+          <path d="M119 150c-19-3-34-19-38-36 21 0 36 10 38 36zm6 17c5-22 16-38 37-42-2 21-16 38-37 42zm15 27c-24 3-44-12-53-33 26-2 43 7 53 33zm66-35c-5-19 5-37 22-48 7 20-1 40-22 48zm-9 23c18 1 36-13 41-30-20-3-37 10-41 30zm15 18c9-20 26-30 50-29-9 19-30 31-50 29z" class="art-corner art-leaves"/>
+          <circle cx="170" cy="88" r="13" class="art-corner"/><path d="M170 65v9m0 28v9m-23-23h9m28 0h9" class="art-corner"/>
+        </svg>
+        <svg class="motif motif-noir" viewBox="0 0 340 250" focusable="false">
+          <path d="M170 12 323 125 170 238 17 125zM170 24l137 101-137 101L33 125zM170 43l111 82-111 82-111-82z" class="art-frame"/>
+          <path d="M170 24v202M33 125h274M61 101l218 48M61 149l218-48M98 75l144 100M98 175l144-100M127 53l86 144m-86 0 86-144" class="art-inner"/>
+          <circle cx="170" cy="125" r="49" class="art-disc"/><circle cx="170" cy="125" r="42" class="art-corner"/>
+          <path d="M170 90c-2 22-13 33-35 35 22 2 33 13 35 35 2-22 13-33 35-35-22-2-33-13-35-35z" class="art-corner"/>
+          <circle cx="170" cy="125" r="4" class="art-star"/>
+        </svg>
+      </div>
+    </div>
+  </header>
+
+  <div id="greetingBanner" class="guest-greeting guest-wrap" hidden></div>
+
+  <section class="menu-shell guest-wrap" aria-labelledby="menuHeading">
+    <div class="menu-intro">
+      <span class="section-index" aria-hidden="true">01</span>
+      <h2 id="menuHeading">Explore the menu</h2>
+      <span class="menu-divider" aria-hidden="true"></span>
+    </div>
+    <nav id="menuCategoryNav" class="menu-category-nav" aria-label="Menu categories" hidden></nav>
+    <main id="menu" class="guest-menu" tabindex="-1">
+      <p class="menu-loading" role="status">Loading menu…</p>
+    </main>
+  </section>
+
+  <div class="guest-assistance guest-wrap">
+    <section id="receiptPanel" class="guest-receipt" aria-labelledby="receiptHeading" hidden>
+      <p class="section-kicker">Order status</p>
+      <h2 id="receiptHeading">Your last order</h2>
+      <p id="receiptStatus" role="status"></p>
+      <button id="refreshOrder" class="add" type="button">Refresh order status</button>
+    </section>
+
+    <section class="guest-services" aria-labelledby="serviceHeading">
+      <div class="service-copy">
+        <p class="section-kicker">At your service</p>
+        <h2 id="serviceHeading">Need anything else?</h2>
+      </div>
+      <div class="service-actions">
+        <button id="waiterBtn" class="add" type="button" hidden>Call waiter</button>
+        <button id="waterBtn" class="add" type="button" hidden>Request water</button>
+        <button id="billBtn" class="add" type="button" hidden>Request final bill</button>
+      </div>
+      <div id="serviceMsg" class="msg" role="status"></div>
+    </section>
+  </div>
+
+  <footer id="planWatermark" class="guest-watermark guest-wrap">
+    <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 2v20M2 12h20M5 5l14 14M5 19 19 5"/></svg>
+    <span>Powered by <strong>TableReach</strong></span>
+  </footer>
+
+  <button id="cartButton" class="cart" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="orderSummary" hidden>Your order · ₹0</button>
+  <div id="layer" class="layer">
+    <section id="orderSummary" class="panel" role="dialog" aria-modal="true" aria-labelledby="cartHeading" tabindex="-1">
+      <div class="panel-heading">
+        <div>
+          <p class="section-kicker">Table order</p>
+          <h2 id="cartHeading">Your order</h2>
+        </div>
+        <button id="close" class="close-cart" type="button">Close</button>
+      </div>
+      <div id="lines"></div>
+      <p class="cart-total"><span>Total</span><strong id="total">₹0</strong></p>
+      <button id="submit" class="submit" type="button" disabled>Place order</button>
+      <div id="msg" class="msg" role="status"></div>
+    </section>
+  </div>
+
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+  <script src="/api/orders?publicConfig=1"></script>
+  <script src="/restaurant-menu.js"></script>
+  <script src="/customer-greetings.js"></script>
+</body>
+</html>

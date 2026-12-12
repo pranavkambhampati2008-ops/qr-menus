@@ -1,47 +1,228 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="robots" content="noindex,nofollow"><meta name="theme-color" content="#0b1118">
-<title>TableReach · Super Admin</title>
-<link rel="manifest" href="/admin.webmanifest">
-<style>
-:root{color-scheme:dark;--bg:#0b1118;--panel:#121d29;--line:#293b4c;--text:#edf3f8;--muted:#9aabba;--gold:#e0bd79;--green:#75d3a3;--red:#e58b82}
-*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 20% 0,#1a2b3a 0,transparent 42%),var(--bg);color:var(--text);font:14px Inter,system-ui,sans-serif}
-header{height:72px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;padding:0 28px;background:#0b141d}header strong{letter-spacing:.16em;color:var(--gold)}header small{color:var(--muted)}
-main{max-width:1440px;margin:auto;padding:28px}.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:22px;margin-bottom:18px}
-.auth{max-width:520px;margin:8vh auto}.hidden{display:none!important}h1{font-size:27px;margin:5px 0 10px}h2{font-size:18px;margin:0 0 16px}.muted{color:var(--muted);line-height:1.6}
-button{border:0;border-radius:8px;padding:10px 14px;background:var(--gold);color:#15120b;font-weight:750;cursor:pointer}button:disabled{opacity:.5;cursor:wait}.secondary{background:#1a2a39;color:var(--text);border:1px solid #3a5064}.danger{background:#572f32;color:#ffe4e0}.good{background:#1c513d;color:#d9ffeb}
-input{width:100%;padding:12px;border-radius:8px;border:1px solid #405568;background:#0b141d;color:var(--text);margin:8px 0 14px}
-.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}.stat{background:#0c1620;border:1px solid var(--line);padding:16px;border-radius:11px}.stat b{font-size:28px;color:var(--gold);display:block}.stat span{color:var(--muted);font-size:12px}
-.toolbar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:space-between;margin-bottom:16px}.toolbar input{max-width:340px;margin:0}
-table{width:100%;border-collapse:collapse;min-width:780px}th,td{text-align:left;padding:13px 11px;border-bottom:1px solid var(--line);vertical-align:middle}th{font-size:11px;letter-spacing:.1em;color:var(--muted);text-transform:uppercase}
-.table-wrap{overflow:auto}.badge{display:inline-block;border-radius:30px;padding:5px 9px;background:#273646;color:#d5e1ec;font-size:11px}.pending{background:#514323;color:#ffdf94}.active{background:#17432f;color:#9cf0c0}.rejected,.paused{background:#512e31;color:#ffb8b1}
-.actions{display:flex;gap:6px;flex-wrap:wrap}.actions button{padding:7px 9px;font-size:11px}.msg{color:var(--gold);white-space:pre-wrap;margin-top:12px}.eyebrow{color:var(--gold);font-size:10px;letter-spacing:.2em;font-weight:800}
-@media(max-width:800px){main{padding:16px}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}header{padding:0 16px}}
-@media(max-width:440px){.stats{grid-template-columns:1fr 1fr}.stat b{font-size:23px}}
-.plan-form{border:1px solid var(--line);border-radius:10px;padding:16px;margin:12px 0 22px}.plan-fields{display:grid;grid-template-columns:repeat(3,minmax(180px,1fr));gap:8px 14px}.plan-fields label{color:var(--muted);font-size:12px}.plan-fields input,.plan-fields select{display:block;width:100%;margin:6px 0 10px}@media(max-width:800px){.plan-fields{grid-template-columns:1fr 1fr}}@media(max-width:480px){.plan-fields{grid-template-columns:1fr}}</style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="theme-color" content="#171d1b">
+  <title>TableReach · Platform Administration</title>
+  <link rel="manifest" href="/admin.webmanifest">
+  <link rel="stylesheet" href="/control-room.css?v=1">
 </head>
 <body>
-<header><strong>TABLE REACH <small>/ SUPER ADMIN</small></strong><div><small id="adminIdentity">Private control centre</small> <button id="signOut" class="secondary hidden">Sign out</button></div></header>
-<main>
-<section id="loginPanel" class="panel auth"><div class="eyebrow">Restricted access · single administrator</div><h1>Platform control centre</h1><p class="muted">Sign in with the one authorised Google account. New admin registrations are disabled. A private administrator PIN is required before platform data or controls become available.</p><button id="googleSignIn">Continue with Google</button><div id="loginMsg" class="msg"></div></section>
-<section id="secretPanel" class="panel auth hidden"><div class="eyebrow">Private administrator verification</div><h1>Unlock control centre</h1><p class="muted">Enter your administrator PIN. It is checked server-side and is never stored in browser storage. Use a 14-digit PIN.</p><label for="adminSecretInput">Administrator PIN</label><input id="adminSecretInput" type="password" inputmode="numeric" autocomplete="off" minlength="14" maxlength="14" placeholder="Enter your 14-digit PIN"><button id="unlockAdmin">Unlock admin portal</button><div id="secretMsg" class="msg"></div></section>
-<section id="pinSetupPanel" class="panel auth hidden"><div class="eyebrow">One-time administrator setup</div><h1>Create your administrator PIN</h1><p class="muted">Choose a 14-digit numeric PIN. It will be hashed on the server and stored securely; it will not be saved in this browser.</p><label for="newAdminPin">New PIN</label><input id="newAdminPin" type="password" inputmode="numeric" autocomplete="new-password" minlength="14" maxlength="14" placeholder="Create a 14-digit PIN"><label for="confirmAdminPin">Confirm PIN</label><input id="confirmAdminPin" type="password" inputmode="numeric" autocomplete="new-password" minlength="14" maxlength="14" placeholder="Enter the same PIN again"><button id="createAdminPin">Save PIN and continue</button><div id="pinSetupMsg" class="msg"></div></section>
-<section id="dashboard" class="hidden">
-<div class="toolbar"><div><div class="eyebrow">Platform overview</div><h1>Command centre</h1><div class="muted">Private administrator session · no public registration</div></div><button id="refresh" class="secondary">Refresh data</button></div>
-<div id="stats" class="stats"></div>
-<section class="panel"><div class="toolbar"><div><h2>Restaurant applications & accounts</h2><div class="muted">Approve, reject, suspend or reactivate restaurant accounts.</div></div><div class="actions"><input id="search" placeholder="Search restaurant, city, email…"><button id="addRestaurant">Add restaurant</button></div></div><div class="table-wrap"><table><thead><tr><th>Restaurant</th><th>Location</th><th>Owner contact</th><th>Status</th><th>Subscription</th><th>Registered</th><th>Actions</th></tr></thead><tbody id="restaurantRows"></tbody></table></div><div id="restaurantMsg" class="msg"></div></section>
-<section class="panel"><h2>Subscription snapshot</h2><div class="table-wrap"><table><thead><tr><th>Restaurant ID</th><th>Plan</th><th>Status</th><th>Renewal</th></tr></thead><tbody id="subscriptionRows"></tbody></table></div></section>
-<section class="panel"><div class="toolbar"><div><h2>Subscription management</h2><div class="muted">Provider-backed subscription status, billing period and end-of-cycle cancellation.</div></div><button id="refreshManagement" class="secondary">Refresh billing & QR</button></div><h3>Plan editor</h3><p class="muted">Create or edit the plans restaurants can purchase. Changes affect new subscriptions only; existing Razorpay subscriptions keep their original billing terms.</p><form id="planForm" class="plan-form"><input id="planId" type="hidden"><div class="plan-fields"><label>Plan ID <input id="planIdInput" required pattern="[a-z0-9][a-z0-9-]{1,39}" placeholder="e.g. enterprise"></label><label>Display name <input id="planName" required maxlength="50" placeholder="e.g. Enterprise"></label><label>Price per billing cycle (₹) <input id="planBase" type="number" min="1" max="1000000" step="0.01" required></label><label>QR allowance (0 = unlimited) <input id="planQrLimit" type="number" min="0" max="10000" step="1" value="7" required></label><label>Frequency <select id="planPeriod"><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly" selected>Monthly</option><option value="yearly">Yearly</option></select></label><label>Every <input id="planInterval" type="number" min="1" max="12" value="1" required><small id="planIntervalHint" class="muted">Set the number of periods between charges (1–12).</small></label></div><div class="actions"><button id="savePlan" type="submit">Save plan</button><button id="resetPlan" type="button" class="secondary">Clear form</button></div><div id="planMsg" class="msg"></div></form><h3>Available plans</h3><div class="table-wrap"><table><thead><tr><th>Plan</th><th>QR allowance</th><th>Base / cycle</th><th>Frequency</th><th>GST</th><th>Total / cycle</th><th>Status</th><th>Actions</th></tr></thead><tbody id="planCatalogRows"></tbody></table></div><h3 style="margin-top:22px">Restaurant subscriptions</h3><div class="table-wrap"><table><thead><tr><th>Restaurant</th><th>Plan</th><th>Price / month</th><th>Subscription</th><th>Billing period end</th><th>Provider</th><th>Action</th></tr></thead><tbody id="managedSubscriptionRows"></tbody></table></div><div id="subscriptionMsg" class="msg"></div></section>
-<section class="panel"><div class="toolbar"><div><h2>Payments & invoices</h2><div class="muted">Verified recurring payments recorded from signed Razorpay webhooks. This ledger is read-only.</div></div><button id="exportInvoices" class="secondary">Export CSV</button></div><div class="table-wrap"><table><thead><tr><th>Date</th><th>Restaurant</th><th>Plan</th><th>Base</th><th>GST</th><th>Total paid</th><th>Payment reference</th><th>Status</th></tr></thead><tbody id="invoiceRows"></tbody></table></div><div id="paymentMsg" class="msg"></div></section>
-<section class="panel"><div class="toolbar"><div><h2>Permanent QR registry</h2><div class="muted">QR identities and URLs are immutable. Deactivation preserves the original QR; reactivation is subject to plan limits.</div></div></div><div class="table-wrap"><table><thead><tr><th>Restaurant</th><th>Table</th><th>Permanent QR URL</th><th>Created</th><th>Status</th><th>Action</th></tr></thead><tbody id="qrRows"></tbody></table></div><div id="qrMsg" class="msg"></div></section>
-<section class="panel"><h2>Recent orders</h2><div class="table-wrap"><table><thead><tr><th>Order</th><th>Restaurant</th><th>Total</th><th>Status</th><th>Created</th></tr></thead><tbody id="orderRows"></tbody></table></div></section>
-<section class="panel"><h2>Administrator activity log</h2><p class="muted">Recent approvals, suspensions, plan changes, subscription actions and QR registry changes.</p><div class="table-wrap"><table><thead><tr><th>Date</th><th>Action</th><th>Restaurant / plan</th><th>Details</th><th>Administrator</th></tr></thead><tbody id="activityRows"></tbody></table></div></section>
-</section>
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="masthead">
+  <div class="masthead-inner">
+    <div class="masthead-brand">
+      <svg class="brand-mark" viewBox="0 0 40 40" aria-hidden="true" focusable="false">
+        <path d="M4 4h32v32H4zM8 8h24v24H8z" fill="none" stroke="currentColor" stroke-width="1"/>
+        <path d="M12 13h16m-8 2v13m-4 0h8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="square"/>
+      </svg>
+      <div><span class="brand-name">TableReach</span><span class="brand-context">Platform administration</span></div>
+    </div>
+    <div class="masthead-account">
+      <span class="identity"><svg viewBox="0 0 18 18" fill="none" aria-hidden="true" focusable="false"><rect x="4" y="8" width="10" height="7" rx="1" stroke="currentColor"/><path d="M6 8V6a3 3 0 0 1 6 0v2m-3 3v2" stroke="currentColor" stroke-linecap="round"/></svg><span id="adminIdentity">Private control centre</span></span>
+      <button id="signOut" class="secondary masthead-signout hidden" type="button">Sign out</button>
+    </div>
+  </div>
+</header>
+
+<main id="main">
+  <div id="adminAccess" class="access-shell">
+    <div class="access-intro">
+      <div class="plate-code"><span class="rule"></span> TABLE REACH / PRIVATE WORKSPACE</div>
+      <div class="access-editorial">
+        <span class="eyebrow">Hospitality platform</span>
+        <p>Portfolio <br>oversight<span>.</span></p>
+        <div>Property accounts, service activity and billing in one private workspace.</div>
+      </div>
+      <svg class="access-ornament" viewBox="0 0 390 335" fill="none" aria-hidden="true" focusable="false">
+        <defs><pattern id="controlRoomLines" width="28" height="28" patternUnits="userSpaceOnUse"><path d="M28 0H0v28" stroke="currentColor" stroke-opacity=".2" stroke-width="1"/></pattern></defs>
+        <path d="M0 0h390v335H0z" fill="url(#controlRoomLines)"/>
+        <circle cx="285" cy="205" r="206" stroke="currentColor" stroke-opacity=".34"/>
+        <circle cx="285" cy="205" r="171" stroke="currentColor" stroke-opacity=".34"/>
+        <circle cx="285" cy="205" r="136" stroke="currentColor" stroke-opacity=".34"/>
+        <circle cx="285" cy="205" r="101" stroke="currentColor" stroke-opacity=".34"/>
+        <circle cx="285" cy="205" r="63" stroke="currentColor" stroke-opacity=".34"/>
+        <path d="M285-1v335M0 205h390" stroke="currentColor" stroke-opacity=".45"/>
+        <path d="M285 185h20v20h-20z" fill="currentColor" fill-opacity=".38"/>
+      </svg>
+    </div>
+    <div class="access-interaction">
+      <section id="loginPanel" class="auth" aria-labelledby="loginTitle">
+        <div class="eyebrow"><span class="step-index">01</span> Identity verification</div>
+        <h1 id="loginTitle">Platform control centre</h1>
+        <p class="muted">Sign in with the authorised Google account. You’ll enter your administrator PIN before you can view platform data.</p>
+        <button id="googleSignIn" type="button">Continue with Google <svg viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false"><path d="M4 12 12 4m-6 0h6v6" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+        <div id="loginMsg" class="msg" role="status"></div>
+      </section>
+      <section id="secretPanel" class="auth hidden" aria-labelledby="secretTitle">
+        <div class="eyebrow"><span class="step-index">02</span> Private administrator verification</div>
+        <h1 id="secretTitle">Unlock control centre</h1>
+        <p class="muted">Enter your 14-digit administrator PIN. It’s checked server-side and isn’t stored in your browser.</p>
+        <label for="adminSecretInput">Administrator PIN</label>
+        <input id="adminSecretInput" type="password" inputmode="numeric" autocomplete="off" minlength="14" maxlength="14" placeholder="14 digits">
+        <button id="unlockAdmin" type="button">Unlock admin portal <svg viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false"><path d="M4 12 12 4m-6 0h6v6" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+        <div id="secretMsg" class="msg" role="status"></div>
+      </section>
+      <section id="pinSetupPanel" class="auth hidden" aria-labelledby="pinSetupTitle">
+        <div class="eyebrow"><span class="step-index">02</span> One-time administrator setup</div>
+        <h1 id="pinSetupTitle">Create your administrator PIN</h1>
+        <p class="muted">Choose a 14-digit numeric PIN. It’s hashed on the server and won’t be saved in this browser.</p>
+        <label for="newAdminPin">New PIN</label>
+        <input id="newAdminPin" type="password" inputmode="numeric" autocomplete="new-password" minlength="14" maxlength="14" placeholder="Create a 14-digit PIN">
+        <label for="confirmAdminPin">Confirm PIN</label>
+        <input id="confirmAdminPin" type="password" inputmode="numeric" autocomplete="new-password" minlength="14" maxlength="14" placeholder="Enter the same PIN again">
+        <button id="createAdminPin" type="button">Save PIN and continue <svg viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false"><path d="M4 12 12 4m-6 0h6v6" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+        <div id="pinSetupMsg" class="msg" role="status"></div>
+      </section>
+      <div class="access-footer"><span>Restricted workspace</span><span>No public registration</span></div>
+    </div>
+  </div>
+
+  <section id="dashboard" class="hidden dashboard" aria-labelledby="dashboardTitle">
+    <nav class="dashboard-nav" aria-label="Administration sections">
+      <div class="nav-heading">Workspace</div>
+      <div class="nav-links">
+        <a href="#overview" aria-current="location"><span>00</span> Overview</a>
+        <a href="#properties"><span>01</span> Properties</a>
+        <a href="#subscriptionSnapshot"><span>02</span> Subscription snapshot</a>
+        <a href="#subscriptions"><span>03</span> Plans &amp; subscriptions</a>
+        <a href="#payments"><span>04</span> Payments &amp; invoices</a>
+        <a href="#qrRegistry"><span>05</span> QR registry</a>
+        <a href="#orders"><span>06</span> Recent orders</a>
+        <a href="#activity"><span>07</span> Activity log</a>
+      </div>
+      <div class="nav-note"><span></span> Private administrator session</div>
+    </nav>
+    <div class="dashboard-content">
+      <div id="overview" class="dashboard-hero">
+        <div>
+          <div class="eyebrow">Administrative workspace / 00</div>
+          <h1 id="dashboardTitle">Command centre</h1>
+          <p>Manage properties, subscriptions and table service across your portfolio.</p>
+        </div>
+        <button id="refresh" class="secondary" type="button">Refresh data</button>
+      </div>
+      <section class="overview-statistics" aria-labelledby="overviewStatsTitle">
+        <div class="section-heading"><h2 id="overviewStatsTitle">Platform overview</h2><span class="section-aside">Latest available records</span></div>
+        <div id="stats" class="stats" aria-live="polite"></div>
+      </section>
+
+      <section id="properties" class="panel" aria-labelledby="propertiesTitle">
+        <div class="toolbar">
+          <div><div class="eyebrow">01 / Property accounts</div><h2 id="propertiesTitle">Restaurant applications &amp; accounts</h2><p class="muted">Review applications and manage property access.</p></div>
+          <div class="property-tools">
+            <label class="visually-hidden" for="search">Search restaurants</label>
+            <input id="search" type="search" placeholder="Search name, city or email">
+            <button id="addRestaurant" type="button">Add restaurant</button>
+          </div>
+        </div>
+        <div class="table-wrap" tabindex="0" role="region" aria-label="Restaurant accounts table">
+          <table><thead><tr><th scope="col">Restaurant</th><th scope="col">Location</th><th scope="col">Owner contact</th><th scope="col">Status</th><th scope="col">Subscription</th><th scope="col">Registered</th><th scope="col">Actions</th></tr></thead><tbody id="restaurantRows"></tbody></table>
+        </div>
+        <div id="restaurantMsg" class="msg" role="status"></div>
+      </section>
+
+      <section id="subscriptionSnapshot" class="panel" aria-labelledby="snapshotTitle">
+        <div class="toolbar"><div><div class="eyebrow">02 / Portfolio subscriptions</div><h2 id="snapshotTitle">Subscription snapshot</h2><p class="muted">Plan status and renewal dates by restaurant.</p></div></div>
+        <div class="table-wrap" tabindex="0" role="region" aria-label="Subscription snapshot table">
+          <table class="table-compact"><thead><tr><th scope="col">Restaurant ID</th><th scope="col">Plan</th><th scope="col">Status</th><th scope="col">Renewal</th></tr></thead><tbody id="subscriptionRows"></tbody></table>
+        </div>
+      </section>
+
+      <section id="subscriptions" class="panel" aria-labelledby="subscriptionTitle">
+        <div class="toolbar">
+          <div><div class="eyebrow">03 / Commercial operations</div><h2 id="subscriptionTitle">Subscription management</h2><p class="muted">Manage plans, billing periods and end-of-cycle cancellations.</p></div>
+          <button id="refreshManagement" class="secondary" type="button">Refresh billing &amp; QR</button>
+        </div>
+        <form id="planForm" class="plan-form">
+          <h3>Plan editor</h3>
+          <p class="muted">Plan changes affect new subscriptions only. Existing Razorpay subscriptions keep their original terms.</p>
+          <input id="planId" type="hidden">
+          <div class="plan-fields">
+            <label>Plan ID <input id="planIdInput" required pattern="[a-z0-9][a-z0-9\-]{1,39}" placeholder="e.g. enterprise"></label>
+            <label>Display name <input id="planName" required maxlength="50" placeholder="e.g. Enterprise"></label>
+            <label>Price per billing cycle (₹) <input id="planBase" type="number" min="1" max="1000000" step="0.01" required></label>
+            <label>QR allowance (0 = unlimited) <input id="planQrLimit" type="number" min="0" max="10000" step="1" value="7" required></label>
+            <label>Frequency <select id="planPeriod"><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly" selected>Monthly</option><option value="yearly">Yearly</option></select></label>
+            <label>Every <input id="planInterval" type="number" min="1" max="12" value="1" required aria-describedby="planIntervalHint"><small id="planIntervalHint" class="muted">Set the number of periods between charges (1–12).</small></label>
+          </div>
+          <div class="actions"><button id="savePlan" type="submit">Save plan</button><button id="resetPlan" type="button" class="secondary">Clear form</button></div>
+          <div id="planMsg" class="msg" role="status"></div>
+        </form>
+        <h3 class="table-title">Available plans</h3>
+        <div class="table-wrap" tabindex="0" role="region" aria-label="Available plans table">
+          <table><thead><tr><th scope="col">Plan</th><th scope="col">QR allowance</th><th scope="col">Base / cycle</th><th scope="col">Frequency</th><th scope="col">GST</th><th scope="col">Total / cycle</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead><tbody id="planCatalogRows"></tbody></table>
+        </div>
+        <h3 class="table-title">Restaurant subscriptions</h3>
+        <div class="table-wrap" tabindex="0" role="region" aria-label="Restaurant subscriptions table">
+          <table><thead><tr><th scope="col">Restaurant</th><th scope="col">Plan</th><th scope="col">Base / cycle</th><th scope="col">Subscription</th><th scope="col">Billing period end</th><th scope="col">Provider</th><th scope="col">Action</th></tr></thead><tbody id="managedSubscriptionRows"></tbody></table>
+        </div>
+        <div id="subscriptionMsg" class="msg" role="status"></div>
+      </section>
+
+      <section id="payments" class="panel" aria-labelledby="paymentTitle">
+        <div class="toolbar">
+          <div><div class="eyebrow">04 / Payment ledger</div><h2 id="paymentTitle">Payments &amp; invoices</h2><p class="muted">Read-only ledger of recurring payments confirmed by Razorpay.</p></div>
+          <button id="exportInvoices" class="secondary" type="button">Export CSV</button>
+        </div>
+        <div class="table-wrap" tabindex="0" role="region" aria-label="Payments and invoices table">
+          <table><thead><tr><th scope="col">Date</th><th scope="col">Restaurant</th><th scope="col">Plan</th><th scope="col">Base</th><th scope="col">GST</th><th scope="col">Total paid</th><th scope="col">Payment reference</th><th scope="col">Status</th></tr></thead><tbody id="invoiceRows"></tbody></table>
+        </div>
+        <div id="paymentMsg" class="msg" role="status"></div>
+      </section>
+
+      <section id="qrRegistry" class="panel" aria-labelledby="qrTitle">
+        <div class="toolbar"><div><div class="eyebrow">05 / Table service</div><h2 id="qrTitle">Permanent QR registry</h2><p class="muted">Printed URLs stay the same when a code is deactivated or reactivated.</p></div></div>
+        <div class="table-wrap" tabindex="0" role="region" aria-label="Permanent QR registry table">
+          <table><thead><tr><th scope="col">Restaurant</th><th scope="col">Table</th><th scope="col">Permanent QR URL</th><th scope="col">Created</th><th scope="col">Status</th><th scope="col">Action</th></tr></thead><tbody id="qrRows"></tbody></table>
+        </div>
+        <div id="qrMsg" class="msg" role="status"></div>
+      </section>
+
+      <section id="orders" class="panel" aria-labelledby="ordersTitle">
+        <div class="toolbar"><div><div class="eyebrow">06 / Guest service</div><h2 id="ordersTitle">Recent orders</h2><p class="muted">The latest orders across properties.</p></div></div>
+        <div class="table-wrap" tabindex="0" role="region" aria-label="Recent orders table">
+          <table class="table-compact"><thead><tr><th scope="col">Order</th><th scope="col">Restaurant</th><th scope="col">Total</th><th scope="col">Status</th><th scope="col">Created</th></tr></thead><tbody id="orderRows"></tbody></table>
+        </div>
+      </section>
+
+      <section id="activity" class="panel" aria-labelledby="activityTitle">
+        <div class="toolbar"><div><div class="eyebrow">07 / Platform audit</div><h2 id="activityTitle">Administrator activity log</h2><p class="muted">Review account decisions, plan changes and QR registry actions.</p></div></div>
+        <div class="table-wrap" tabindex="0" role="region" aria-label="Administrator activity log table">
+          <table><thead><tr><th scope="col">Date</th><th scope="col">Action</th><th scope="col">Restaurant / plan</th><th scope="col">Details</th><th scope="col">Administrator</th></tr></thead><tbody id="activityRows"></tbody></table>
+        </div>
+      </section>
+      <div class="dashboard-footer"><span>TableReach · Platform administration</span><a href="#overview">Back to overview ↑</a></div>
+    </div>
+  </section>
 </main>
+
+<dialog id="restaurantEditor" aria-labelledby="restaurantEditorTitle">
+  <div class="editor-top">
+    <div><div class="eyebrow">Property account</div><h2 id="restaurantEditorTitle">Add restaurant</h2></div>
+    <button id="closeRestaurantEditor" class="secondary" type="button" aria-label="Close restaurant editor">Close</button>
+  </div>
+  <p id="restaurantEditorHint" class="muted"></p>
+  <form id="restaurantEditorForm">
+    <div class="editor-fields">
+      <label>Restaurant name <input name="name" maxlength="100" required autofocus></label>
+      <label>Business email <input name="email" type="email" maxlength="180" required></label>
+      <label>Contact person <input name="contactName" maxlength="100"></label>
+      <label>Phone <input name="phone" type="tel" maxlength="60"></label>
+      <label>City / locality <input name="city" maxlength="100"></label>
+      <label>State <input name="state" maxlength="100"></label>
+    </div>
+    <div id="restaurantEditorError" class="msg" role="alert"></div>
+    <div class="actions editor-actions"><button id="saveRestaurantEditor" type="submit">Add pending application</button><button id="cancelRestaurantEditor" class="secondary" type="button">Cancel</button></div>
+  </form>
+</dialog>
+
 <script src="https://www.gstatic.com/firebasejs/11.10.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/11.10.0/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore-compat.js"></script>
-<script src="/api/orders?publicConfig=1"></script><script src="/admin.js"></script>
-</body></html>
+<script src="/api/orders?publicConfig=1"></script>
+<script src="/admin.js"></script>
+</body>
+</html>

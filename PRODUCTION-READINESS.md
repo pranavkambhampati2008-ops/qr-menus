@@ -21,6 +21,11 @@ Firebase, provider credentials, backups, or monitoring are configured.
   phone, table, staff or customer details. No receipt token is placed in a URL.
   A guest menu returns only public presentation fields; it does not reveal the
   underlying restaurant workspace or its owner/contact records.
+- The guest menu offers Signature, Botanical and Noir; owners and managers
+  change the presentation without regenerating printed table QR codes. The
+  Base/Starter watermark is server-derived. The hotel and admin portals have
+  distinct interfaces without changing their authentication boundaries. See
+  [PREMIUM-DESIGN-PILOT.md](PREMIUM-DESIGN-PILOT.md) for design acceptance.
 - Guest ordering and table service have shared, transactional rate budgets. The
   staff desk flags new orders and identifies orders unaccepted for three minutes.
   Counter billing works without a phone or WhatsApp consent. If consent is given,

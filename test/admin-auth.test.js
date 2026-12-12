@@ -12,3 +12,12 @@ test("only the allowlisted verified Google account is a super admin", () => {
   assert.equal(isSuperAdminToken({ ...valid, firebase: {} }), false);
   assert.equal(isSuperAdminToken(null), false);
 });
+
+test("admin property editor accepts ordinary business emails and rejects malformed addresses", () => {
+  const { isValidRestaurantEmail } = require("../api/admin");
+  assert.equal(isValidRestaurantEmail("reservations@example.invalid"), true);
+  assert.equal(isValidRestaurantEmail("front.desk+ops@hotel.example.invalid"), true);
+  for (const value of ["", "@example.invalid", "front desk@example.invalid", "desk@hotel", "desk@@hotel.invalid", undefined]) {
+    assert.equal(isValidRestaurantEmail(value), false);
+  }
+});

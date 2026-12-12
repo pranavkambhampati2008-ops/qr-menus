@@ -7,6 +7,8 @@ const scrypt = promisify(crypto.scrypt);
 const { isSuperAdminToken } = require("../lib/admin-auth");
 const { lookupVerifiedOwner } = require("../lib/pilot-access");
 
+const isValidRestaurantEmail = value => typeof value === "string" && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+
 async function getStoredPinHash(store) {
   const envHash = process.env.ADMIN_PORTAL_SECRET_HASH || "";
   if (envHash) return envHash;
@@ -194,10 +196,9 @@ module.exports = async (req, res) => {
     }
 
     const { action, restaurantId, reason, fields, ownershipConfirmed } = req.body || {};
-    const validEmail = value => /^\\S+@\\S+\\.\\S+$/.test(value);
     if (action === "add-restaurant") {
       const f=fields||{}, name=String(f.name||"").trim(), email=String(f.email||"").trim().toLowerCase();
-      if(!name||name.length>120||!validEmail(email)||email.length>254) return send(res,400,{error:"A valid restaurant name and email are required."});
+      if(!name||name.length>120||!isValidRestaurantEmail(email)||email.length>254) return send(res,400,{error:"A valid restaurant name and email are required."});
       const ref=store.collection("restaurants").doc();
       await ref.create({name,email,contactName:String(f.contactName||"").trim().slice(0,120),phone:String(f.phone||"").trim().slice(0,30),city:String(f.city||"").trim().slice(0,100),state:String(f.state||"").trim().slice(0,100),status:"pending",subscriptionStatus:"inactive",createdAt:stamp(),createdBy:token.email,adminUpdatedAt:stamp(),adminUpdatedBy:token.email});
       await store.collection("adminActivityLogs").add({action:"restaurant-created",restaurantId:ref.id,restaurantName:name,adminEmail:token.email,createdAt:stamp()});
@@ -211,7 +212,7 @@ module.exports = async (req, res) => {
         if(value.length>(key==="name"?120:key==="email"?254:120)) return send(res,400,{error:"A restaurant field exceeds its allowed length."});
         update[key]=key==="email"?value.toLowerCase():value;
       }
-      if(!update.name||!validEmail(update.email)) return send(res,400,{error:"Restaurant name and a valid email are required."});
+      if(!update.name||!isValidRestaurantEmail(update.email)) return send(res,400,{error:"Restaurant name and a valid email are required."});
       const ref=store.collection("restaurants").doc(restaurantId), snap=await ref.get();
       if(!snap.exists) return send(res,404,{error:"Restaurant not found."});
       await ref.update({...update,updatedAt:stamp(),adminUpdatedAt:stamp(),adminUpdatedBy:token.email});
@@ -309,3 +310,4 @@ module.exports.db = db;
 module.exports.requireAdmin = requireAdmin;
 module.exports.send = send;
 module.exports.stamp = stamp;
+module.exports.isValidRestaurantEmail = isValidRestaurantEmail;

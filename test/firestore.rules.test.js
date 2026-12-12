@@ -41,6 +41,22 @@ const otherStaffDb = () => env.authenticatedContext("staff2", { staff: true, res
 const ownerDb = () => env.authenticatedContext("owner1").firestore();
 const guestDb = () => env.unauthenticatedContext().firestore();
 
+test("restaurant managers can change only to a supported design; plans and watermark aren't client-writable", async () => {
+  await env.withSecurityRulesDisabled(async context => {
+    await setDoc(doc(context.firestore(), "restaurants/r1/members/manager1"), {uid:"manager1", role:"manager"});
+  });
+  const manager=env.authenticatedContext("manager1").firestore();
+  await assertSucceeds(updateDoc(doc(ownerDb(),"restaurants/r1"),{menuDesign:"botanical"}));
+  await assertSucceeds(updateDoc(doc(manager,"restaurants/r1"),{menuDesign:"noir"}));
+  await assertFails(updateDoc(doc(manager,"restaurants/r1"),{menuDesign:"external"}));
+  await assertFails(updateDoc(doc(manager,"restaurants/r1"),{menuDesign:null}));
+  await assertFails(updateDoc(doc(manager,"restaurants/r1"),{menuDesign:"signature",planId:"premium"}));
+  await assertFails(updateDoc(doc(manager,"restaurants/r1"),{showWatermark:false}));
+  await assertFails(updateDoc(doc(staffDb(),"restaurants/r1"),{menuDesign:"signature"}));
+  await assertFails(updateDoc(doc(manager,"restaurants/r2"),{menuDesign:"signature"}));
+  await assertFails(getDoc(doc(guestDb(),"restaurants/r1")));
+});
+
 test("customers can verify active public QR tables without signing in", async () => {
   await assertSucceeds(getDoc(doc(guestDb(), "restaurants/r1/tables/01")));
   await assertFails(getDoc(doc(guestDb(), "restaurants/r1/tables/02")));

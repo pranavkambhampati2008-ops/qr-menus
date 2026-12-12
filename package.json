@@ -9,7 +9,7 @@
     "firebase-admin": "14.6.0"
   },
   "scripts": {
-    "test": "node --test test/admin-auth.test.js test/billing.test.js test/invoice-pdf.test.js test/pilot-access.test.js test/preflight.test.js test/team.test.js test/whatsapp-webhook.test.js",
+    "test": "node --test test/admin-auth.test.js test/billing.test.js test/invoice-pdf.test.js test/menu-presentation.test.js test/pilot-access.test.js test/preflight.test.js test/team.test.js test/whatsapp-webhook.test.js",
     "test:rules": "firebase emulators:exec --only firestore --project demo-qr-menus-rules \"node --test test/firestore.rules.test.js\"",
     "test:api": "firebase emulators:exec --only firestore --project demo-qr-menus-rules \"node --test test/api.workflow.test.js\"",
     "test:all": "firebase emulators:exec --only firestore --project demo-qr-menus-rules \"node --test --test-concurrency=1 test/*.test.js\"",

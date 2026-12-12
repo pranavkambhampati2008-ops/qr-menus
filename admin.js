@@ -17,6 +17,7 @@ function show(id) {
   ["loginPanel", "secretPanel", "pinSetupPanel", "dashboard"].forEach(
     name => $(name).classList.toggle("hidden", name !== id)
   );
+  $("adminAccess").classList.toggle("hidden", id === "dashboard");
 }
 function msg(id, text) { $(id).textContent = text || ""; }
 async function signIn() {
@@ -38,6 +39,14 @@ auth.onAuthStateChanged(async currentUser => {
   user = currentUser;
   if (!currentUser) {
     adminSecret = "";
+    latestData = undefined;
+    managementData = undefined;
+    ["stats", "restaurantRows", "subscriptionRows", "planCatalogRows", "managedSubscriptionRows", "invoiceRows", "qrRows", "orderRows", "activityRows"].forEach(id => $(id).replaceChildren());
+    if ($("restaurantEditor").open) $("restaurantEditor").close();
+    $("restaurantEditorForm").reset();
+    $("adminSecretInput").value = "";
+    $("newAdminPin").value = "";
+    $("confirmAdminPin").value = "";
     show("loginPanel");
     $("signOut").classList.add("hidden");
     $("adminIdentity").textContent = "Private control centre";
@@ -89,6 +98,8 @@ $("unlockAdmin").onclick = async () => {
   }
   adminSecret = candidate;
   $("adminSecretInput").value = "";
+  $("unlockAdmin").disabled = true;
+  msg("secretMsg", "Checking your PIN…");
   try {
     await auth.currentUser.getIdToken(true);
     await loadDashboard();
@@ -96,7 +107,7 @@ $("unlockAdmin").onclick = async () => {
     adminSecret = "";
     show("secretPanel");
     msg("secretMsg", error.message);
-  }
+  } finally { $("unlockAdmin").disabled = false; }
 };
 $("adminSecretInput").addEventListener("keydown", event => {
   if (event.key === "Enter") $("unlockAdmin").click();
@@ -136,16 +147,28 @@ function cell(row, value) {
   row.append(td);
   return td;
 }
+function emptyRow(body, description) {
+  const tr = document.createElement("tr");
+  const caption = document.createElement("span");
+  caption.textContent = description;
+  const td = cell(tr, caption);
+  td.className = "empty-state";
+  td.colSpan = body.closest("table").tHead.rows[0].cells.length;
+  body.append(tr);
+}
 async function loadDashboard() {
-  show("dashboard");
+  const session = auth.currentUser;
   msg("restaurantMsg", "Loading platform data…");
-  latestData = await api();
+  const data = await api();
+  if (!session || auth.currentUser?.uid !== session.uid || !adminSecret) return;
+  latestData = data;
   renderStats(latestData.stats);
   renderRestaurants();
   renderSubscriptions();
   renderOrders();
   renderActivityLogs();
   msg("restaurantMsg", "");
+  show("dashboard");
   try { await loadManagement(); } catch (error) { msg("subscriptionMsg", "Core dashboard loaded. Billing/QR data: " + error.message); }
 }
 function renderStats(stats) {
@@ -207,35 +230,49 @@ function renderRestaurants() {
     actionsCell.append(actions);
     $("restaurantRows").append(tr);
   });
-  if (!rows.length) {
-    const tr = document.createElement("tr");
-    cell(tr, "No matching restaurants.");
-    $("restaurantRows").append(tr);
-  }
+  if (!rows.length) emptyRow($("restaurantRows"), query ? "No restaurants match this search." : "No restaurant accounts yet.");
 }
-$("addRestaurant").onclick = async () => {
-  const fields = {};
-  for (const [key,label] of [["name","Restaurant name"],["email","Owner / business email"],["contactName","Contact person"],["phone","Phone"],["city","City / locality"],["state","State"]]) {
-    const value = prompt(label + (["name","email"].includes(key) ? " (required)" : " (optional)") + ":");
-    if (value === null) return;
-    fields[key] = value.trim();
-  }
-  if (!fields.name || !/^\\S+@\\S+\\.\\S+$/.test(fields.email)) { alert("Enter a restaurant name and valid email."); return; }
-  if (!confirm("Create as Pending approval? The owner must complete account sign-in/linking before using the portal.")) return;
-  try { await api("POST",{action:"add-restaurant",fields}); await loadDashboard(); msg("restaurantMsg","Restaurant added as pending approval."); }
-  catch(error) { msg("restaurantMsg",error.message); }
-};
+const restaurantEditor = $("restaurantEditor");
+const restaurantEditorForm = $("restaurantEditorForm");
+const restaurantFieldNames = ["name", "email", "contactName", "phone", "city", "state"];
+let editingRestaurantId;
+function openRestaurantEditor(restaurant) {
+  restaurantEditorForm.reset();
+  editingRestaurantId = restaurant?.id;
+  msg("restaurantEditorError", "");
+  $("restaurantEditorTitle").textContent = restaurant ? "Edit restaurant" : "Add restaurant";
+  $("restaurantEditorHint").textContent = restaurant
+    ? "Update the property profile. Its approval and subscription status stay unchanged."
+    : "This creates a pending application. The owner must sign in and link their account before using the portal.";
+  $("saveRestaurantEditor").textContent = restaurant ? "Save changes" : "Add pending application";
+  for (const key of restaurantFieldNames) restaurantEditorForm.elements.namedItem(key).value = restaurant?.[key] || "";
+  restaurantEditor.showModal();
+}
+$("addRestaurant").onclick = () => openRestaurantEditor();
+$("closeRestaurantEditor").onclick = $("cancelRestaurantEditor").onclick = () => restaurantEditor.close();
+restaurantEditor.addEventListener("close", () => restaurantEditorForm.reset());
+restaurantEditor.addEventListener("cancel", event => { if ($("saveRestaurantEditor").disabled) event.preventDefault(); });
+restaurantEditorForm.addEventListener("submit", async event => {
+  event.preventDefault();
+  const fields = Object.fromEntries(restaurantFieldNames.map(key => [key, restaurantEditorForm.elements.namedItem(key).value.trim()]));
+  if (!fields.name || !fields.email) { msg("restaurantEditorError", "Enter a restaurant name and business email."); return; }
+  const editing = editingRestaurantId;
+  const action = editing ? { action: "edit-restaurant", restaurantId: editing, fields } : { action: "add-restaurant", fields };
+  const editorButtons = [$("saveRestaurantEditor"), $("cancelRestaurantEditor"), $("closeRestaurantEditor")];
+  editorButtons.forEach(button => { button.disabled = true; });
+  msg("restaurantEditorError", "");
+  try {
+    await api("POST", action);
+    restaurantEditor.close();
+    const note = editing ? "Restaurant details updated." : "Restaurant added as pending approval.";
+    try { await loadDashboard(); msg("restaurantMsg", note); }
+    catch { msg("restaurantMsg", note + " Use Refresh data to reload the list."); }
+  } catch (error) { msg("restaurantEditorError", error.message); }
+  finally { editorButtons.forEach(button => { button.disabled = false; }); }
+});
 async function performAction(restaurant, action) {
   if (action === "edit") {
-    const fields = {};
-    for (const [key,label] of [["name","Restaurant name"],["contactName","Contact person"],["email","Business email"],["phone","Phone"],["city","City / locality"],["state","State"]]) {
-      const value = prompt(label + ":", restaurant[key] || "");
-      if (value === null) return;
-      fields[key] = value.trim();
-    }
-    if (!fields.name || !/^\\S+@\\S+\\.\\S+$/.test(fields.email)) { alert("Restaurant name and valid email are required."); return; }
-    try { await api("POST",{action:"edit-restaurant",restaurantId:restaurant.id,fields}); await loadDashboard(); msg("restaurantMsg","Restaurant details updated."); }
-    catch(error) { msg("restaurantMsg",error.message); }
+    openRestaurantEditor(restaurant);
     return;
   }
   if (action === "remove") {
@@ -280,11 +317,7 @@ function renderSubscriptions() {
     cell(tr, date(subscription.currentPeriodEnd));
     $("subscriptionRows").append(tr);
   });
-  if (!latestData.subscriptions.length) {
-    const tr = document.createElement("tr");
-    cell(tr, "No subscription records yet.");
-    $("subscriptionRows").append(tr);
-  }
+  if (!latestData.subscriptions.length) emptyRow($("subscriptionRows"), "No subscription records yet.");
 }
 async function managementApi(body) {
   const token = await auth.currentUser.getIdToken();
@@ -299,7 +332,10 @@ async function managementApi(body) {
   return data;
 }
 async function loadManagement() {
-  managementData = await managementApi();
+  const session = auth.currentUser;
+  const data = await managementApi();
+  if (!session || auth.currentUser?.uid !== session.uid || !adminSecret) return;
+  managementData = data;
   renderPlanCatalog();
   renderManagedSubscriptions();
   renderInvoices();
@@ -322,6 +358,7 @@ function renderPlanCatalog() {
     cell(tr, actions);
     root.append(tr);
   });
+  if (!(managementData.planCatalog || []).length) emptyRow(root, "No plans are available.");
 }
 function editPlan(plan) {
   $("planId").value = plan.id; $("planIdInput").value = plan.id; $("planIdInput").readOnly = true;
@@ -380,9 +417,7 @@ function renderManagedSubscriptions() {
     }
     root.append(tr);
   });
-  if (!managementData.subscriptions.length) {
-    const tr = document.createElement("tr"); cell(tr, "No subscription records."); root.append(tr);
-  }
+  if (!managementData.subscriptions.length) emptyRow(root, "No subscription records.");
 }
 async function cancelSubscription(sub) {
   const period = sub.currentPeriodEnd ? date(sub.currentPeriodEnd) : "the end of the current billing period";
@@ -407,9 +442,7 @@ function renderInvoices() {
     cell(tr, badge(invoice.status));
     root.append(tr);
   });
-  if (!managementData.invoices.length) {
-    const tr = document.createElement("tr"); cell(tr, "No subscription invoices recorded yet. Invoices appear automatically after Razorpay confirms the first successful subscription charge."); root.append(tr);
-  }
+  if (!managementData.invoices.length) emptyRow(root, "No invoices yet. An invoice appears after Razorpay confirms a successful charge.");
 }
 function renderQrCodes() {
   const root = $("qrRows"); root.innerHTML = "";
@@ -430,9 +463,7 @@ function renderQrCodes() {
     actionCell.append(button);
     root.append(tr);
   });
-  if (!managementData.qrCodes.length) {
-    const tr = document.createElement("tr"); cell(tr, "No registered QR tables."); root.append(tr);
-  }
+  if (!managementData.qrCodes.length) emptyRow(root, "No registered QR tables.");
 }
 async function setQrActive(qr, active) {
   const table = String(qr.tableNumber).padStart(2, "0");
@@ -472,11 +503,7 @@ function renderOrders() {
     cell(tr, date(order.createdAt));
     $("orderRows").append(tr);
   });
-  if (!latestData.recentOrders.length) {
-    const tr = document.createElement("tr");
-    cell(tr, "No orders recorded yet.");
-    $("orderRows").append(tr);
-  }
+  if (!latestData.recentOrders.length) emptyRow($("orderRows"), "No orders recorded yet.");
 }
 function renderActivityLogs() {
   const root = $("activityRows");
@@ -491,17 +518,24 @@ function renderActivityLogs() {
     cell(tr, log.adminEmail || "—");
     root.append(tr);
   });
-  if (!rows.length) {
-    const tr = document.createElement("tr");
-    cell(tr, "No administrator actions recorded yet.");
-    root.append(tr);
-  }
+  if (!rows.length) emptyRow(root, "No administrator actions recorded yet.");
 }
 $("search").addEventListener("input", () => { if (latestData) renderRestaurants(); });
 $("refresh").onclick = async () => {
   try { await loadDashboard(); }
   catch (error) { msg("restaurantMsg", error.message); }
 };
+const navLinks = Array.from(document.querySelectorAll(".nav-links a"));
+function syncDashboardNavigation() {
+  const locationHash = location.hash || "#overview";
+  const current = navLinks.find(link => link.hash === locationHash) || navLinks[0];
+  for (const link of navLinks) {
+    if (link === current) link.setAttribute("aria-current", "location");
+    else link.removeAttribute("aria-current");
+  }
+}
+window.addEventListener("hashchange", syncDashboardNavigation);
+syncDashboardNavigation();
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("/admin-sw.js").catch(() => {});
 }

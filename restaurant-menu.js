@@ -20,6 +20,14 @@
  if(!window.FIREBASE_CONFIG||String(window.FIREBASE_CONFIG.apiKey).startsWith('REPLACE')){$('hotelName').textContent='Menu temporarily unavailable';return;}
  firebase.initializeApp(window.FIREBASE_CONFIG);db=firebase.firestore();$('tableLabel').textContent='DINE-IN · TABLE '+tableId.toUpperCase();
  const ref=db.collection('restaurants').doc(restaurantId);
+ const menuDesigns=new Set(['signature','botanical','noir']);
+ const categoryNav=$('menuCategoryNav');
+ function applyPresentation(restaurant){
+  document.documentElement.dataset.menuDesign=menuDesigns.has(restaurant?.menuDesign)?restaurant.menuDesign:'signature';
+  const watermark=$('planWatermark');
+  if(watermark)watermark.hidden=restaurant?.showWatermark===false;
+  if(/^#[0-9a-f]{6}$/i.test(restaurant?.brandColor||''))document.documentElement.style.setProperty('--merchant-accent',restaurant.brandColor);
+ }
  let stopMenu=null,menuReady=false;
  async function validateTable(){
   try{
@@ -30,7 +38,7 @@
    menuReady=true;
    $('hotelName').textContent=restaurant.name;
    $('hotelMeta').textContent=restaurant.propertyType.toUpperCase();
-   document.documentElement.style.setProperty('--accent',restaurant.brandColor);
+   applyPresentation(restaurant);
    document.title=restaurant.name+' · Menu';
    ['waiterBtn','waterBtn','billBtn'].forEach(id=>$(id).hidden=false);
    drawCart();
@@ -40,12 +48,15 @@
     render();
    },()=>{
     $('menu').textContent='The menu could not be loaded. Please ask restaurant staff for help.';
+    if(categoryNav)categoryNav.hidden=true;
     menuReady=false;drawCart();
     if(stopMenu){stopMenu();stopMenu=null;}
    });
   }catch(e){
    $('hotelName').textContent='Menu temporarily unavailable';
    $('menu').textContent='Please scan the table QR again or ask restaurant staff for help.';
+   if(categoryNav)categoryNav.hidden=true;
+   applyPresentation(null);
    menuReady=false;
    if(stopMenu){stopMenu();stopMenu=null;}
    ['waiterBtn','waterBtn','billBtn'].forEach(id=>$(id).hidden=true);
@@ -56,9 +67,62 @@
  validateTable();
  const tableStatusTimer=setInterval(()=>{if(document.visibilityState==='visible')validateTable();},60000);
  window.addEventListener('pagehide',()=>{clearInterval(tableStatusTimer);if(stopMenu)stopMenu();},{once:true});
- function render(){const root=$('menu');root.innerHTML='';if(!items.length){root.textContent='The restaurant is updating its menu. Please check again shortly.';return;}const groups={};items.forEach(x=>(groups[x.category||'Menu']??=[]).push(x));Object.entries(groups).forEach(([cat,list])=>{const h=document.createElement('h2');h.className='category';h.textContent=cat;root.appendChild(h);list.forEach(x=>{const row=document.createElement('article');row.className='dish';if(x.imageUrl){const im=document.createElement('img');im.src=x.imageUrl;im.alt=x.name;row.appendChild(im);}const info=document.createElement('div');info.className='dishmain';const name=document.createElement('h3');name.textContent=x.name;const desc=document.createElement('div');desc.className='desc';desc.textContent=x.description||'';info.append(name,desc);row.appendChild(info);const side=document.createElement('div');side.style.textAlign='right';const price=document.createElement('div');price.className='price';price.textContent='₹'+Number(x.price).toLocaleString('en-IN');side.appendChild(price);if(x.available!==false&&!billRequested){const add=document.createElement('button');add.className='add';add.textContent='Add';add.onclick=()=>{if(submitting)return;const a=cart.get(x.id)||{id:x.id,name:x.name,price:x.price,qty:0};if(a.qty<20)a.qty++;cart.set(x.id,a);drawCart();};side.appendChild(add);}else if(x.available===false){const sold=document.createElement('div');sold.className='sold';sold.textContent='Currently unavailable';side.appendChild(sold);}row.appendChild(side);root.appendChild(row);});});}
+ function render(){
+  const root=$('menu');root.replaceChildren();
+  if(categoryNav){categoryNav.replaceChildren();categoryNav.hidden=true;}
+  if(!items.length){root.textContent='The restaurant is updating its menu. Please check again shortly.';return;}
+  const groups=new Map();
+  for(const item of items){const cat=item.category||'Menu';if(!groups.has(cat))groups.set(cat,[]);groups.get(cat).push(item);}
+  let index=0;
+  for(const [cat,list] of groups){
+   const section=document.createElement('section');section.className='menu-category';
+   const heading=document.createElement('h2');heading.className='category';heading.textContent=cat;heading.id='menu-section-'+(++index);
+   section.setAttribute('aria-labelledby',heading.id);
+   if(categoryNav){const link=document.createElement('a');link.href='#'+heading.id;link.textContent=cat;categoryNav.append(link);}
+   const dishes=document.createElement('div');dishes.className='menu-dishes';
+   for(const x of list){
+    const row=document.createElement('article');row.className='dish';
+    if(x.imageUrl){
+     try{
+      const source=new URL(x.imageUrl,location.origin);
+      if(source.protocol==='https:'||source.origin===location.origin){
+       const image=document.createElement('img');image.className='dish-image';image.loading='lazy';image.decoding='async';image.referrerPolicy='no-referrer';image.alt='';
+       image.addEventListener('error',()=>image.remove(),{once:true});image.src=source.href;row.append(image);
+      }
+     }catch(e){}
+    }
+    const info=document.createElement('div');info.className='dishmain';
+    const name=document.createElement('h3');name.textContent=x.name;info.append(name);
+    if(x.description){const description=document.createElement('div');description.className='desc';description.textContent=x.description;info.append(description);}
+    const side=document.createElement('div');side.className='dishside';
+    const price=document.createElement('div');price.className='price';price.textContent='₹'+Number(x.price).toLocaleString('en-IN');side.append(price);
+    if(x.available!==false&&!billRequested){
+     const button=document.createElement('button');button.type='button';button.className='add';button.textContent='Add';button.title='Add '+x.name;
+     button.onclick=()=>{if(submitting)return;const line=cart.get(x.id)||{id:x.id,name:x.name,price:x.price,qty:0};if(line.qty<20)line.qty++;cart.set(x.id,line);drawCart();};side.append(button);
+    }else if(x.available===false){const sold=document.createElement('div');sold.className='sold';sold.textContent='Currently unavailable';side.append(sold);}
+    row.append(info,side);dishes.append(row);
+   }
+   section.append(heading,dishes);root.append(section);
+  }
+  if(categoryNav)categoryNav.hidden=groups.size<2;
+ }
  function drawCart(){try{sessionStorage.setItem(cartKeyName,JSON.stringify([...cart.values()]));}catch(e){}$('submit').disabled=!menuReady||submitting||billRequested||cart.size===0;let count=0,total=0;for(const x of cart.values()){count+=x.qty;total+=x.qty*x.price;}$('cartButton').hidden=!menuReady||count===0;$('cartButton').textContent='Your order · '+count+' items · ₹'+total.toLocaleString('en-IN');$('lines').innerHTML='';for(const x of cart.values()){const line=document.createElement('div');line.className='line';const name=document.createElement('span');name.textContent=x.name+' · ₹'+x.price;const controls=document.createElement('div');controls.className='qty';const minus=document.createElement('button');minus.textContent='−';minus.onclick=()=>{if(submitting)return;x.qty--;if(x.qty<1)cart.delete(x.id);drawCart();};const q=document.createElement('b');q.textContent=x.qty;const plus=document.createElement('button');plus.textContent='+';plus.onclick=()=>{if(submitting)return;if(x.qty<20)x.qty++;drawCart();};controls.append(minus,q,plus);line.append(name,controls);$('lines').appendChild(line);} $('total').textContent='₹'+total.toLocaleString('en-IN');}
- $('cartButton').onclick=()=>{$('layer').style.display='flex';};$('close').onclick=()=>{$('layer').style.display='none';};
+ const closeButton=$('close'),cartButton=$('cartButton'),layer=$('layer');
+ let cartOpen=false;
+ function closeCart(){cartOpen=false;layer.style.display='none';cartButton.setAttribute('aria-expanded','false');if(!cartButton.hidden)cartButton.focus();}
+ cartButton.onclick=()=>{cartOpen=true;layer.style.display='flex';cartButton.setAttribute('aria-expanded','true');closeButton.focus();};
+ closeButton.onclick=closeCart;
+ layer.addEventListener('click',event=>{if(event.target===layer)closeCart();});
+ layer.addEventListener('keydown',event=>{
+  if(!cartOpen)return;
+  if(event.key==='Escape'){event.preventDefault();closeCart();return;}
+  if(event.key!=='Tab')return;
+  const buttons=[...layer.querySelectorAll('button:not([disabled]):not([hidden]),a[href],input:not([disabled]),select:not([disabled])')].filter(el=>el.getClientRects().length>0);
+  const first=buttons[0],last=buttons.at(-1);
+  if(!first)return;
+  if(event.shiftKey&&document.activeElement===first){event.preventDefault();last.focus();}
+  else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus();}
+ });
  const statusLabels={new:'Sent',accepted:'Accepted',preparing:'Preparing',ready:'Ready',completed:'Completed',cancelled:'Cancelled'};
  function showReceipt(data){
   if(!receipt)return;

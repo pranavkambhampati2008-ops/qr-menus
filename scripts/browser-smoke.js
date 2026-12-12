@@ -17,8 +17,8 @@ if (!firestore || !auth || ![firestore,auth].every(h=>/^(127\.0\.0\.1|localhost)
 for(const name of ["RESEND_API_KEY","WHATSAPP_ACCESS_TOKEN","WHATSAPP_PHONE_NUMBER_ID","WHATSAPP_BILL_TEMPLATE_NAME","RAZORPAY_KEY_ID","RAZORPAY_KEY_SECRET"])delete process.env[name];
 admin.initializeApp({projectId});
 const db=admin.getFirestore();
-const handlers={"/api/orders":require("../api/orders"),"/api/service-requests":require("../api/service-requests"),"/api/bills/settle":require("../api/bills/settle")};
-const safeStatic=/^\/(index\.html|restaurant-portal\.html|restaurant-portal\.js|restaurant-menu\.html|restaurant-menu\.js|staff\.html|customer-greetings\.js|greetings-portal\.js|firebase-config\.js)$/;
+const handlers={"/api/orders":require("../api/orders"),"/api/service-requests":require("../api/service-requests"),"/api/bills/settle":require("../api/bills/settle"),"/api/billing/create-subscription":require("../api/billing/create-subscription")};
+const safeStatic=/^\/(index\.html|restaurant-portal\.html|restaurant-portal\.js|restaurant-menu\.html|restaurant-menu\.js|staff\.html|customer-greetings\.js|greetings-portal\.js|firebase-config\.js|menu-designs\.css|hotel-portal\.css|admin\.html|admin\.js|admin-sw\.js|admin-icon\.svg|admin\.webmanifest|control-room\.css)$/;
 const server=http.createServer(async(req,res)=>{
  try{
   const url=new URL(req.url,"http://localhost");
@@ -32,7 +32,8 @@ const server=http.createServer(async(req,res)=>{
     return;
   }
   if(!webConfig&&!safeStatic.test(url.pathname)){res.writeHead(404);res.end();return;}
-  res.setHeader("content-type",webConfig||url.pathname.endsWith(".js")?"application/javascript":"text/html; charset=utf-8");
+  const type=webConfig||url.pathname.endsWith(".js")?"application/javascript":url.pathname.endsWith(".css")?"text/css":url.pathname.endsWith(".svg")?"image/svg+xml":url.pathname.endsWith(".webmanifest")?"application/manifest+json":"text/html; charset=utf-8";
+  res.setHeader("content-type",type);
   if(webConfig){
     const [host,port]=firestore.split(":");
     res.end(`window.FIREBASE_CONFIG={apiKey:"emulator-test-key",authDomain:"localhost",projectId:${JSON.stringify(projectId)}};
@@ -48,9 +49,14 @@ const server=http.createServer(async(req,res)=>{
 });
 
 async function run(){
- await db.doc("restaurants/browsersmoke").set({name:"Browser Smoke Kitchen",status:"active",subscriptionStatus:"active",ownerVerifiedAt:admin.Timestamp.now()});
+ const venue=db.doc("restaurants/browsersmoke");
+ await venue.set({name:"Aureline House",propertyType:"Hotel dining room",status:"active",subscriptionStatus:"active",planId:"starter",ownerVerifiedAt:admin.Timestamp.now()});
  await db.doc("restaurants/browsersmoke/tables/01").set({active:true,tableNumber:1});
- await db.doc("restaurants/browsersmoke/menuItems/dish").set({name:"Rice bowl",category:"Mains",price:100,available:true});
+ await db.doc("restaurants/browsersmoke/menuItems/dish").set({name:"Rice bowl",category:"Main courses",description:"Golden shallots, curry leaf and a light coconut broth.",price:100,available:true});
+ await db.doc("restaurants/browsersmoke/menuItems/paneer").set({name:"Charred paneer",category:"Small plates",description:"Tamarind glaze, lemon labneh and toasted coriander.",price:690,available:true});
+ await db.doc("restaurants/browsersmoke/menuItems/tart").set({name:"Saffron custard tart",category:"Desserts",description:"Pistachio praline and a spoonful of citrus cream.",price:520,available:true});
+ const captures=process.env.QR_DESIGN_SCREENSHOTS;
+ if(captures)await fs.mkdir(captures,{recursive:true});
  await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
  const origin="http://127.0.0.1:"+server.address().port;
  const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||undefined,args:["--no-sandbox"]});
@@ -68,9 +74,28 @@ async function run(){
   const page=await ctx.newPage();
   const pageErrors=[];
   page.on("pageerror",e=>pageErrors.push(e.message));
-  await page.goto(origin+"/restaurant-menu.html?restaurant=browsersmoke&table=01");
-  await page.getByText("Rice bowl",{exact:true}).waitFor();
-  await page.getByRole("button",{name:"Add",exact:true}).click();
+  const menuUrl=origin+"/restaurant-menu.html?restaurant=browsersmoke&table=01";
+  async function waitForTheme(theme,showWatermark){
+   await page.getByText("Rice bowl",{exact:true}).waitFor();
+   await page.waitForFunction(t=>document.documentElement.dataset.menuDesign===t,theme);
+   assert.equal(await page.locator("#planWatermark").isVisible(),showWatermark);
+   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),true,"guest page fits the mobile viewport");
+  }
+  for(const theme of ["signature","botanical","noir"]){
+   await venue.update({menuDesign:theme,planId:"starter"});
+   await page.goto(menuUrl);
+   await waitForTheme(theme,true);
+   assert.equal(await page.locator("#menuCategoryNav a").count(),3);
+   if(captures)await page.screenshot({path:path.join(captures,`guest-${theme}.png`),fullPage:true,animations:"disabled"});
+  }
+  await venue.update({planId:"premium"});
+  await page.reload();
+  await waitForTheme("noir",false);
+  await page.locator(".dish").filter({hasText:"Rice bowl"}).getByRole("button",{name:"Add",exact:true}).click();
+  await page.locator("#cartButton").click();
+  await page.keyboard.press("Escape");
+  assert.equal(await page.locator("#layer").isVisible(),false);
+  assert.equal(await page.evaluate(()=>document.activeElement.id),"cartButton");
   await page.locator("#cartButton").click();
   await db.doc("restaurants/browsersmoke/menuItems/dish").update({price:125});
   await page.locator("#submit").click();
@@ -109,16 +134,38 @@ async function run(){
   await ctx.clearCookies();
   await page.goto(origin+"/restaurant-portal.html");
   await page.locator("#showSignup").click();
-  for(const [id,value] of Object.entries({restaurantName:"Pending Smoke Kitchen",signupEmail:"fixture@qrmenus.example",signupPassword:"emulator-only-password1",contactName:"Test owner",city:"Fixture City"})) {
+  for(const [id,value] of Object.entries({restaurantName:"Linden Court",signupEmail:"fixture@qrmenus.example",signupPassword:"emulator-only-password1",contactName:"Test owner",city:"Hyderabad"})) {
     await page.locator("#"+id).fill(value);
   }
   await page.locator("#signup").click();
   try { await page.getByText(/APPROVAL PENDING/).waitFor(); }
   catch (error) { console.error("Owner signup fixture:", await page.locator("#authMsg").textContent()); throw error; }
   await page.getByText(/Verification email sent/).waitFor();
-  assert.equal((await db.collection("restaurants").where("name","==","Pending Smoke Kitchen").get()).docs[0].data().status,"pending");
+  const ownerVenue=(await db.collection("restaurants").where("name","==","Linden Court").get()).docs[0];
+  assert.equal(ownerVenue.data().status,"pending");
+  await page.locator("#menuDesign").selectOption("botanical");
+  await page.locator("#saveMenuDesign").click();
+  await page.waitForFunction(()=>document.querySelector("#menuDesignMessage")?.textContent.includes("Design saved"));
+  assert.equal((await ownerVenue.ref.get()).data().menuDesign,"botanical");
+  await page.reload();
+  await page.waitForFunction(()=>document.querySelector("#menuDesign")?.value==="botanical");
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),true,"hotel portal fits the mobile viewport");
+  if(captures){
+   await ownerVenue.ref.update({status:"active",propertyType:"Hotel restaurant",subscriptionStatus:"active",planId:"starter",ownerVerifiedAt:admin.Timestamp.now()});
+   const ownerUid=ownerVenue.data().ownerUid;
+   await admin.getAuth().updateUser(ownerUid,{emailVerified:true});
+   const batch=db.batch();
+   for(const dish of (await venue.collection("menuItems").get()).docs)batch.set(ownerVenue.ref.collection("menuItems").doc(dish.id),dish.data());
+   await batch.commit();
+   await page.reload();
+   await page.getByText("Charred paneer",{exact:true}).waitFor();
+   await page.setViewportSize({width:1440,height:1050});
+   await page.screenshot({path:path.join(captures,"hotel-operations.png"),animations:"disabled"});
+   await page.locator("#menuDesign").scrollIntoViewIfNeeded();
+   await page.screenshot({path:path.join(captures,"hotel-menu-design.png"),animations:"disabled"});
+  }
   assert.deepEqual(pageErrors,[]);
-  console.log("PASS local Chromium: mobile guest order, stale price review, receipt reload, counter bill, overdue staff alert, emulated settlement, pending owner signup and emulator verification mail.");
+  console.log("PASS local Chromium: three guest designs, Base watermark, Premium watermark removal, keyboard cart, stale price review, idempotent order, receipt reload, counter bill, staff settlement, pending owner signup, and persisted hotel menu design.");
  }finally{await browser.close();}
 }
 run().catch(err=>{console.error(err);process.exitCode=1;}).finally(async()=>{server.close();await admin.deleteApp(admin.getApp());});
