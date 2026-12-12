@@ -247,3 +247,14 @@ p { margin-block: .45rem; }
 }
 @media (max-width: 375px) { .eyebrow { letter-spacing: .11em; } .workspace-hero .section-head { flex-wrap: wrap; gap: .42rem; } .auth-actions button { width: 100%; } }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } *, *::before, *::after { transition: none !important; } }
+
+.qr form{display:grid;gap:.5rem;text-align:start;margin-top:.8rem}
+.qr button{margin-top:.35rem}
+.qr-print-note{font-size:.82rem;color:#624631}
+@media print{
+ body.qr-printing *{visibility:hidden!important}
+ body.qr-printing .qr-print-target,body.qr-printing .qr-print-target *{visibility:visible!important}
+ body.qr-printing .qr-print-target{position:absolute;inset:12mm auto auto 12mm;margin:0;width:65mm;padding:3mm;box-shadow:none;background:#fff;color:#111}
+ body.qr-printing .qr-print-target img{width:50mm;height:50mm;object-fit:contain}
+ body.qr-printing .qr-print-target :is(a,button,form,.muted){display:none!important}
+}

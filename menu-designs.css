@@ -702,3 +702,10 @@ html[data-menu-design="botanical"] :is(.guest-services, .guest-receipt) { border
   .dish .add { padding-inline: .46rem; }
   .sold { max-width: 4.2rem; }
 }
+
+.guest-property{display:flex;align-items:flex-start;gap:1rem;padding:1rem 1.25rem;margin-block:1rem;border:1px solid var(--rule);border-radius:.65rem;background:var(--surface);color:var(--ink)}
+.guest-property img{flex:0 0 auto;inline-size:3.5rem;block-size:3.5rem;object-fit:contain;border:1px solid var(--rule);border-radius:.45rem}
+.guest-property div{min-width:0}
+.guest-property p{margin:0;overflow-wrap:anywhere}
+.guest-property p+p{margin-top:.25rem}
+.guest-property #guestAddress,.guest-property #guestHours{color:var(--muted);font-size:.9rem}

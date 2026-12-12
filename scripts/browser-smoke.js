@@ -32,7 +32,7 @@ const server=http.createServer(async(req,res)=>{
     await handlers[url.pathname](req,res);
     return;
   }
-  if(!webConfig&&!safeStatic.test(url.pathname)){res.writeHead(404);res.end();return;}
+  if(!webConfig&&url.pathname!=="/vendor/qrcode.min.js"&&!safeStatic.test(url.pathname)){res.writeHead(404);res.end();return;}
   const type=webConfig||url.pathname.endsWith(".js")?"application/javascript":url.pathname.endsWith(".css")?"text/css":url.pathname.endsWith(".svg")?"image/svg+xml":url.pathname.endsWith(".webmanifest")?"application/manifest+json":"text/html; charset=utf-8";
   res.setHeader("content-type",type);
   if(webConfig){
@@ -245,8 +245,25 @@ async function run(){
   await page.locator("#saveMenuDesign").click();
   await page.waitForFunction(()=>document.querySelector("#menuDesignMessage")?.textContent.includes("Design saved"));
   assert.equal((await ownerVenue.ref.get()).data().menuDesign,"botanical");
+  await page.locator("#editState").fill("Telangana");
+  await page.locator("#editRegion").fill("Central Hyderabad");
+  await page.locator("#editTimezone").fill("Asia/Kolkata");
+  await page.locator("#publicAddress").fill("Lobby level");
+  await page.locator("#publicHours").fill("Daily, 12:00–22:00");
+  await page.locator("#publicDescription").fill("Regional dining");
+  await page.locator("#saveProfile").click();
+  await page.getByText("Restaurant profile updated.",{exact:true}).waitFor();
+  assert.equal((await ownerVenue.ref.get()).data().publicProfile.address,"Lobby level");
   await page.reload();
   await page.waitForFunction(()=>document.querySelector("#menuDesign")?.value==="botanical");
+  assert.equal(await page.locator("#publicDescription").inputValue(),"Regional dining");
+  await ownerVenue.ref.update({status:"active",subscriptionStatus:"active",ownerVerifiedAt:admin.Timestamp.now()});
+  await ownerVenue.ref.collection("tables").doc("01").set({active:true,tableId:"01",tableNumber:1});
+  const profileGuest=await ctx.newPage();
+  await profileGuest.goto(origin+"/restaurant-menu.html?restaurant="+ownerVenue.id+"&table=01");
+  await profileGuest.getByText("Regional dining",{exact:true}).waitFor();
+  await profileGuest.getByText("Hours: Daily, 12:00–22:00",{exact:true}).waitFor();
+  await profileGuest.close();
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),true,"hotel portal fits the mobile viewport");
   if(captures){
    await ownerVenue.ref.update({status:"active",propertyType:"Hotel restaurant",subscriptionStatus:"active",planId:"starter",ownerVerifiedAt:admin.Timestamp.now()});
@@ -309,6 +326,47 @@ async function run(){
   assert.equal(initialTable.body.created,1);
   assert.equal((await manageTables(register)).body.created,0);
   assert.equal((await manageTables({action:"setActive",tableId:"02",active:true})).body.activeCount,1);
+  const inspected=await manageTables({action:"inspect",tableId:"02"});
+  assert.equal(inspected.status,200);
+  assert.equal(inspected.body.table.verification,"eligible");
+  await page.locator("#tableRegistry").getByRole("button",{name:"Table details & QR"}).click();
+  const link=page.locator("#qrGrid").getByRole("link",{name:"Open test link in new tab"});
+  await link.waitFor();
+  const exactQrLink=await link.getAttribute("href");
+  assert.equal(exactQrLink,origin+"/restaurant-menu.html?restaurant=recovery&table=02");
+  const download=page.locator("#qrGrid").getByRole("link",{name:"Download test QR image"});
+  await download.waitFor();
+  assert.match(await download.getAttribute("href"),/^data:image\/png;base64,/);
+  await page.getByLabel("Public table label (optional)").fill("Garden table");
+  await page.getByRole("button",{name:"Save table label"}).click();
+  await page.getByText("Public label saved. The table ID and QR link did not change.").waitFor();
+  assert.match(await page.locator("#qrGrid h4").innerText(),/Garden table/);
+  assert.equal(await link.getAttribute("href"),exactQrLink);
+  const namedTable=(await recoveryVenue.collection("tables").doc("02").get()).data();
+  assert.equal(namedTable.displayLabel,"Garden table");assert.equal(namedTable.active,true);assert.equal(namedTable.tableId,"02");
+  await page.evaluate(()=>{ window.print=()=>{document.documentElement.dataset.testPrint="called";}; });
+  await page.getByRole("button",{name:"Print test QR",exact:true}).click();
+  await page.waitForFunction(()=>document.documentElement.dataset.testPrint==="called");
+  assert.equal(await page.locator(".qr-print-target").count(),1);
+  await page.evaluate(()=>window.dispatchEvent(new Event("afterprint")));
+  assert.equal(await page.locator(".qr-print-target").count(),0);
+  const stamp=admin.Timestamp.now();
+  await db.collection("orders").doc("recovery-unpaid").set({restaurantId:"recovery",tableId:"02",status:"new",paymentStatus:"unpaid",total:700,createdAt:stamp});
+  await db.collection("orders").doc("recovery-complete").set({restaurantId:"recovery",tableId:"02",status:"completed",paymentStatus:"paid",total:260,createdAt:stamp});
+  await db.collection("invoices").doc("recovery-paid").set({restaurantId:"recovery",settledAt:stamp,paymentStatus:"paid",currency:"INR",total:260});
+  await db.collection("invoices").doc("recovery-unpaid-invoice").set({restaurantId:"recovery",settledAt:stamp,paymentStatus:"unpaid",currency:"INR",total:700});
+  await db.collection("invoices").doc("other-paid-invoice").set({restaurantId:"other",settledAt:stamp,paymentStatus:"paid",currency:"INR",total:750});
+  await db.collection("subscriptionInvoices").doc("saas-money").set({restaurantId:"recovery",createdAt:stamp,status:"paid",totalAmountPaise:99900});
+  await db.collection("serviceRequests").doc("recovery-water").set({restaurantId:"recovery",tableId:"02",status:"open",type:"water",createdAt:stamp});
+  async function report(label,value){
+   const row=page.locator("#reportsList .ops-row").filter({hasText:label});
+   await row.getByText(value,{exact:true}).waitFor();
+  }
+  await report("Paid venue revenue today","₹260");
+  await report("Orders placed today","2");await report("Pending from today","1");
+  await report("Completed from today","1");await report("Outstanding service requests","1");
+  await report("Active QR tables","1");
+  console.log("PASS restaurant operations: public profile, public label with unchanged QR, PNG and print flow, and paid INR revenue excluding unpaid, subscription and other tenant records.");
   await recoveryVenue.update({status:"suspended"});
   assert.equal((await manageTables({action:"register",tableNumbers:[3]})).status,402);
   const deactivate={action:"setActive",tableId:"02",active:false};

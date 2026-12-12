@@ -40,6 +40,15 @@ service cloud.firestore {
     function canOperateOrders(rid) {
       return isMember(rid) || isAssignedStaff(rid);
     }
+    function validPublicProfile(profile) {
+      return profile is map
+        && profile.keys().hasOnly(['address','hours','description','logoUrl'])
+        && profile.address is string && profile.address.size() <= 240
+        && profile.hours is string && profile.hours.size() <= 160
+        && profile.description is string && profile.description.size() <= 360
+        && profile.logoUrl is string && profile.logoUrl.size() <= 1024
+        && (profile.logoUrl == '' || profile.logoUrl.matches('https://[^[:space:]]+'));
+    }
     function validOrderTransition() {
       return (resource.data.status == 'new'
           && request.resource.data.status in ['accepted', 'cancelled'])
@@ -72,8 +81,17 @@ service cloud.firestore {
         && request.resource.data.ownerUid == resource.data.ownerUid
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'name', 'contactName', 'email', 'phone', 'city', 'propertyType',
-          'brandColor', 'menuDesign', 'status', 'updatedAt'
+          'brandColor', 'menuDesign', 'status', 'updatedAt', 'state', 'region', 'timezone', 'publicProfile'
         ])
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['publicProfile'])
+          || validPublicProfile(request.resource.data.publicProfile))
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['state'])
+          || (request.resource.data.state is string && request.resource.data.state.size() <= 50))
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['region'])
+          || (request.resource.data.region is string && request.resource.data.region.size() <= 80))
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['timezone'])
+          || (request.resource.data.timezone is string && request.resource.data.timezone.size() <= 64
+            && request.resource.data.timezone.matches('[A-Za-z0-9_+/-]+')))
         && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['menuDesign'])
           || ('menuDesign' in request.resource.data
             && request.resource.data.menuDesign in ['signature', 'botanical', 'noir']))

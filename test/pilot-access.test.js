@@ -45,3 +45,13 @@ test("a staged build serves only approved public Firebase fields and cannot join
  assert.throws(()=>targetConfig({...e,VERCEL_ENV:"production"}),/isolated/);
  assert.throws(()=>targetConfig({...e,QR_DEPLOYMENT_MODE:"production"}),/approved production/);
 });
+
+
+test("only approved production scope can publish a stable QR origin",()=>{
+  const {printedQrOrigin}=require("../lib/firebase-target");
+  const env={QR_DEPLOYMENT_MODE:"production",VERCEL_ENV:"production",APP_BASE_URL:"https://restaurant.example.test/"};
+  assert.equal(printedQrOrigin(env),"https://restaurant.example.test");
+  assert.equal(printedQrOrigin({...env,VERCEL_ENV:"preview"}),null);
+  assert.equal(printedQrOrigin({...env,QR_DEPLOYMENT_MODE:"staging"}),null);
+  assert.equal(printedQrOrigin({...env,APP_BASE_URL:"https://restaurant.example.test/path"}),null);
+});

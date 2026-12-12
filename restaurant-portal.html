@@ -118,6 +118,14 @@
             <label>Business email for paid bill receipts<input id="businessEmail" type="email" placeholder="billing@restaurant.com"></label>
             <label>Business phone<input id="editPhone" type="tel" maxlength="20" placeholder="+91…"></label>
             <label>City / locality<input id="editCity" maxlength="80"></label>
+            <label>State / union territory<input id="editState" maxlength="50"></label>
+            <label>Region or neighbourhood<input id="editRegion" maxlength="80"></label>
+            <label>Local timezone (IANA)<input id="editTimezone" maxlength="64" placeholder="Asia/Kolkata"></label>
+            <p class="muted wide">The address, hours, description and logo below are visible on the guest menu. The billing contact stays private.</p>
+            <label class="wide">Public address<input id="publicAddress" maxlength="240" autocomplete="off"></label>
+            <label>Operating hours<input id="publicHours" maxlength="160" placeholder="Daily, 12:00–22:00"></label>
+            <label>Logo image link (HTTPS)<input id="publicLogo" type="url" maxlength="1024" placeholder="https://"></label>
+            <label class="wide">About the restaurant<textarea id="publicDescription" rows="3" maxlength="360"></textarea></label>
             <label>Property type<input id="editPropertyType" maxlength="60"></label>
             <label>Brand accent colour<input id="brandColor" type="color" value="#c9a84c"></label>
             <label>Public menu status<select id="menuStatus"><option value="pending">Pending approval</option><option value="active">Published</option><option value="paused">Temporarily paused</option></select></label>
@@ -167,7 +175,7 @@
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <script src="/vendor/qrcode.min.js"></script>
   <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
   <script src="/api/orders?publicConfig=1"></script>
   <script src="/restaurant-portal.js"></script>

@@ -120,9 +120,10 @@ function workspaceGuard(){
  const epoch=workspaceEpoch,account=user,target=restaurantId;
  return ()=>Boolean(target&&restaurantId===target&&isCurrentAccount(epoch,account));
 }
-function watchWorkspace(query,next,error){
+function watchWorkspace(query,next,error,options){
  const current=workspaceGuard();
- return query.onSnapshot(value=>{if(current())next(value);},failure=>{if(current()&&error)error(failure);});
+ const received=value=>{if(current())next(value);}, failed=failure=>{if(current()&&error)error(failure);};
+ return options?query.onSnapshot(options,received,failed):query.onSnapshot(received,failed);
 }
 function resetWorkspace(account){
  const epoch=++workspaceEpoch;
@@ -134,12 +135,12 @@ function resetWorkspace(account){
  $('appView').classList.add('hidden');$('authView').classList.remove('hidden');
  $('logout').classList.toggle('hidden',!account);$('itemEditor').classList.add('hidden');$('verifyPanel').classList.add('hidden');
  for(const id of ['profileLine','verifyMsg','menuList','menuMsg','itemMsg','qrMsg','qrGrid','tableRegistry','ordersList','menuLink','planOptions','subscriptionInvoices'])setMsg(id,'');
- for(const id of ['editRestaurantName','editContactName','businessEmail','editPhone','editCity','editPropertyType','itemName','itemCategory','itemPrice','itemDescription','itemImage','tableEnd'])$(id).value='';
+ for(const id of ['editRestaurantName','editContactName','businessEmail','editPhone','editCity','editPropertyType','editState','editRegion','editTimezone','publicAddress','publicHours','publicLogo','publicDescription','itemName','itemCategory','itemPrice','itemDescription','itemImage','tableEnd'])$(id).value='';
  for(const id of ['itemCount','availableCount','orderCount','tableCount'])setMsg(id,'0');
  setMsg('welcome','Your restaurant');setMsg('accountRole','');setMsg('subscriptionStatus','Loading…');
  setMsg('subscriptionNote','Loading your subscription and billing status…');
  $('menuStatus').value='pending';$('menuStatus').disabled=true;$('brandColor').value='#c9a84c';
- $('tableStart').value='1';$('generateQrs').disabled=false;
+ $('tableStart').value='1';$('generateQrs').disabled=false;$('saveProfile').disabled=false;
  if($('menuDesign')){$('menuDesign').value='signature';$('menuDesign').disabled=false;}
  if($('saveMenuDesign'))$('saveMenuDesign').disabled=true;
  if($('menuDesignMessage'))setMsg('menuDesignMessage','');
@@ -180,7 +181,11 @@ async function restoreWorkspace(account,force=false){
   return null;
  }
 }
-function renderProfile(){$('welcome').textContent=restaurant.name;$('profileLine').textContent=[restaurant.propertyType,restaurant.city,restaurant.email,restaurant.status==='pending'?'APPROVAL PENDING · NOT PUBLICLY VISIBLE':null].filter(Boolean).join(' · ');$('editRestaurantName').value=restaurant.name||'';$('editContactName').value=restaurant.contactName||'';$('businessEmail').value=restaurant.email||'';$('editPhone').value=restaurant.phone||'';$('editCity').value=restaurant.city||'';$('editPropertyType').value=restaurant.propertyType||'';$('brandColor').value=restaurant.brandColor||'#c9a84c';$('menuStatus').value=restaurant.status||'pending';$('menuStatus').disabled=restaurant.status==='pending';$('menuLink').textContent='Dine-in links are table-specific. Register tables and generate QR codes in the Table QR Codes section; do not share a generic menu URL for ordering.';}
+function renderProfile(){$('welcome').textContent=restaurant.name;$('profileLine').textContent=[restaurant.propertyType,restaurant.city,restaurant.email,restaurant.status==='pending'?'APPROVAL PENDING · NOT PUBLICLY VISIBLE':null].filter(Boolean).join(' · ');$('editRestaurantName').value=restaurant.name||'';$('editContactName').value=restaurant.contactName||'';$('businessEmail').value=restaurant.email||'';$('editPhone').value=restaurant.phone||'';$('editCity').value=restaurant.city||'';
+ for(const [id,value] of Object.entries({editState:restaurant.state,editRegion:restaurant.region,editTimezone:restaurant.timezone||'Asia/Kolkata',
+  publicAddress:restaurant.publicProfile?.address,publicHours:restaurant.publicProfile?.hours,publicLogo:restaurant.publicProfile?.logoUrl,
+  publicDescription:restaurant.publicProfile?.description}))$(id).value=value||'';
+ $('editPropertyType').value=restaurant.propertyType||'';$('brandColor').value=restaurant.brandColor||'#c9a84c';$('menuStatus').value=restaurant.status||'pending';$('menuStatus').disabled=restaurant.status==='pending';$('menuLink').textContent='Dine-in links are table-specific. Register tables and generate QR codes in the Table QR Codes section; do not share a generic menu URL for ordering.';}
 const designInput=$('menuDesign'),saveDesign=$('saveMenuDesign'),designMessage=$('menuDesignMessage');
 function hydrateMenuDesign(){
  if(!designInput||!saveDesign)return;
@@ -215,24 +220,43 @@ function renderItems(){const root=$('menuList');root.innerHTML='';if(!items.leng
 function openEditor(item){editingId=item?.id||null;$('itemEditorTitle').textContent=item?'Edit menu item':'Add menu item';$('itemName').value=item?.name||'';$('itemCategory').value=item?.category||'Main course';$('itemPrice').value=item?.price??'';$('itemAvailable').value=item?.available===false?'false':'true';$('itemDescription').value=item?.description||'';$('itemImage').value=item?.imageUrl||'';$('itemEditor').classList.remove('hidden');setMsg('itemMsg','');$('itemEditor').scrollIntoView({behavior:'smooth'});}
 $('newItem').onclick=()=>openEditor(null);$('cancelItem').onclick=$('cancelItem2').onclick=()=>{$('itemEditor').classList.add('hidden');};
 $('saveItem').onclick=async()=>{try{const name=$('itemName').value.trim(),category=$('itemCategory').value.trim(),price=Number($('itemPrice').value);if(!name||!category||!Number.isInteger(price)||price<1||price>200000)throw Error('Enter a dish name, category and whole-number price from ₹1 to ₹2,00,000.');const data={name,category,price,available:$('itemAvailable').value==='true',description:$('itemDescription').value.trim(),imageUrl:$('itemImage').value.trim(),updatedAt:firebase.firestore.FieldValue.serverTimestamp()};const col=db.collection('restaurants').doc(restaurantId).collection('menuItems');if(editingId)await col.doc(editingId).update(data);else await col.add({...data,createdAt:firebase.firestore.FieldValue.serverTimestamp()});$('itemEditor').classList.add('hidden');setMsg('menuMsg','Menu saved. Your public QR menu is updating live.');}catch(e){setMsg('itemMsg',e.message);}};
-$('saveProfile').onclick=async()=>{try{
- const name=$('editRestaurantName').value.trim(),contactName=$('editContactName').value.trim(),businessEmail=$('businessEmail').value.trim(),phone=$('editPhone').value.trim(),city=$('editCity').value.trim(),propertyType=$('editPropertyType').value.trim();
- if(!name||!contactName||!city)throw Error('Restaurant name, contact person and city are required.');
- if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(businessEmail))throw Error('Enter a valid business email for paid bill receipts.');
- await db.collection('restaurants').doc(restaurantId).update({name,contactName,email:businessEmail,phone,city,propertyType,brandColor:$('brandColor').value,status:$('menuStatus').value,updatedAt:firebase.firestore.FieldValue.serverTimestamp()});
- Object.assign(restaurant,{name,contactName,email:businessEmail,phone,city,propertyType,brandColor:$('brandColor').value,status:$('menuStatus').value});
- renderProfile();setMsg('menuMsg','Restaurant profile updated.');
- }catch(e){setMsg('menuMsg',e.message);}};
+$('saveProfile').onclick=async()=>{
+ const current=workspaceGuard(), target=restaurantId, button=$('saveProfile');
+ if(!current())return;
+ button.disabled=true;
+ try{
+  const name=$('editRestaurantName').value.trim(),contactName=$('editContactName').value.trim(),businessEmail=$('businessEmail').value.trim(),phone=$('editPhone').value.trim(),city=$('editCity').value.trim(),propertyType=$('editPropertyType').value.trim();
+  if(!name||!contactName||!city)throw Error('Restaurant name, contact person and city are required.');
+  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(businessEmail))throw Error('Enter a valid business email for paid bill receipts.');
+  const state=$('editState').value.trim(),region=$('editRegion').value.trim(),timezone=$('editTimezone').value.trim()||'Asia/Kolkata';
+  try{new Intl.DateTimeFormat('en-IN',{timeZone:timezone});}catch{throw Error('Enter a recognised timezone such as Asia/Kolkata.');}
+  const publicProfile={address:$('publicAddress').value.trim(),hours:$('publicHours').value.trim(),
+   description:$('publicDescription').value.trim(),logoUrl:$('publicLogo').value.trim()};
+  if(publicProfile.logoUrl){
+   try{
+    const u=new URL(publicProfile.logoUrl);
+    if(u.protocol!=='https:'||!u.hostname||u.username||u.password||u.href.length>1024)throw Error();
+    publicProfile.logoUrl=u.href;
+   }catch{throw Error('Enter a public HTTPS image link for the logo, or leave it blank.');}
+  }
+  const data={name,contactName,email:businessEmail,phone,city,propertyType,state,region,timezone,publicProfile,brandColor:$('brandColor').value,status:$('menuStatus').value};
+  await db.collection('restaurants').doc(target).update({...data,updatedAt:firebase.firestore.FieldValue.serverTimestamp()});
+  if(!current())return;
+  Object.assign(restaurant,data);renderProfile();setMsg('menuMsg','Restaurant profile updated.');
+ }catch(error){if(current())setMsg('menuMsg',error.message);}
+ finally{if(current())button.disabled=false;}
+};
 
 let registeredTables=[];
 function listenTables(){
  if(stopTables)stopTables();
  stopTables=watchWorkspace(db.collection('restaurants').doc(restaurantId).collection('tables'),s=>{
-  registeredTables=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(a.tableNumber||0)-(b.tableNumber||0));
+  registeredTables=s.docs.map(d=>({...d.data(),id:d.id})).sort((a,b)=>(a.tableNumber||0)-(b.tableNumber||0));
   const active=registeredTables.filter(t=>t.active===true).length;
   $('tableCount').textContent=active;
+  reportActive=s.metadata?.fromCache?null:active;renderReports();
   renderTableRegistry();
- },e=>{setMsg('qrMsg','Table registry unavailable: '+e.message);});
+ },e=>{reportActive=null;renderReports();setMsg('qrMsg','Table registry unavailable: '+e.message);},{includeMetadataChanges:true});
 }
 function renderTableRegistry(){
  const root=$('tableRegistry');if(!root)return;root.innerHTML='';
@@ -240,7 +264,8 @@ function renderTableRegistry(){
  registeredTables.forEach(t=>{
   const row=document.createElement('div');row.className='ops-row';
   const info=document.createElement('div'),name=document.createElement('strong'),meta=document.createElement('small');
-  name.textContent='Table '+String(t.tableNumber||t.tableId).padStart(2,'0');
+  name.textContent='Table '+String(t.tableNumber||t.id).padStart(2,'0');
+  if(typeof t.displayLabel==='string'&&t.displayLabel)name.textContent+=' · '+t.displayLabel;
   meta.textContent=(t.active?'Active · QR remains permanent':'Deactivated · QR remains registered');
   info.append(name,meta);
   const actions=document.createElement('div');actions.className='actions';
@@ -251,20 +276,97 @@ function renderTableRegistry(){
    try{const token=await user.getIdToken();const response=await fetch('/api/tables',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},body:JSON.stringify({action:'setActive',tableId:t.tableId,active:!t.active})});const data=await response.json();if(!response.ok)throw Error(data.error||'Table update failed');setMsg('qrMsg','Table '+t.tableId+' '+(t.active?'deactivated':'reactivated')+'. Its QR identity has not changed.');}
    catch(e){setMsg('qrMsg','Could not update table: '+e.message);toggle.disabled=false;}
   };
-  const print=document.createElement('button');print.className='secondary';print.textContent='Show QR';print.onclick=()=>renderQrCard(t.tableId,t.tableNumber);
+  const print=document.createElement('button');print.type='button';print.className='secondary';print.textContent='Table details & QR';
+  print.onclick=async()=>{
+   const current=workspaceGuard(),account=user;if(!current())return;
+   print.disabled=true;setMsg('qrMsg','Checking the registered table…');
+   try{
+    const table=await tableDetailsRequest(account,current,{action:'inspect',tableId:t.id});
+    if(!table||!current())return;
+    renderQrCard(table.tableId,table.tableNumber,false,table);
+    setMsg('qrMsg','Table details loaded. Check the guest link before use.');
+   }catch(e){if(current())setMsg('qrMsg','Could not check the registered table: '+e.message);}
+   finally{if(current())print.disabled=false;}
+  };
   actions.append(toggle,print);row.append(info,actions);root.appendChild(row);
  });
 }
-function renderQrCard(tableId,tableNumber,append=false){
- if(typeof QRCode==='undefined')return;
- const root=$('qrGrid');if(!append)root.innerHTML='';
- const url=location.origin+'/restaurant-menu.html?restaurant='+encodeURIComponent(restaurantId)+'&table='+encodeURIComponent(tableId);
- const card=document.createElement('div'),title=document.createElement('h4'),canvas=document.createElement('div'),link=document.createElement('a');
- card.className='qr';title.textContent='Table '+String(tableNumber||tableId).padStart(2,'0');link.textContent='Download same permanent QR';link.download='table-'+tableId+'-qr.png';
- card.append(title,canvas,link);root.appendChild(card);new QRCode(canvas,{text:url,width:130,height:130,correctLevel:QRCode.CorrectLevel.H});
- setTimeout(()=>{const img=canvas.querySelector('img'),cv=canvas.querySelector('canvas');link.href=img?.src||(cv?cv.toDataURL('image/png'):'#');},150);
+async function tableDetailsRequest(account,current,fields){
+ const token=await account.getIdToken();if(!current())return null;
+ const response=await fetch('/api/tables',{method:'POST',cache:'no-store',headers:{
+  'Content-Type':'application/json','Authorization':'Bearer '+token
+ },body:JSON.stringify(fields)});
+ const data=await response.json().catch(()=>null);
+ if(!response.ok||data?.table?.tableId!==fields.tableId)throw Error(data?.error||'Table details are unavailable. Try again.');
+ return data.table;
 }
-function listenOrders(){stopOrders=watchWorkspace(db.collection('orders').where('restaurantId','==',restaurantId),s=>{const docs=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.createdAt?.toMillis?.()||0)-(a.createdAt?.toMillis?.()||0));$('orderCount').textContent=docs.length;renderOrders(docs);},e=>{$('ordersList').textContent='Orders unavailable: '+e.message;});}
+function appendTableVerification(card,title,table,url,isPublished){
+ if(!table)return;
+ const copy={inactive:'Inactive. Reactivate the same table before guest use.',paused:'Menu paused. Publish it before guest use.',
+  approval_required:'Restaurant approval is incomplete. Contact your TableReach administrator.',
+  subscription_inactive:'An active subscription is required for guest use.',
+  eligible:'Registry eligible. Confirm with a signed-out phone scan before use.'};
+ const verify=document.createElement('p');verify.className='muted';verify.textContent=copy[table.verification]||'Guest eligibility could not be confirmed.';
+ const open=document.createElement('a');open.href=url;open.target='_blank';open.rel='noopener noreferrer';open.textContent=isPublished?'Open guest link in new tab':'Open test link in new tab';
+ const form=document.createElement('form'),caption=document.createElement('label'),input=document.createElement('input'),save=document.createElement('button');
+ const tableTitle=title.textContent;
+ const showLabel=value=>{title.textContent=value?tableTitle+' · '+value:tableTitle;input.value=value||'';};
+ input.type='text';input.maxLength=60;input.autocomplete='off';
+ caption.append('Public table label (optional)',input);
+ save.type='submit';save.className='secondary';save.textContent='Save table label';
+ form.append(caption,save);showLabel(table.displayLabel);card.append(verify,open,form);
+ form.onsubmit=async event=>{
+  event.preventDefault();const current=workspaceGuard(),account=user;if(!current())return;
+  input.disabled=true;save.disabled=true;
+  try{
+   const updated=await tableDetailsRequest(account,current,{action:'setLabel',tableId:table.tableId,displayLabel:input.value});
+   if(!updated||!current()||!card.isConnected)return;
+   showLabel(updated.displayLabel);verify.textContent=copy[updated.verification]||verify.textContent;
+   setMsg('qrMsg','Public label saved. The table ID and QR link did not change.');
+  }catch(e){if(current()&&card.isConnected)setMsg('qrMsg','Could not save the public label: '+e.message);}
+  finally{if(card.isConnected){input.disabled=false;save.disabled=false;}}
+ };
+}
+let printTarget=null;
+window.addEventListener('afterprint',()=>{
+ printTarget?.classList.remove('qr-print-target');printTarget=null;document.body.classList.remove('qr-printing');
+});
+function renderQrCard(tableId,tableNumber,append=false,verified=null){
+ const root=$('qrGrid');if(!append)root.replaceChildren();
+ const configured=window.TABLE_QR_ORIGIN,isPublished=typeof configured==='string'&&configured.startsWith('https://');
+ const target=new URL('/restaurant-menu.html',isPublished?configured:location.origin);
+ target.searchParams.set('restaurant',restaurantId);target.searchParams.set('table',tableId);
+ const url=target.href,card=document.createElement('div'),title=document.createElement('h4'),
+  preview=document.createElement('div'),link=document.createElement('a'),note=document.createElement('p'),print=document.createElement('button');
+ card.className='qr';title.textContent='Table '+String(tableNumber||tableId).padStart(2,'0');
+ note.className='qr-print-note';note.textContent=isPublished?'Scan to open the dining menu':'TEST ONLY · This link is not for guest service.';
+ link.textContent=isPublished?'Download QR image':'Download test QR image';link.download=(isPublished?'':'test-')+'table-'+tableId+'-qr.png';link.hidden=true;
+ print.type='button';print.className='secondary';print.textContent=isPublished?'Print QR':'Print test QR';print.hidden=true;
+ card.append(title,preview,note,link,print);appendTableVerification(card,title,verified,url,isPublished);root.appendChild(card);
+ try{
+  if(typeof QRCode==='undefined')throw Error();
+  const source=document.createElement('div');
+  new QRCode(source,{text:url,width:480,height:480,correctLevel:QRCode.CorrectLevel.H});
+  const canvas=source.querySelector('canvas');if(!canvas?.width)throw Error();
+  const printable=document.createElement('canvas'),quiet=Math.ceil(canvas.width*4/21);
+  printable.width=canvas.width+2*quiet;printable.height=canvas.height+2*quiet;
+  const ctx=printable.getContext('2d');if(!ctx)throw Error();
+  ctx.fillStyle='#fff';ctx.fillRect(0,0,printable.width,printable.height);ctx.drawImage(canvas,quiet,quiet);
+  const png=printable.toDataURL('image/png');if(!png.startsWith('data:image/png;base64,'))throw Error();
+  const picture=document.createElement('img');picture.src=png;picture.alt='QR code for Table '+tableId;preview.append(picture);
+  link.href=png;link.hidden=false;print.hidden=false;
+  print.onclick=()=>{
+   printTarget?.classList.remove('qr-print-target');printTarget=card;
+   card.classList.add('qr-print-target');document.body.classList.add('qr-printing');window.print();
+  };
+ }catch{preview.textContent='The QR image could not be prepared. Reload and try again.';}
+}
+function listenOrders(){
+ stopOrders=watchWorkspace(db.collection('orders').where('restaurantId','==',restaurantId),s=>{
+  const docs=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.createdAt?.toMillis?.()||0)-(a.createdAt?.toMillis?.()||0));
+  reconcileReportOrders(s.metadata?.fromCache?null:docs);renderOrders(docs);
+ },e=>{$('ordersList').textContent='Orders unavailable: '+e.message;reconcileReportOrders(null);},{includeMetadataChanges:true});
+}
 function renderOrders(orders){const root=$('ordersList');root.innerHTML='';if(!orders.length){root.textContent='No dine-in orders received yet.';return;}orders.slice(0,30).forEach(o=>{const row=document.createElement('div');row.className='item';const left=document.createElement('div');const h=document.createElement('strong');h.textContent='Table '+o.tableId+' · '+o.id.slice(0,8);const info=document.createElement('div');info.className='muted';info.textContent=(o.items||[]).map(i=>i.quantity+' × '+i.name).join(', ')+' · ₹'+o.total+' · '+o.paymentMethod+' / '+o.paymentStatus;const status=document.createElement('div');status.className='muted';status.textContent='Status: '+o.status;left.append(h,info,status);const select=document.createElement('select');const transitions={new:['accepted','cancelled'],accepted:['preparing','cancelled'],preparing:['ready','cancelled'],ready:['completed','cancelled']};const allowed=transitions[o.status]||[];const current=document.createElement('option');current.value=o.status;current.textContent=o.status==='awaiting_payment'?'Awaiting payment':o.status;select.appendChild(current);allowed.forEach(v=>{const op=document.createElement('option');op.value=v;op.textContent=v;select.appendChild(op);});select.disabled=allowed.length===0;select.onchange=async()=>{try{await db.collection('orders').doc(o.id).update({status:select.value,updatedAt:firebase.firestore.FieldValue.serverTimestamp()});}catch(e){setMsg('menuMsg','Order status was not changed: '+e.message);select.value=o.status;}};row.append(left,select);root.appendChild(row);});}
 $('generateQrs').onclick=async()=>{
  if(typeof QRCode==='undefined'){setMsg('qrMsg','QR generator library did not load. Refresh and try again.');return;}
@@ -355,8 +457,8 @@ async function startSubscription(planId){
  finally{if(button)button.disabled=false;}
 }
 
-let stopRequests=null,stopBills=null,stopMembers=null,stopReportOrders=null,stopReportRequests=null,operationMounted=false;
-function stopWorkspaceListeners(){[stopItems,stopOrders,stopTables,stopSubscription,stopInvoices,stopRequests,stopBills,stopMembers,stopReportOrders,stopReportRequests].forEach(stop=>{if(typeof stop==='function')stop();});stopItems=stopOrders=stopTables=stopSubscription=stopInvoices=stopRequests=stopBills=stopMembers=stopReportOrders=stopReportRequests=null;document.querySelectorAll('.workspace-nav,#tableReachOpsStyle,#ops-service,#ops-billing,#ops-team,#ops-reports').forEach(node=>node.remove());operationMounted=false;}
+let stopRequests=null,stopBills=null,stopMembers=null,operationMounted=false;
+function stopWorkspaceListeners(){stopReports();[stopItems,stopOrders,stopTables,stopSubscription,stopInvoices,stopRequests,stopBills,stopMembers].forEach(stop=>{if(typeof stop==='function')stop();});stopItems=stopOrders=stopTables=stopSubscription=stopInvoices=stopRequests=stopBills=stopMembers=null;document.querySelectorAll('.workspace-nav,#tableReachOpsStyle,#ops-service,#ops-billing,#ops-team,#ops-reports').forEach(node=>node.remove());operationMounted=false;}
 function mountOperations(){
  if(operationMounted)return;operationMounted=true;
  const nav=document.createElement('nav');nav.className='workspace-nav';
@@ -367,9 +469,9 @@ function mountOperations(){
   ['ops-service','Service desk','Live waiter, water and bill requests','serviceRequestsList'],
   ['ops-billing','Billing & payments','Outstanding consolidated bills and settlement tracking','billingList'],
   ['ops-team','Team access','Restaurant members and role assignments','teamList'],
-  ['ops-reports','Performance reports','Order volume, gross order value and service activity','reportsList']
+  ['ops-reports','Daily service snapshot','Orders, active tables, open requests and paid guest bills','reportsList']
  ];
- cards.forEach(([id,title,desc,body])=>{const section=document.createElement('section');section.className='card';section.id=id;section.innerHTML='<div class="eyebrow">Restaurant operations</div><h2>'+title+'</h2><p class="muted">'+desc+'</p><div id="'+body+'" class="ops-list"><div class="ops-empty">Loading…</div></div>'; $('appView').appendChild(section);});
+ cards.forEach(([id,title,desc,body])=>{const section=document.createElement('section');section.className='card';section.id=id;section.innerHTML='<div class="eyebrow">Restaurant operations</div><h2>'+title+'</h2><p class="muted">'+desc+'</p><div id="'+body+'" class="ops-list"><div class="ops-empty">Loading…</div></div>'; if(id==='ops-reports')$('workspace-overview').after(section);else $('appView').appendChild(section);});
  const teamSection=$('ops-team'),teamForm=document.createElement('form');teamForm.id='teamInviteForm';teamForm.className='grid';teamForm.style.margin='14px 0';
  teamForm.innerHTML='<label>Team member email<input id="teamEmail" type="email" required placeholder="staff@example.com"></label><label>Display name<input id="teamDisplayName" maxlength="80" placeholder="Name"></label><label>Role<select id="teamRole"><option value="staff">Staff</option><option value="manager">Manager</option></select></label><div style="align-self:end"><button type="submit" id="addTeamMember">Create invitation link</button></div><p class="muted wide">Create a one-time invitation link for this email. Share it directly with the employee. They create their own account and verify the invited email. Links expire after 7 days.</p><div id="teamInviteResult" class="wide hidden"><input id="teamInviteUrl" readonly aria-label="Team invitation link"><button type="button" class="secondary" id="copyTeamInvite">Copy invitation link</button></div><div id="teamMsg" class="msg wide"></div>';
  teamSection.insertBefore(teamForm,teamSection.querySelector('#teamList'));
@@ -380,7 +482,8 @@ function mountOperations(){
 }
 function listenServiceDesk(){
  if(stopRequests)stopRequests();
- stopRequests=watchWorkspace(db.collection('serviceRequests').where('restaurantId','==',restaurantId),s=>{
+ stopRequests=watchWorkspace(db.collection('serviceRequests').where('restaurantId','==',restaurantId).where('status','==','open'),s=>{
+  reportOpen=s.metadata?.fromCache?null:s.size;renderReports();
   const docs=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.createdAt?.toMillis?.()||0)-(a.createdAt?.toMillis?.()||0));
   const root=$('serviceRequestsList');root.innerHTML='';
   const open=docs.filter(x=>x.status==='open');
@@ -391,7 +494,7 @@ function listenServiceDesk(){
    const small=document.createElement('small');small.textContent='Received '+(x.createdAt?.toDate?.().toLocaleString('en-IN')||'just now')+(x.billTotal!=null?' · ₹'+Number(x.billTotal).toLocaleString('en-IN'):'');
    info.append(strong,small);const btn=document.createElement('button');btn.textContent='Mark handled';btn.onclick=async()=>{btn.disabled=true;try{await db.collection('serviceRequests').doc(x.id).update({status:'handled',handledAt:firebase.firestore.FieldValue.serverTimestamp()});}catch(e){setMsg('menuMsg','Could not close service request: '+e.message);btn.disabled=false;}};row.append(info,btn);root.appendChild(row);
   });
- },e=>{$('serviceRequestsList').textContent='Service desk unavailable: '+e.message;});
+ },e=>{reportOpen=null;renderReports();$('serviceRequestsList').textContent='Service desk unavailable: '+e.message;},{includeMetadataChanges:true});
 }
 function listenBilling(){
  if(stopBills)stopBills();
@@ -428,12 +531,78 @@ function listenTeam(){
   });
  },e=>{$('teamList').textContent='Team directory unavailable: '+e.message;});
 }
+const istOffset=330*60*1000,reportDayLength=24*60*60*1000;
+const pendingOrderStatuses=new Set(['awaiting_payment','new','accepted','preparing','ready']);
+const reportInr=new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR',maximumFractionDigits:0});
+let reportDay=null,reportOrders=null,reportPaid=null,reportOpen=null,reportActive=null,stopPaidInvoices=null,reportClock=null;
+function istDay(now=Date.now()){
+ const local=new Date(now+istOffset);
+ const start=Date.UTC(local.getUTCFullYear(),local.getUTCMonth(),local.getUTCDate())-istOffset;
+ return {start,end:start+reportDayLength};
+}
+function renderReports(){
+ setMsg('orderCount',String(reportOrders?.total??'—'));
+ const root=$('reportsList');if(!root)return;
+ const label=reportDay?new Intl.DateTimeFormat('en-IN',{dateStyle:'medium',timeZone:'Asia/Kolkata'}).format(new Date(reportDay.start))+' (IST)':'Today (IST)';
+ const values=[['Recorded orders',reportOrders?.total],['Orders placed today',reportOrders?.today],
+  ['Pending from today',reportOrders?.pending],['Completed from today',reportOrders?.completed],
+  ['Active QR tables',reportActive],['Outstanding service requests',reportOpen],
+  ['Paid venue revenue today',reportPaid===null?null:reportInr.format(reportPaid)]];
+ const note=document.createElement('p');note.className='muted';note.textContent=label+' · Paid revenue counts settled INR guest bills only, not unpaid orders or TableReach subscription payments. A dash means the figure is not verified yet.';
+ root.replaceChildren(note);
+ for(const [key,value] of values){
+  const row=document.createElement('div');row.className='ops-row';
+  const title=document.createElement('strong');title.textContent=key;
+  const result=document.createElement('b');result.textContent=String(value??'—');
+  row.append(title,result);root.appendChild(row);
+ }
+}
+function alignReportDay(){
+ const day=istDay();if(reportDay?.start===day.start)return;
+ if(stopPaidInvoices)stopPaidInvoices();
+ reportDay=day;reportPaid=null;reportOrders=null;
+ stopPaidInvoices=watchWorkspace(db.collection('invoices').where('restaurantId','==',restaurantId)
+  .where('settledAt','>=',new Date(day.start)).where('settledAt','<',new Date(day.end)),snapshot=>{
+  if(reportDay!==day)return;
+  if(snapshot.metadata?.fromCache){reportPaid=null;renderReports();return;}
+  let total=0;
+  for(const doc of snapshot.docs){
+   const row=doc.data();if(row.paymentStatus!=='paid'||row.currency!=='INR')continue;
+   if(!Number.isSafeInteger(row.total)||row.total<0||!Number.isSafeInteger(total+row.total)){
+    reportPaid=null;renderReports();return;
+   }
+   total+=row.total;
+  }
+  reportPaid=total;renderReports();
+ },()=>{if(reportDay===day){reportPaid=null;renderReports();}},{includeMetadataChanges:true});
+ renderReports();
+}
+function reconcileReportOrders(docs){
+ alignReportDay();
+ if(docs===null){reportOrders=null;renderReports();return;}
+ const today={total:docs.length,today:0,pending:0,completed:0};
+ for(const row of docs){
+  const timestamp=row.createdAt?.toMillis?.();
+  if(!Number.isFinite(timestamp)||timestamp<reportDay.start||timestamp>=reportDay.end)continue;
+  today.today++;
+  if(pendingOrderStatuses.has(row.status))today.pending++;
+  else if(row.status==='completed')today.completed++;
+ }
+ reportOrders=today;renderReports();
+}
 function listenReports(){
- const render=()=>{const root=$('reportsList');root.innerHTML='';const cards=[['Orders',reportOrders.length],['Gross order value','₹'+reportOrders.reduce((n,x)=>n+Number(x.total||0),0).toLocaleString('en-IN')],['Open service requests',reportOpenRequests],['Registered tables',Number($('tableCount').textContent||0)]];cards.forEach(([label,value])=>{const item=document.createElement('div');item.className='ops-row';const name=document.createElement('strong');name.textContent=label;const val=document.createElement('b');val.textContent=value;item.append(name,val);root.appendChild(item);});};
- let reportOrders=[],reportOpenRequests=0;
- if(stopReportOrders)stopReportOrders();if(stopReportRequests)stopReportRequests();
- stopReportOrders=watchWorkspace(db.collection('orders').where('restaurantId','==',restaurantId),s=>{reportOrders=s.docs.map(d=>d.data());render();},e=>{$('reportsList').textContent='Reports unavailable: '+e.message;});
- stopReportRequests=watchWorkspace(db.collection('serviceRequests').where('restaurantId','==',restaurantId).where('status','==','open'),s=>{reportOpenRequests=s.size;render();});
+ alignReportDay();const current=workspaceGuard();
+ reportClock=setInterval(()=>{
+  if(!current())return;
+  const prior=reportDay;alignReportDay();
+  if(prior!==reportDay){if(stopOrders)stopOrders();listenOrders();}
+ },30000);
+ renderReports();
+}
+function stopReports(){
+ if(stopPaidInvoices)stopPaidInvoices();
+ clearInterval(reportClock);stopPaidInvoices=null;reportClock=null;
+ reportDay=null;reportOrders=null;reportPaid=null;reportOpen=null;reportActive=null;
 }
 
 })();

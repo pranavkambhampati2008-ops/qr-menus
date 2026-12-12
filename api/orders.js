@@ -2,9 +2,10 @@
 const crypto = require("node:crypto");
 const admin = require("../lib/firebase-admin");
 const { acceptsGuests } = require("../lib/pilot-access");
-const { targetConfig } = require("../lib/firebase-target");
+const { targetConfig, printedQrOrigin } = require("../lib/firebase-target");
 const { protectGuest, logFailure } = require("../lib/guest-controls");
 const { guestPresentation } = require("../lib/menu-presentation");
+const { projectPublicProfile } = require("../lib/public-profile");
 const RECEIPT_MS = 24 * 60 * 60 * 1000;
 
 function db() {
@@ -52,7 +53,7 @@ module.exports = async (req, res) => {
   if (req.method === "GET" && new URL(req.url || "/", "http://localhost").searchParams.has("publicConfig")) {
     res.setHeader("Content-Type", "application/javascript; charset=utf-8");
     res.setHeader("Cache-Control", "no-store");
-    try { res.status(200).end("window.FIREBASE_CONFIG = " + JSON.stringify(targetConfig()) + ";"); }
+    try { res.status(200).end("window.FIREBASE_CONFIG = " + JSON.stringify(targetConfig()) + ";window.TABLE_QR_ORIGIN = " + JSON.stringify(printedQrOrigin()) + ";"); }
     catch { res.status(503).end("window.FIREBASE_CONFIG = null;"); }
     return;
   }
@@ -71,7 +72,9 @@ module.exports = async (req, res) => {
       const [rr, tt] = await Promise.all([ref.get(), ref.collection("tables").doc(tableId).get()]);
       const r = rr.data();
       if (!acceptsGuests(r) || tt.data()?.active !== true) return json(res, 404, { error: "This table QR is unavailable." });
+      const publicProfile=projectPublicProfile(r);
       return json(res, 200, {
+        ...(publicProfile ? {publicProfile} : {}),
         name: typeof r.name === "string" ? r.name : "Restaurant",
         propertyType: typeof r.propertyType === "string" ? r.propertyType : "Restaurant",
         brandColor: /^#[0-9a-f]{6}$/i.test(r.brandColor || "") ? r.brandColor : "#c9a84c",

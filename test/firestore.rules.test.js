@@ -190,3 +190,13 @@ test("suspended and unentitled legacy venues cannot add access while owners may 
     await assertSucceeds(deleteDoc(member));
   }
 });
+
+
+test("owner profile edits allow bounded public details without changing tenant ownership",async()=>{
+  const ref=doc(ownerDb(),"restaurants/r1");
+  const publicProfile={address:"Lobby level",hours:"12:00–22:00",description:"Regional dining",logoUrl:"https://img.example.test/logo.png"};
+  await assertSucceeds(updateDoc(ref,{state:"Telangana",region:"Central",timezone:"Asia/Kolkata",publicProfile}));
+  await assertFails(updateDoc(ref,{publicProfile:{...publicProfile,internalNotes:"Do not publish"}}));
+  await assertFails(updateDoc(ref,{publicProfile:{...publicProfile,description:"A".repeat(361)}}));
+  await assertFails(getDoc(doc(guestDb(),"restaurants/r1")));
+});

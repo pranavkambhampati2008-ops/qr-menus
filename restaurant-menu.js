@@ -42,6 +42,18 @@
   if(/^#[0-9a-f]{6}$/i.test(restaurant?.brandColor||''))document.documentElement.style.setProperty('--merchant-accent',restaurant.brandColor);
   else document.documentElement.style.removeProperty('--merchant-accent');
  }
+ function applyPublicProfile(profile) {
+  const logo=$('guestLogo'); let safeLogo="";
+  try{const u=new URL(profile?.logoUrl);if(u.protocol==='https:'&&!u.username&&!u.password)safeLogo=u.href;}catch{}
+  if(safeLogo){if(logo.src!==safeLogo)logo.src=safeLogo;logo.hidden=false;}
+  else{logo.removeAttribute('src');logo.hidden=true;}
+  for(const [id,value] of Object.entries({guestDescription:profile?.description,guestAddress:profile?.address,
+   guestHours:profile?.hours?'Hours: '+profile.hours:''})){
+   const el=$(id);el.textContent=typeof value==='string'?value:'';el.hidden=!el.textContent;
+  }
+  $('guestProperty').hidden=!safeLogo&&!profile?.description&&!profile?.address&&!profile?.hours;
+ }
+ $('guestLogo').addEventListener('error',()=>{$('guestLogo').hidden=true;});
  let stopMenu=null,menuReady=false,checking=null,active=true,tableStatusTimer=null;
  function stopMenuListener(){if(stopMenu){stopMenu();stopMenu=null;}}
  function unavailable(kind){
@@ -52,7 +64,7 @@
     limited?'The menu is getting many requests. Wait a minute and try again.':
       'The menu could not connect. Refresh this page or ask restaurant staff for help.';
   if(categoryNav)categoryNav.hidden=true;
-  applyPresentation(null);
+  applyPresentation(null);applyPublicProfile(null);
   menuReady=false; stopMenuListener(); setServiceVisible(false); drawCart();
  }
  function validateTable(){
@@ -71,7 +83,7 @@
     menuReady=true;
     $('hotelName').textContent=restaurant.name;
     $('hotelMeta').textContent=restaurant.propertyType.toUpperCase();
-    applyPresentation(restaurant);
+    applyPresentation(restaurant);applyPublicProfile(restaurant.publicProfile);
     document.title=restaurant.name+' · Menu';
     setServiceVisible(true);
     drawCart();

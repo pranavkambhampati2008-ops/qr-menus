@@ -263,6 +263,17 @@ test("a bill committed before a lost response is confirmed without another write
   }finally{db.runTransaction=runTransaction;}
 });
 
+test("public restaurant details expose only the guest-facing projection", async()=>{
+  const privateValues={contactName:"Private contact",email:"private-table@example.test",phone:"Private phone"};
+  await db.doc("restaurants/r1").update({...privateValues,publicProfile:{
+    address:"Lobby level",hours:"12:00–22:00",description:"Regional dining",logoUrl:"https://img.example.test/brand.png",internalReference:"do not expose"
+  }});
+  const r=await invoke(createOrder,{action:"menu-info",restaurantId:"r1",tableId:"01"});
+  assert.equal(r.status,200);
+  assert.deepEqual(r.body.publicProfile,{address:"Lobby level",hours:"12:00–22:00",description:"Regional dining",logoUrl:"https://img.example.test/brand.png"});
+  for(const key of Object.keys(privateValues))assert.equal(r.body[key],undefined);
+});
+
 test("a guest can request a counter bill without providing a phone or WhatsApp consent", async () => {
   const created = await invoke(createOrder, orderBody("counter_only_order_0001"));
   assert.equal(created.status, 201);
