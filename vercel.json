@@ -21,7 +21,8 @@
   ],
   "git": {
     "deploymentEnabled": {
-      "work/qr-pilot-staging": false
+      "work/qr-pilot-staging": false,
+      "work/pilot-admin-corrections": false
     }
   },
   "buildCommand": "npm run build",

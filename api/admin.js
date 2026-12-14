@@ -1,5 +1,6 @@
 "use strict";
 
+const {manageVenue,profilePatch,version}=require("../lib/admin-venue");
 const admin = require("../lib/firebase-admin");
 const {statusOf:subscriptionStatusOf} = require("../lib/manual-subscriptions");
 const crypto = require("node:crypto");
@@ -128,7 +129,7 @@ async function unlockAdmin(store, token, suppliedSecret) {
 const stamp = () => admin.FieldValue.serverTimestamp();
 async function snapshotRows(query) {
   const snap = await query.get();
-  return snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+  return snap.docs.map(doc => ({ ...doc.data(), id: doc.id, version:version(doc) }));
 }
 module.exports = async (req, res) => {
   if (!["GET", "POST"].includes(req.method)) return send(res, 405, { error: "Method not allowed" });
@@ -148,14 +149,15 @@ module.exports = async (req, res) => {
     }
     const token = await requireAdmin(req, identityToken);
     if (req.method === "GET") {
-      const [restaurants, subscriptions, invoices, orders, tables, activityLogs, orderCount] = await Promise.all([
+      const [restaurants, subscriptions, invoices, orders, tables, activityLogs, orderCount, today] = await Promise.all([
         snapshotRows(store.collection("restaurants")),
         snapshotRows(store.collection("subscriptions")),
         snapshotRows(store.collection("subscriptionInvoices")),
         snapshotRows(store.collection("orders").orderBy("createdAt", "desc").limit(100)),
         store.collectionGroup("tables").get(),
         snapshotRows(store.collection("adminActivityLogs").orderBy("createdAt", "desc").limit(100)),
-        store.collection("orders").count().get()
+        store.collection("orders").count().get(),
+        store.collection("orders").where("createdAt",">=",new Date(Math.floor((Date.now()+19800000)/86400000)*86400000-19800000)).count().get()
       ]);
       const counts = { total: restaurants.length, pending: 0, active: 0, rejected: 0, suspended: 0, paused: 0, archived: 0 };
       restaurants.forEach(r => {
@@ -175,10 +177,12 @@ module.exports = async (req, res) => {
           ...counts, paidSubscriptions: paid.length,
           expiredSubscriptions: subscriptions.filter(s => ["expired", "completed", "cancelled", "suspended"].includes(subscriptionStatusOf(s))).length,
           mrr, ...metrics,totalTables:tables.size, totalQrCodes: tables.docs.filter(doc => doc.data().active === true).length,
-          totalOrders:orderCount.data().count
+          today:today.data().count,totalOrders:orderCount.data().count
         },
         restaurants: restaurants.map(r => ({
-          id: r.id, name: r.name || "Unnamed restaurant", city: r.city || "",
+          id:r.id, version:r.version, propertyType:r.propertyType||"", coverUrl:r.coverUrl||"",
+          address:r.publicProfile?.address||"", hours:r.publicProfile?.hours||"",
+          description:r.publicProfile?.description||"",logoUrl:r.publicProfile?.logoUrl||"", name: r.name || "Unnamed restaurant", city: r.city || "",
           state: r.state || "", email: r.email || "", phone: r.phone || "",
           contactName: r.contactName || "", status: r.status || "unknown",
           subscriptionStatus: r.subscriptionStatus || "inactive",
@@ -205,27 +209,23 @@ module.exports = async (req, res) => {
 
     const { action, restaurantId, reason, fields, ownershipConfirmed, confirmationName, ownerEmail } = req.body || {};
     if (action === "add-restaurant") {
-      const f=fields||{}, name=String(f.name||"").trim(), email=String(f.email||"").trim().toLowerCase();
-      if(!name||name.length>120||!isValidRestaurantEmail(email)||email.length>254) return send(res,400,{error:"A valid restaurant name and email are required."});
+      const profile=profilePatch(fields),name=profile.name;
       const ref=store.collection("restaurants").doc();
       await store.runTransaction(async tx=>{
-      tx.create(ref,{name,email,contactName:String(f.contactName||"").trim().slice(0,120),phone:String(f.phone||"").trim().slice(0,30),city:String(f.city||"").trim().slice(0,100),state:String(f.state||"").trim().slice(0,100),status:"pending",subscriptionStatus:"inactive",createdAt:stamp(),createdBy:token.email,adminUpdatedAt:stamp(),adminUpdatedBy:token.email});
+      tx.create(ref,{...profile,status:"pending",subscriptionStatus:"inactive",createdAt:stamp(),createdBy:token.email,adminUpdatedAt:stamp(),adminUpdatedBy:token.email});
       tx.create(store.collection("adminActivityLogs").doc(),{action:"restaurant-created",restaurantId:ref.id,restaurantName:name,adminEmail:token.email,createdAt:stamp()});
       });
       return send(res,201,{success:true,restaurantId:ref.id,status:"pending"});
     }
     if (typeof restaurantId !== "string" || !/^[A-Za-z0-9_-]{1,100}$/.test(restaurantId)) return send(res, 400, { error: "A valid restaurant ID is required." });
+    if(["venue-detail","save-dish"].includes(action))return send(res,200,await manageVenue(store,req.body,token,stamp));
     if (action === "edit-restaurant") {
-      const f=fields||{}, update={};
-      for(const key of ["name","contactName","email","phone","city","state"]) if(f[key]!==undefined) {
-        const value=String(f[key]||"").trim();
-        if(value.length>(key==="name"?120:key==="email"?254:120)) return send(res,400,{error:"A restaurant field exceeds its allowed length."});
-        update[key]=key==="email"?value.toLowerCase():value;
-      }
-      if(!update.name||!isValidRestaurantEmail(update.email)) return send(res,400,{error:"Restaurant name and a valid email are required."});
       const ref=store.collection("restaurants").doc(restaurantId);
       await store.runTransaction(async tx=>{
-        if(!(await tx.get(ref)).exists)throw Object.assign(new Error("Restaurant not found."),{status:404});
+        const snapshot=await tx.get(ref);
+        if(!snapshot.exists)throw Object.assign(new Error("Restaurant not found."),{status:404});
+        if(req.body.version!==version(snapshot))throw Object.assign(new Error("Record changed. Refresh and reopen the restaurant."),{status:409});
+        const update=profilePatch(fields,snapshot.data());
         tx.update(ref,{...update,updatedAt:stamp(),adminUpdatedAt:stamp(),adminUpdatedBy:token.email});
         tx.create(store.collection("adminActivityLogs").doc(),{action:"restaurant-updated",restaurantId,
           restaurantName:update.name,adminEmail:token.email,createdAt:stamp()});

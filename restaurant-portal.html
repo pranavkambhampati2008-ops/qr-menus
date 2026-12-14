@@ -144,6 +144,12 @@
           </div>
         </details>
         <div class="list-heading"><h3>Menu catalogue</h3><p class="muted">Edit dishes and mark sold-out items unavailable.</p></div>
+        <div class="menu-tools">
+          <label>Find a dish<input type="search" id="dishSearch" placeholder="Search name or description"></label>
+          <label>Category<select id="categoryFilter"><option value="">All categories</option></select></label>
+          <label>Availability<select id="stockFilter"><option value="">All items</option><option value="yes">Available</option><option value="no">Unavailable</option></select></label>
+        </div>
+        <p id="menuCount" class="muted" role="status"></p>
         <div id="menuList" class="ops-list"></div><div id="menuMsg" class="msg" role="status"></div>
       </section>
       <section class="card hidden item-editor" id="itemEditor" aria-labelledby="itemEditorTitle">

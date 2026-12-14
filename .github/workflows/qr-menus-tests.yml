@@ -7,6 +7,7 @@ on:
       - feature/super-admin-portal
       - work/production-readiness
       - work/qr-pilot-staging
+      - work/pilot-admin-corrections
   pull_request:
     branches:
       - work/functional-mvp-hardening

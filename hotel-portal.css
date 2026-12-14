@@ -271,3 +271,9 @@ p { margin-block: .45rem; }
   .record-history__controls button { flex: 1 0 auto; }
   .order-record select { width: 100%; }
 }
+
+.menu-tools{display:grid;grid-template-columns:2fr 1fr 1fr;gap:14px;padding:16px;border:1px solid var(--line);border-radius:14px;background:var(--bg)}
+.menu-tools label{min-width:0;color:var(--wine);font-weight:600}
+.menu-tools input,.menu-tools select{width:100%;min-height:44px;background:var(--panel)}
+#menuList h3{font:600 1.25rem var(--serif);border-bottom:1px solid var(--line);padding:12px 0}
+@media(max-width:680px){.menu-tools{grid-template-columns:1fr 1fr}.menu-tools label:first-child{grid-column:1/-1}}

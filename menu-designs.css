@@ -722,3 +722,6 @@ html[data-menu-design="botanical"] :is(.guest-services, .guest-receipt) { border
 .dietary-tag{display:inline-flex;align-items:center;gap:.32rem;margin:.28rem 0 0;padding:.12rem .45rem;border:1px solid var(--rule);border-radius:1rem;background:var(--surface);color:var(--ink);font-size:.78rem;font-weight:650}
 .dietary-tag::before{content:'';width:.4rem;height:.4rem;border-radius:50%;background:#437a52}
 .dietary-tag[data-dietary='non_vegetarian']::before{background:#a64f47}
+
+#guestCover:not([hidden]){display:block;width:min(100%,1024px);height:clamp(112px,32vw,260px);object-fit:cover;margin:12px auto;border-radius:16px}
+#guestCover[hidden]{display:none}

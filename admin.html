@@ -117,6 +117,7 @@
           <div class="property-tools">
             <label class="visually-hidden" for="search">Search restaurants</label>
             <input id="search" type="search" placeholder="Search name, city or email">
+            <select id="venueFilter" aria-label="Restaurant status"><option value="">All statuses</option><option value="active">Active</option><option value="pending">Pending</option><option value="paused">Paused</option><option value="suspended">Suspended</option><option value="rejected">Rejected</option><option value="removed">Archived</option></select>
             <button id="addRestaurant" type="button">Add restaurant</button>
           </div>
         </div>
@@ -274,6 +275,22 @@
   </section>
 </main>
 
+<dialog id="venuePanel" aria-labelledby="venueName">
+  <div class="editor-top"><div><div class="eyebrow">Restaurant details</div><h2 id="venueName"></h2></div>
+  <button id="closeVenue" class="secondary">Close</button></div>
+  <p id="venueSummary"></p>
+  <div class="actions"><button id="editVenue">Edit profile</button><button id="newDish">Add dish</button></div>
+  <p id="venueNotice" role="status"></p><div id="venueContent"></div>
+</dialog>
+<dialog id="dishPanel" aria-labelledby="dishHeading"><h2 id="dishHeading">Menu item</h2>
+<form id="dishForm"><div class="editor-fields">
+<label>Dish<input name="dish" maxlength="80" required></label>
+<label>Category<input name="category" maxlength="40" required></label>
+<label>Price (₹)<input name="price" type="number" min="1" max="200000" required></label>
+<label>Availability<select name="available"><option value="true">Available</option><option value="false">Unavailable</option></select></label>
+<label>Description<textarea name="description" maxlength="240"></textarea></label></div>
+<p id="dishError" role="alert"></p><div class="actions"><button id="dishSave">Save dish</button><button type="button" class="secondary" id="dishCancel">Cancel</button></div>
+</form></dialog>
 <dialog id="restaurantEditor" aria-labelledby="restaurantEditorTitle">
   <div class="editor-top">
     <div><div class="eyebrow">Property account</div><h2 id="restaurantEditorTitle">Add restaurant</h2></div>
@@ -282,12 +299,18 @@
   <p id="restaurantEditorHint" class="muted"></p>
   <form id="restaurantEditorForm">
     <div class="editor-fields">
-      <label>Restaurant name <input name="name" maxlength="100" required autofocus></label>
-      <label>Business email <input name="email" type="email" maxlength="180" required></label>
-      <label>Contact person <input name="contactName" maxlength="100"></label>
+      <label>Restaurant name <input name="name" maxlength="120" required autofocus></label>
+      <label>Business email <input name="email" type="email" maxlength="254" required></label>
+      <label>Contact person <input name="contactName" maxlength="120"></label>
       <label>Phone <input name="phone" type="tel" maxlength="60"></label>
-      <label>City / locality <input name="city" maxlength="100"></label>
-      <label>State <input name="state" maxlength="100"></label>
+      <label>City / locality <input name="city" maxlength="120"></label>
+      <label>State <input name="state" maxlength="120"></label>
+      <label>Property category<input name="propertyType" maxlength="60"></label>
+      <label>Opening hours<input name="hours" maxlength="160"></label>
+      <label>Address<input name="address" maxlength="240"></label>
+      <label>Guest introduction<input name="description" maxlength="360"></label>
+      <label>Logo link<input name="logoUrl" maxlength="1024" placeholder="https://…"></label>
+      <label>Cover link<input name="coverUrl" type="url" maxlength="1024" placeholder="https://…"></label>
     </div>
     <div id="restaurantEditorError" class="msg" role="alert"></div>
     <div class="actions editor-actions"><button id="saveRestaurantEditor" type="submit">Add pending application</button><button id="cancelRestaurantEditor" class="secondary" type="button">Cancel</button></div>

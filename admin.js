@@ -36,6 +36,11 @@ function clearAdminWorkspace() {
   adminSession = "";
   adminDeadline = 0;
   clearTimeout(adminTimer);
+  for(const id of ["venuePanel","dishPanel"])if($(id).open)$(id).close();
+  $("venueContent").replaceChildren();
+  $("venueName").textContent=$("venueSummary").textContent=$("venueNotice").textContent="";
+  $("dishForm").reset();
+  $("search").value=$("venueFilter").value="";
   latestData = undefined;
   managementData = undefined;
   ["stats", "restaurantRows", "subscriptionRows", "planCatalogRows", "managedSubscriptionRows", "invoiceRows", "qrRows", "orderRows", "activityRows"].forEach(id => $(id).replaceChildren());
@@ -207,7 +212,7 @@ function api(method = "GET", body) {
 }
 function date(value) {
   if (!value) return "—";
-  const parsed = value.seconds ? new Date(value.seconds * 1000) : new Date(value);
+  const parsed = (value.seconds??value._seconds)!=null ? new Date((value.seconds??value._seconds) * 1000) : new Date(value);
   return Number.isNaN(parsed.getTime()) ? "—" :
     parsed.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
 }
@@ -258,7 +263,7 @@ function renderStats(stats) {
     ["Suspended", stats.suspended], ["Archived", stats.archived], ["Active subscriptions", stats.paidSubscriptions],
     ["Registered tables", stats.totalTables], ["Active QR codes", stats.totalQrCodes], ["Recorded orders", stats.totalOrders],
     ["Renewals in 7 days",stats.upcomingRenewals],["Overdue subscriptions",stats.overdueSubscriptions],
-    ["Estimated MRR", money(stats.mrr)], ["Paid subscriptions this month (IST)",money(stats.monthSubscriptionRevenueRupees)],
+    ["Inactive",stats.total-stats.active],["Orders today (IST)",stats.today], ["Paid subscriptions this month (IST)",money(stats.monthSubscriptionRevenueRupees)],
     ["Recorded revenue to date", money(stats.recordedRevenueRupees)]
   ];
   $("stats").innerHTML = "";
@@ -273,10 +278,11 @@ function renderStats(stats) {
     $("stats").append(box);
   });
 }
+$("venueFilter").onchange=()=>{if(latestData)renderRestaurants()};
 function renderRestaurants() {
   const query = $("search").value.trim().toLowerCase();
   const rows = latestData.restaurants.filter(restaurant =>
-    [restaurant.name, restaurant.city, restaurant.state, restaurant.email,
+    (!$("venueFilter").value||restaurant.status===$("venueFilter").value)&&[restaurant.id,restaurant.name, restaurant.city, restaurant.state, restaurant.email,
       restaurant.contactName, restaurant.status].join(" ").toLowerCase().includes(query)
   );
   $("restaurantRows").innerHTML = "";
@@ -298,6 +304,7 @@ function renderRestaurants() {
       button.onclick = () => performAction(restaurant, action);
       actions.append(button);
     };
+    addAction("Details","details","secondary");
     addAction("Edit", "edit", "secondary");
     if (restaurant.status !== "removed") addAction("Archive", "remove", "danger");
     else addAction("Restore to suspended", "restore", "secondary");
@@ -315,15 +322,83 @@ function renderRestaurants() {
     actionsCell.append(actions);
     $("restaurantRows").append(tr);
   });
-  if (!rows.length) emptyRow($("restaurantRows"), query ? "No restaurants match this search." : "No restaurant accounts yet.");
+  if (!rows.length) emptyRow($("restaurantRows"), query || $("venueFilter").value ? "No restaurants match this search." : "No restaurant accounts yet.");
+}
+let selectedVenue,selectedDish,detailEpoch=0;
+$("closeVenue").onclick=()=>$("venuePanel").close();
+$("venuePanel").onclose=()=>{++detailEpoch;selectedVenue=null;$("venueContent").replaceChildren()};
+$("editVenue").onclick=()=>{const r=selectedVenue;$("venuePanel").close();openRestaurantEditor(r)};
+$("newDish").onclick=()=>editDish();
+function editDish(dish){
+  selectedDish=dish;
+  const f=$("dishForm").elements;
+  f.dish.value=dish?.name||""; f.category.value=dish?.category||"";
+  f.price.value=dish?.price||""; f.description.value=dish?.description||"";
+  f.available.value=String(dish?.available!==false);
+  msg("dishError","");$("dishPanel").showModal();
+}
+$("dishCancel").onclick=()=>$("dishPanel").close();
+$("dishPanel").oncancel=e=>{if($("dishSave").disabled)e.preventDefault()};
+$("dishPanel").onclose=()=>{selectedDish=null;$("dishForm").reset()};
+$("dishForm").onsubmit=async e=>{
+  e.preventDefault();
+  const f=e.target.elements, venue=selectedVenue, epoch=detailEpoch;
+  $("dishSave").disabled=$("dishCancel").disabled=true;
+  try{
+    await api("POST",{action:"save-dish",restaurantId:venue.id,itemId:selectedDish?.id,version:selectedDish?.version,
+      fields:{name:f.dish.value,category:f.category.value,price:Number(f.price.value),
+        description:f.description.value,available:f.available.value==="true"}});
+    if(epoch!==detailEpoch||!adminSession)return;
+    $("dishPanel").close();await openVenue(venue);
+  }catch(err){if(epoch===detailEpoch)msg("dishError",err.message)}
+  finally{$("dishSave").disabled=$("dishCancel").disabled=false}
+};
+async function openVenue(r){
+  const epoch=++detailEpoch,root=$("venueContent");
+  selectedVenue=r;root.replaceChildren();msg("venueName",r.name);
+  msg("venueSummary",[r.status,r.propertyType,r.address||r.city,r.hours,r.email,r.phone].filter(Boolean).join(" · "));
+  $("newDish").disabled=r.status==="removed";
+  if(!$("venuePanel").open)$("venuePanel").showModal();
+  msg("venueNotice","Loading restaurant…");
+  try{
+    const d=await api("POST",{action:"venue-detail",restaurantId:r.id});
+    if(epoch!==detailEpoch||!adminSession)return;
+    msg("venueNotice",d.menu.length+" dishes · "+d.tables.length+" tables · "+d.staff.length+" team members");
+    function section(title,rows,format,action){
+      const block=document.createElement("details"),heading=document.createElement("summary");
+      heading.textContent=title+" ("+rows.length+")";block.append(heading);root.append(block);
+      block.open=rows===d.menu;
+      if(!rows.length)block.append("No records yet.");
+      for(const row of rows){
+        const line=document.createElement("div");line.className="venueLine";
+        line.append(document.createTextNode(format(row)));
+        if(action){const b=document.createElement("button");b.className="secondary";
+          b.textContent=action[0](row);b.onclick=()=>action[1](row,b);line.append(b)}
+        block.append(line);
+      }
+    }
+    section("Menu",d.menu,x=>[x.category,x.name,money(x.price),x.available?"Available":"Unavailable"].join(" · "),
+      r.status==="removed"?null:[()=>"Edit",editDish]);
+    section("Tables",d.tables,t=>"Table "+t.tableNumber+" · "+(t.active?"Active":"Inactive"),
+      [t=>t.active?"Deactivate":"Activate",async(t,b)=>{
+        if(!confirm("Change access for table "+t.tableNumber+" at "+r.name+"?"))return;
+        b.disabled=true;
+        try{await managementApi({action:"set-qr-active",restaurantId:r.id,tableId:t.id,active:!t.active});
+          if(epoch===detailEpoch&&adminSession){await openVenue(r);await loadDashboard()}}
+        catch(e){if(epoch===detailEpoch)msg("venueNotice",e.message)}finally{b.disabled=false}
+      }]);
+    section("Staff",d.staff,m=>[m.displayName||m.email||m.id,m.role].join(" · "));
+    section("Latest 20 orders",d.orders,o=>[date(o.createdAt),o.id,o.status,money(o.total)].join(" · "));
+    section("Latest 30 admin actions",d.activity,a=>date(a.createdAt)+" · "+a.action);
+  }catch(e){if(epoch===detailEpoch)msg("venueNotice",e.message)}
 }
 const restaurantEditor = $("restaurantEditor");
 const restaurantEditorForm = $("restaurantEditorForm");
-const restaurantFieldNames = ["name", "email", "contactName", "phone", "city", "state"];
-let editingRestaurantId;
+const restaurantFieldNames = ["name", "email", "contactName", "phone", "city", "state","propertyType","hours","address","description","logoUrl","coverUrl"];
+let editingRestaurantId,editingVersion;
 function openRestaurantEditor(restaurant) {
   restaurantEditorForm.reset();
-  editingRestaurantId = restaurant?.id;
+  editingRestaurantId = restaurant?.id; editingVersion=restaurant?.version;
   msg("restaurantEditorError", "");
   $("restaurantEditorTitle").textContent = restaurant ? "Edit restaurant" : "Add restaurant";
   $("restaurantEditorHint").textContent = restaurant
@@ -342,7 +417,7 @@ restaurantEditorForm.addEventListener("submit", async event => {
   const fields = Object.fromEntries(restaurantFieldNames.map(key => [key, restaurantEditorForm.elements.namedItem(key).value.trim()]));
   if (!fields.name || !fields.email) { msg("restaurantEditorError", "Enter a restaurant name and business email."); return; }
   const editing = editingRestaurantId;
-  const action = editing ? { action: "edit-restaurant", restaurantId: editing, fields } : { action: "add-restaurant", fields };
+  const action = editing ? { action: "edit-restaurant", restaurantId: editing, version:editingVersion, fields } : { action: "add-restaurant", fields };
   const editorButtons = [$("saveRestaurantEditor"), $("cancelRestaurantEditor"), $("closeRestaurantEditor")];
   editorButtons.forEach(button => { button.disabled = true; });
   msg("restaurantEditorError", "");
@@ -356,6 +431,7 @@ restaurantEditorForm.addEventListener("submit", async event => {
   finally { editorButtons.forEach(button => { button.disabled = false; }); }
 });
 async function performAction(restaurant, action) {
+  if(action==="details")return openVenue(restaurant);
   if (action === "edit") {
     openRestaurantEditor(restaurant);
     return;

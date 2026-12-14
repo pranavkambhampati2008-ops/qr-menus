@@ -209,6 +209,8 @@ function resetWorkspace(account){
  workspaceUid=account?.uid??null;
  stopWorkspaceListeners();
  user=account;restaurantId=null;restaurant=null;editingId=null;items=[];registeredTables=[];
+ $('categoryFilter').replaceChildren(new Option("All categories",""));
+ $('stockFilter').value=$('dishSearch').value=$('menuCount').textContent="";
  currentSubscriptionStatus='not_started';currentPlanId=null;++itemEditorEpoch;$('itemPhoto').value='';$('logoPhoto').value='';$('saveItem').disabled=false;
  $('retryWorkspace')?.remove();
  $('appView').classList.add('hidden');$('authView').classList.remove('hidden');
@@ -308,7 +310,20 @@ if(designInput&&saveDesign){
  });
 }
 function listenItems(){stopItems=watchWorkspace(db.collection('restaurants').doc(restaurantId).collection('menuItems'),s=>{items=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(a.category||'').localeCompare(b.category||'')||(a.name||'').localeCompare(b.name||''));$('itemCount').textContent=items.length;$('availableCount').textContent=items.filter(x=>x.available!==false).length;renderItems();},e=>setMsg('menuMsg',e.message));}
-function renderItems(){const root=$('menuList');root.innerHTML='';if(!items.length){root.textContent='No menu items yet. Add the first dish to start building your menu.';return;}const groups=Object.create(null);items.forEach(x=>(groups[x.category||'Other']??=[]).push(x));Object.entries(groups).forEach(([cat,list])=>{const h=document.createElement('h3');h.textContent=cat;h.style.color='var(--gold)';root.appendChild(h);list.forEach(x=>{const row=document.createElement('div');row.className='item';const left=document.createElement('div');const title=document.createElement('strong');title.textContent=x.name;const desc=document.createElement('div');desc.className='muted';desc.textContent=x.description||'';const meta=document.createElement('div');meta.className='muted';meta.textContent='₹'+Number(x.price).toLocaleString('en-IN')+' · '+(x.available===false?'Unavailable':'Available');left.append(title,desc,meta);const actions=document.createElement('div');actions.className='actions';const edit=document.createElement('button');edit.className='secondary';edit.textContent='Edit';edit.onclick=()=>openEditor(x);const toggle=document.createElement('button');toggle.className='secondary';toggle.textContent=x.available===false?'Make available':'Mark unavailable';toggle.onclick=async()=>{try{await db.collection('restaurants').doc(restaurantId).collection('menuItems').doc(x.id).update({available:x.available===false,updatedAt:firebase.firestore.FieldValue.serverTimestamp()});setMsg('menuMsg','Availability updated.');}catch(e){setMsg('menuMsg','Could not update availability: '+e.message);}};const del=document.createElement('button');del.className='danger';del.textContent='Delete';del.onclick=async()=>{const current=workspaceGuard(),target=restaurantId;if(!current()||!confirm('Delete '+x.name+' from the menu?'))return;try{
+for(const id of ['dishSearch','categoryFilter','stockFilter'])$(id).oninput=renderItems;
+function renderItems(){
+ const root=$('menuList'),select=$('categoryFilter'),previous=select.value;
+ const categories=[...new Set(items.map(x=>x.category||'Other'))].sort();
+ select.replaceChildren(new Option('All categories',''),...categories.map(c=>new Option(c,c)));
+ if(categories.includes(previous))select.value=previous;
+ const q=$('dishSearch').value.trim().toLowerCase(),stock=$('stockFilter').value;
+ const visible=items.filter(x=>(!select.value||select.value===(x.category||'Other'))&&
+   (!stock||(x.available===false?'no':'yes')===stock)&&
+   [x.name,x.description,x.category].join(' ').toLowerCase().includes(q));
+ $('menuCount').textContent=visible.length+' of '+items.length+' dishes · '+categories.length+' categories';
+ root.replaceChildren();
+ if(!visible.length){root.textContent=items.length?'No matching dishes. Adjust the filters.':'No menu items yet. Add the first dish to start building your menu.';return;}
+ const groups=Object.create(null);visible.forEach(x=>(groups[x.category||'Other']??=[]).push(x));Object.entries(groups).forEach(([cat,list])=>{const h=document.createElement('h3');h.textContent=cat;h.style.color='var(--gold)';root.appendChild(h);list.forEach(x=>{const row=document.createElement('div');row.className='item';const left=document.createElement('div');const title=document.createElement('strong');title.textContent=x.name;const desc=document.createElement('div');desc.className='muted';desc.textContent=x.description||'';const meta=document.createElement('div');meta.className='muted';meta.textContent='₹'+Number(x.price).toLocaleString('en-IN')+' · '+(x.available===false?'Unavailable':'Available');left.append(title,desc,meta);const actions=document.createElement('div');actions.className='actions';const edit=document.createElement('button');edit.className='secondary';edit.textContent='Edit';edit.onclick=()=>openEditor(x);const toggle=document.createElement('button');toggle.className='secondary';toggle.textContent=x.available===false?'Make available':'Mark unavailable';toggle.onclick=async()=>{try{await db.collection('restaurants').doc(restaurantId).collection('menuItems').doc(x.id).update({available:x.available===false,updatedAt:firebase.firestore.FieldValue.serverTimestamp()});setMsg('menuMsg','Availability updated.');}catch(e){setMsg('menuMsg','Could not update availability: '+e.message);}};const del=document.createElement('button');del.className='danger';del.textContent='Delete';del.onclick=async()=>{const current=workspaceGuard(),target=restaurantId;if(!current()||!confirm('Delete '+x.name+' from the menu?'))return;try{
  if(ownPhoto(x.imageUrl,'dish-'+x.id))await photoApi({action:'photo-remove',purpose:'menu',itemId:x.id},current);
  if(!current())return;
  await db.collection('restaurants').doc(target).collection('menuItems').doc(x.id).delete();

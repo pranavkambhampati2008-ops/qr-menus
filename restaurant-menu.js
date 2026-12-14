@@ -47,6 +47,16 @@
   else document.documentElement.style.removeProperty('--merchant-accent');
  }
  function applyPublicProfile(profile) {
+  const cover=$('guestCover');
+  cover.hidden=true;
+  try{
+    const url=new URL(profile?.coverUrl);
+    if(url.protocol==="https:"&&!url.username&&!url.password){
+      cover.onerror=()=>{cover.hidden=true};
+      if(cover.src!==url.href)cover.src=url.href;
+      cover.hidden=cover.complete&&!cover.naturalWidth;
+    }else cover.removeAttribute('src');
+  }catch{cover.removeAttribute('src')}
   const logo=$('guestLogo'); let safeLogo="";
   try{
    if(profile?.logoUrl){

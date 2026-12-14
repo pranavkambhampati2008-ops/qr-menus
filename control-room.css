@@ -256,3 +256,15 @@ dialog::backdrop { background: rgb(14 24 18 / 64%); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation: none !important; transition: none !important; }
 }
+
+.property-tools{flex-wrap:wrap}
+#venuePanel,#dishPanel,#restaurantEditor{width:min(740px,94vw);max-height:90dvh;overflow:auto;padding:clamp(16px,3vw,32px);color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:18px}
+#venuePanel::backdrop,#dishPanel::backdrop{background:rgb(20 29 24 / .58)}
+#venueContent details{padding:14px 0;border-top:1px solid var(--line)}
+#venueContent summary{font-weight:650;color:var(--success);cursor:pointer;padding:6px 0}
+.venueLine{display:flex;justify-content:space-between;align-items:center;gap:12px;overflow-wrap:anywhere;padding:12px;border-radius:8px}
+.venueLine:nth-child(even){background:var(--canvas)}
+#venueSummary,#venueName{overflow-wrap:anywhere}
+#venueNotice{color:var(--brass-text);font-weight:600}
+#dishError{color:var(--danger)}
+@media(max-width:640px){.property-tools>*{min-width:0;flex:1 1 100%}.venueLine{flex-wrap:wrap}.editor-fields{grid-template-columns:1fr}}
