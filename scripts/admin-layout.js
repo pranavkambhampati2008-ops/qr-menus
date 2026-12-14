@@ -15,7 +15,7 @@ async function check(browser,width){
   if(["/admin.html","/admin.js","/control-room.css","/vendor/qrcode.min.js"].includes(u.pathname))
     return route.fulfill({path:path.join(__dirname,"..",u.pathname.slice(1))});
   if(u.pathname==="/api/orders")return route.fulfill({contentType:"application/javascript",body:
-    'window.FIREBASE_CONFIG={};const account={uid:"fixture",email:'+JSON.stringify(ADMIN_EMAIL)+',emailVerified:true,getIdToken:async()=>"fixture"};const auth={currentUser:account,onAuthStateChanged:cb=>queueMicrotask(()=>cb(account))};window.firebase={initializeApp(){},auth:()=>auth};firebase.auth.GoogleAuthProvider=class{setCustomParameters(){}};'});
+    'window.FIREBASE_CONFIG={};const account={uid:"fixture",email:'+JSON.stringify(ADMIN_EMAIL)+',emailVerified:true,getIdToken:async()=>"fixture"};const auth={currentUser:account,onAuthStateChanged:cb=>queueMicrotask(()=>cb(account))};window.firebase={initializeApp(){return this;},auth:()=>auth};firebase.auth.GoogleAuthProvider=class{setCustomParameters(){}};'});
   const body=req.postDataJSON()||{};
   const ok=json=>route.fulfill({json});
   if(body.action==="pin-status")return ok({configured:true});

@@ -70,7 +70,7 @@ async function testAdminInterface(browser, origin) {
    async signOut(){this.currentUser=null;callbacks.forEach(fn=>fn(null));}};
   function authProvider(){return auth;}
   authProvider.GoogleAuthProvider=class{setCustomParameters(){}};
-  window.firebase={auth:authProvider,initializeApp(){}};
+  window.firebase={auth:authProvider,initializeApp(){return this;}};
  },ADMIN_EMAIL);
  let issued=0,expired=false,revoked=false,activeToken,managementSeen=false;
  const observed=[];let festivalFixture,manualFixture,received;
