@@ -38,7 +38,7 @@ async function fixture(){
  const authFn=()=>auth;Object.assign(authFn,{Auth:{Persistence:{LOCAL:'LOCAL',SESSION:'SESSION'}},GoogleAuthProvider});
  const firestore=()=>({collection:ref});firestore.FieldValue={serverTimestamp:()=>0};firestore.FieldPath={documentId:()=>"id"};
  vm.runInNewContext(source,{document:{addEventListener(){},getElementById:id=>nodes.get(id),createElement:()=>newElement(),head:newElement(),querySelectorAll:()=>[]},
-  firebase:{initializeApp(){},auth:authFn,firestore},window:{addEventListener(){},removeEventListener(){},TableReachRecordHistory:{pager:()=>({reset(){},async more(){},dispose(){}})},FIREBASE_CONFIG:{apiKey:'fixture'}},fetch:async()=>({ok:true,json:async()=>({plans:[]})}),
+  firebase:{initializeApp(config,name){assert.equal(name,'restaurant-console');return {auth:authFn,firestore};},auth:authFn,firestore},window:{addEventListener(){},removeEventListener(){},TableReachRecordHistory:{pager:()=>({reset(){},async more(){},dispose(){}})},FIREBASE_CONFIG:{apiKey:'fixture'}},fetch:async()=>({ok:true,json:async()=>({plans:[]})}),
   location:{origin:'http://localhost',replace:x=>events.push(['location',x])},Option:function(){},AbortController,setTimeout,clearTimeout,setInterval:()=>1,clearInterval(){},console});
  await next();
  const user=(uid,email,tenant,role,provider)=>{const account={uid,email,emailVerified:true,providerData:[{providerId:provider}],
@@ -68,7 +68,32 @@ test('admin uses a separate Firebase session from restaurant management',()=>{
  const admin=fs.readFileSync(path.join(base,'admin.js'),'utf8');
  assert.match(admin,/firebase\.initializeApp\(window\.FIREBASE_CONFIG, "platform-admin"\)/);
  assert.match(admin,/auth = adminApp\.auth\(\)/);
- assert.match(source,/firebase\.initializeApp\(window\.FIREBASE_CONFIG\)/);
+ assert.match(source,/firebase\.initializeApp\(window\.FIREBASE_CONFIG,"restaurant-console"\)/);
+});
+test('a missing workspace keeps its session and can retry after membership is restored',async()=>{
+ const f=await fixture(),user=f.user('pending','pending@example.test',null,null,'google.com');
+ f.emit(user);await next();
+ assert.equal(f.n('authView').dataset.sessionState,'signed-in');
+ assert.match(f.n('authMsg').textContent,/Signed in as/);
+ f.user('pending','pending@example.test','Recovered Restaurant','owner','google.com');
+ f.n('retryWorkspace').onclick();await next();
+ assert.equal(f.n('welcome').textContent,'Recovered Restaurant');
+ assert.equal(f.n('appView').classList.contains('hidden'),false);
+});
+test('staff and invitation observers never sign out an unrelated restaurant session',async()=>{
+ const callbacks=[],auth={onAuthStateChanged(fn){callbacks.push(fn);},signOut(){throw Error('automatic sign-out');}};
+ const firebase={initializeApp(config,name){assert.equal(name,'restaurant-console');return {auth:()=>auth,firestore:()=>({})};}};
+ const nodes={},document={getElementById:id=>nodes[id]??={classList:{add(){},remove(){}},replaceChildren(){},append(){}},createElement:()=>({})};
+ const context={window:{FIREBASE_CONFIG:{apiKey:'test'}},document,firebase,location:{search:'?invite=test&email=invited@example.test'},URLSearchParams,clearInterval,console};
+ vm.runInNewContext(fs.readFileSync(path.join(base,'staff-join.js'),'utf8'),context);
+ const user={uid:'owner',email:'owner@example.test',getIdTokenResult:async()=>({claims:{}})};
+ auth.currentUser=user;await callbacks[0](user);
+ assert.match(nodes.message.textContent,/another account/);
+ const staff=fs.readFileSync(path.join(base,'staff.html'),'utf8').split('<script>').find(x=>x.includes('deskEpoch')).split('</script>')[0];
+ vm.runInNewContext(staff,context);
+ await callbacks[1](user);
+ assert.match(nodes.error.textContent,/session is still active/);
+ assert.equal(nodes.desk.hidden,true);
 });
 const collision={code:'auth/account-exists-with-different-credential',email:'owner@example.test',credential:{providerId:'google.com',signInMethod:'google.com'}};
 test('Google signs in an existing manager through the same UID workspace and persistence',async()=>{

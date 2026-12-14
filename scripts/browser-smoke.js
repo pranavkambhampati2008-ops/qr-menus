@@ -43,8 +43,8 @@ const server=http.createServer(async(req,res)=>{
       const originalFirebaseInit = firebase.initializeApp.bind(firebase);
       firebase.initializeApp = (...args) => {
         const app = originalFirebaseInit(...args);
-        if (typeof firebase.auth === "function") firebase.auth().useEmulator(${JSON.stringify("http://"+auth)}, {disableWarnings:true});
-        firebase.firestore().useEmulator(${JSON.stringify(host)}, ${Number(port)});
+        if (typeof firebase.auth === "function") app.auth().useEmulator(${JSON.stringify("http://"+auth)}, {disableWarnings:true});
+        app.firestore().useEmulator(${JSON.stringify(host)}, ${Number(port)});
         return app;
       };`);
   }else res.end(await fs.readFile(path.join(artifact,url.pathname.slice(1))));
@@ -353,7 +353,7 @@ async function run(){
   }
   await page.locator("#closedOrderSection summary").click();
   await page.locator("#closedOrders .order").filter({hasText:"Table 01"}).getByText("Served · unpaid",{exact:true}).waitFor();
-  await page.evaluate(()=>firebase.firestore().waitForPendingWrites());
+  await page.evaluate(()=>firebase.app("restaurant-console").firestore().waitForPendingWrites());
   assert.equal((await orders.docs[0].ref.get()).data().status,"completed");
   await page.getByRole("button",{name:"Confirm payment & issue final bill"}).waitFor();
   page.once("dialog",d=>d.accept());
@@ -435,7 +435,7 @@ async function run(){
   await page.getByRole("heading",{name:"Linden Court",exact:true}).waitFor();
   await page.locator("#logout").click();
   await page.getByText("Signed out.",{exact:true}).waitFor();
-  await page.waitForFunction(()=>!firebase.auth().currentUser);
+  await page.waitForFunction(()=>!firebase.app("restaurant-console").auth().currentUser);
   await page.reload();
   await page.locator('#authView[data-session-state="signed-out"]').waitFor({state:"visible"});
   assert.equal(await page.locator("#appView").isVisible(),false);
@@ -446,8 +446,8 @@ async function run(){
   await page.locator("#loginPassword").fill("emulator-only-password3");
   await page.locator("#login").click();
   await page.locator("#retryWorkspace").waitFor();
-  await page.getByText(/You are still signed in, but your restaurant workspace could not load/).waitFor();
-  assert.equal(await page.evaluate(()=>firebase.auth().currentUser.email),"recovery@qrmenus.example");
+  await page.getByText(/has no linked restaurant workspace/).waitFor();
+  assert.equal(await page.evaluate(()=>firebase.app("restaurant-console").auth().currentUser.email),"recovery@qrmenus.example");
   assert.equal(await page.locator("#appView").isVisible(),false);
   const recoveryVenue=db.collection("restaurants").doc("recovery");
   await recoveryVenue.set({name:"Recovery House",ownerUid:second.uid,status:"pending",subscriptionStatus:"inactive"});
@@ -467,7 +467,7 @@ async function run(){
   console.log("PASS workspace session: signup persistence, explicit logout clears tenant state, missing workspace preserves login, retry recovers, second tenant survives reload.");
   async function manageTables(body){
    return page.evaluate(async body=>{
-    const token=await firebase.auth().currentUser.getIdToken();
+    const token=await firebase.app("restaurant-console").auth().currentUser.getIdToken();
     const response=await fetch("/api/tables",{method:"POST",headers:{
      "Content-Type":"application/json","Authorization":"Bearer "+token
     },body:JSON.stringify(body)});

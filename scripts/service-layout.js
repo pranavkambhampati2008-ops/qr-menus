@@ -22,7 +22,7 @@ function fixture(){
  }
  const firestore=()=>({collection:ref,runTransaction:async fn=>fn({get:r=>r.get(),update:(r,data)=>{window.lastChange=[r.path,data.category]}})});
  firestore.FieldValue={serverTimestamp:()=>0};firestore.FieldPath={documentId:()=>"id"};
- window.firebase={initializeApp(){},auth:Object.assign(()=>auth,{Auth:{Persistence:{LOCAL:"LOCAL",SESSION:"SESSION"}}}),firestore};
+ window.firebase={initializeApp(){return this;},app(){return this;},auth:Object.assign(()=>auth,{Auth:{Persistence:{LOCAL:"LOCAL",SESSION:"SESSION"}}}),firestore};
 }
 async function check(browser,width){
  const page=await browser.newPage({viewport:{width,height:844},serviceWorkers:"block"});

@@ -3,7 +3,7 @@ const $=id=>document.getElementById(id);let auth,db,user,restaurantId,restaurant
 const setMsg=(id,msg)=>$(id).textContent=msg;
 const menuDesigns=new Set(['signature','botanical','noir']);
 if(!window.FIREBASE_CONFIG||String(window.FIREBASE_CONFIG.apiKey).startsWith('REPLACE')){setMsg('authMsg','Firebase Web App configuration is missing. Add it to firebase-config.js before using signup.');return;}
-try { firebase.initializeApp(window.FIREBASE_CONFIG); auth=firebase.auth(); db=firebase.firestore(); }
+try { const app=firebase.initializeApp(window.FIREBASE_CONFIG,"restaurant-console"); auth=app.auth(); db=app.firestore(); }
 catch { setMsg('authMsg','Could not initialise sign-in. Reload the page to try again.'); return; }
 let workspaceEpoch=0, workspaceUid=null, enrolment=null, signingOut=false, persistenceLimited=false,itemEditorEpoch=0;
 let googleReady=false, googleSigningIn=false, passwordSigningIn=false, pendingGoogle=null, googleLinking=false;
@@ -289,10 +289,8 @@ async function restoreWorkspace(account,force=false){
   switchUid=account.uid;
   syncGoogleButton();
   if(e.code==='workspace/unlinked'){
-   setMsg('authMsg',(account.email||'This account')+' has no linked restaurant workspace. Enter your original restaurant email and password above, choose another Google account, or open your team invitation.');
-   return null;
-  }
-  setMsg('authMsg','You are still signed in, but your restaurant workspace could not load: '+e.message+
+   setMsg('authMsg','Signed in as '+(account.email||'a restaurant user')+'. This account has no linked restaurant workspace. Use your original restaurant login or open your team invitation.');
+  }else setMsg('authMsg','You are still signed in, but your restaurant workspace could not load: '+e.message+
    (hasProvider(account,'password')?' If signup was interrupted, open Create account to finish it.':''));
   const retry=document.createElement('button');retry.id='retryWorkspace';retry.type='button';retry.textContent='Retry workspace loading';
   retry.onclick=()=>{retry.disabled=true;void restoreWorkspace(account,true);};
