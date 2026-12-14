@@ -1,8 +1,7 @@
 "use strict";
 const fs = require("node:fs");
 const path = require("node:path");
-const { targetConfig } = require("../lib/firebase-target");
-const { sandboxBillingEnabled } = require("../lib/manual-subscriptions");
+const { targetConfig, sandboxBillingEnabled } = require("../lib/firebase-target");
 const crypto = require("node:crypto");
 const { execFileSync } = require("node:child_process");
 const ROOT = path.resolve(__dirname, "..");
