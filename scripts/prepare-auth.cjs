@@ -15,10 +15,6 @@ try{check();}catch(error){
   const jwks=createRequire(require.resolve("jwks-rsa"));
   const input=jwks.resolve("jose");
   const dir=path.dirname(require.resolve("jwks-rsa"));
-  const utils=path.join(dir,"utils.js");
-  const source=fs.readFileSync(utils,"utf8");
-  const patched=source.replace(/require\(['"]jose['"]\)/g,'require("./jose-compat.cjs")');
-  if(source===patched)throw Error("Unexpected jwks-rsa source layout");
   const stage=fs.mkdtempSync(path.join(root,".jose-build-"));
   try{
     const output=path.join(stage,"index.js");
@@ -26,7 +22,14 @@ try{check();}catch(error){
       "esbuild",input,"--bundle","--format=cjs","--platform=node","--target=node24","--outfile="+output],
       {cwd:root,stdio:"inherit"});
     fs.renameSync(output,path.join(dir,"jose-compat.cjs"));
-    fs.writeFileSync(utils,patched);
+    for(const file of fs.readdirSync(dir,{recursive:true})){
+      if(!file.endsWith(".js"))continue;
+      const src=path.join(dir,file);
+      const source=fs.readFileSync(src,"utf8");
+      const relative=path.relative(path.dirname(src),path.join(dir,"jose-compat.cjs")).split(path.sep).join("/");
+      const patched=source.replace(/require\(['"]jose['"]\)/g,'require("./'+relative+'")');
+      if(source!==patched)fs.writeFileSync(src,patched);
+    }
   }finally{if(fs.existsSync(stage))fs.rmSync(stage,{recursive:true,force:true})}
   check();
 }
