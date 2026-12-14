@@ -14,18 +14,19 @@ try{check();}catch(error){
   if(!String(error.stderr).includes("ERR_REQUIRE_ESM")||!String(error.stderr).includes("jose"))throw error;
   const jwks=createRequire(require.resolve("jwks-rsa"));
   const input=jwks.resolve("jose");
-  const target=path.resolve(path.dirname(require.resolve("jwks-rsa")),"..","node_modules","jose");
-  if(!target.endsWith(path.join("jwks-rsa","node_modules","jose"))||fs.existsSync(target))
-    throw Error("Unexpected jwks-rsa layout");
+  const dir=path.dirname(require.resolve("jwks-rsa"));
+  const utils=path.join(dir,"utils.js");
+  const source=fs.readFileSync(utils,"utf8");
+  const patched=source.replace(/require\(['"]jose['"]\)/g,'require("./jose-compat.cjs")');
+  if(source===patched)throw Error("Unexpected jwks-rsa source layout");
   const stage=fs.mkdtempSync(path.join(root,".jose-build-"));
   try{
     const output=path.join(stage,"index.js");
     execFileSync("npm",["exec","--yes","--ignore-scripts","--package=esbuild@0.25.12","--",
       "esbuild",input,"--bundle","--format=cjs","--platform=node","--target=node24","--outfile="+output],
       {cwd:root,stdio:"inherit"});
-    fs.writeFileSync(path.join(stage,"package.json"),JSON.stringify({name:"jose",private:true,type:"commonjs",main:"index.js"}));
-    fs.mkdirSync(path.dirname(target),{recursive:true});
-    fs.renameSync(stage,target);
+    fs.renameSync(output,path.join(dir,"jose-compat.cjs"));
+    fs.writeFileSync(utils,patched);
   }finally{if(fs.existsSync(stage))fs.rmSync(stage,{recursive:true,force:true})}
   check();
 }

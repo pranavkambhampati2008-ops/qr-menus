@@ -11,6 +11,18 @@ const { readVenueReport } = require("../lib/venue-reports");
 const {changeMedia,serveMedia}=require("../lib/venue-media");
 const RECEIPT_MS = 24 * 60 * 60 * 1000;
 
+let checkedRuntime = false;
+function checkProductionRuntime() {
+  if (checkedRuntime || process.env.VERCEL_ENV !== "production") return;
+  checkedRuntime = true;
+  try {
+    db();
+    admin.getAuth();
+    console.info("firebase_runtime_ready");
+  } catch (error) {
+    console.error("firebase_runtime_failed", error.code === "ERR_REQUIRE_ESM" ? "module" : "initialization");
+  }
+}
 function db() {
   if (!admin.getApps().length) {
     if (process.env.FIRESTORE_EMULATOR_HOST) {
@@ -61,6 +73,7 @@ module.exports = async (req, res) => {
     }
   }
   if (req.method === "GET" && new URL(req.url || "/", "http://localhost").searchParams.has("publicConfig")) {
+    checkProductionRuntime();
     res.setHeader("Content-Type", "application/javascript; charset=utf-8");
     res.setHeader("Cache-Control", "no-store");
     try { res.status(200).end("window.FIREBASE_CONFIG = " + JSON.stringify(targetConfig()) + ";window.TABLE_QR_ORIGIN = " + JSON.stringify(printedQrOrigin()) + ";"); }
