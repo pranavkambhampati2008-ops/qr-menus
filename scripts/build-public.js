@@ -36,3 +36,5 @@ if(require.main===module){
   buildPublic();
 }
 module.exports={outputDir,publicFiles};
+
+if(require.main===module&&process.env.VERCEL_ENV==="production")execFileSync(process.execPath,[path.join(__dirname,"hosting-check.cjs")],{stdio:"inherit"});
