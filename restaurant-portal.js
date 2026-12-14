@@ -139,10 +139,7 @@ $('signup').onclick=async()=>{
    if(!current())return;
   }
   const ready=await restoreWorkspace(account,true);
-  if(ready&&!account.emailVerified){
-   try{await account.sendEmailVerification();if(ready())setMsg('verifyMsg','Verification email sent. Check your inbox.');}
-   catch{if(ready())setMsg('verifyMsg','Could not send the verification email yet. Use Resend when you are ready.');}
-  }
+  if(ready&&ready()&&!account.emailVerified)await verifySignIn(true);
  }catch(e){
   if((!attempt||enrolment===attempt)&&(!account||auth.currentUser?.uid===account.uid)){
    setMsg('authMsg',e.message);
@@ -160,19 +157,58 @@ $('resetPassword').onclick=async()=>{
  catch(e){if(e.code!=='auth/user-not-found'){setMsg('authMsg','Could not request a reset. Please try again.');return;}}
  setMsg('authMsg','If this email is registered, check your inbox for a reset link.');
 };
-function showVerification(u){$('verifyPanel').classList.toggle('hidden',!u||u.emailVerified);}
-$('resendVerification').onclick=async()=>{
- const button=$('resendVerification');button.disabled=true;
- try{if(user&&!user.emailVerified)await user.sendEmailVerification();setMsg('verifyMsg','Check your inbox for the verification link.');}
- catch{setMsg('verifyMsg','Could not send another verification email. Wait and try again.');}
- finally{button.disabled=false;}
-};
-$('refreshVerification').onclick=async()=>{
- try{if(!user)return;await user.reload();await user.getIdToken(true);showVerification(user);
-  setMsg('verifyMsg',user.emailVerified?'Email verified. Your restaurant still needs administrator approval.':'Verification is not complete yet. Open the link from your inbox.');
-  showGoogleLink(user,$('accountRole').textContent.toLowerCase());}
- catch{setMsg('verifyMsg','Could not check verification. Please try again.');}
-};
+function showVerification(u){
+ $('verifyPanel').classList.toggle('hidden',!u||u.emailVerified);
+ setMsg('verifyAddress',u?.email||'');
+ setMsg('loginAddress',u?.email||'');
+}
+let verificationBusy=false, lastVerification=null;
+async function verifySignIn(send,quiet=false){
+ const account=user,current=workspaceGuard(),button=$('resendVerification'),check=$('refreshVerification');
+ if(!account||!current()||verificationBusy)return;
+ verificationBusy=true;button.disabled=check.disabled=true;
+ try{
+  if(!quiet)setMsg('verifyMsg','Checking your sign-in email…');
+  await account.reload();
+  if(!current())return;
+  showVerification(account);setMsg('userLabel',account.email||'');
+  if(account.emailVerified){
+   await account.getIdToken(true);
+   if(!current())return;
+   showGoogleLink(account,$('accountRole').textContent.toLowerCase());
+   setMsg('verifyMsg','Sign-in email verified.'+(restaurant.status==='pending'?' Administrator approval is still pending.':''));
+   return;
+  }
+  if(!send){
+   if(!quiet)setMsg('verifyMsg','Still unverified. Open the most recent link sent to '+account.email+' and check again.');
+   return;
+  }
+  if(!account.email)throw Error('Missing sign-in address');
+  if(lastVerification?.uid===account.uid&&Date.now()-lastVerification.at<60000){
+   setMsg('verifyMsg','A request was already accepted for '+account.email+'. Wait one minute before resending.');return;
+  }
+  const address=account.email;
+  await account.sendEmailVerification();
+  if(!current())return;
+  lastVerification={uid:account.uid,at:Date.now()};
+  setMsg('verifyMsg','Firebase accepted the verification request for '+address+'. Check Inbox and Spam, then open the newest link.');
+ }catch(e){
+  if(!current()||quiet)return;
+  const reasons={
+   'auth/too-many-requests':'Firebase has temporarily limited requests. Wait before trying again.',
+   'auth/network-request-failed':'Connection failed. Check your internet and try again.',
+   'auth/quota-exceeded':'The Firebase email quota is exhausted. Contact TableReach support.',
+   'auth/user-token-expired':'Sign out and sign back in to refresh your session.',
+   'auth/invalid-user-token':'Sign out and sign back in to refresh your session.',
+   'auth/operation-not-allowed':'This verification method is disabled. Contact TableReach support.'
+  };
+  const code=/^auth\/[a-z-]+$/.test(e.code)?e.code:'';
+  setMsg('verifyMsg',reasons[code]||('Could not complete verification'+(code?' ('+code+')':'')+'. Try again or contact TableReach support.'));
+ }finally{verificationBusy=false;button.disabled=check.disabled=false;}
+}
+$('resendVerification').onclick=()=>verifySignIn(true);
+$('refreshVerification').onclick=()=>verifySignIn(false);
+window.addEventListener('focus',()=>{if(user&&!user.emailVerified&&restaurantId)void verifySignIn(false,true);});
 $('login').onclick=async()=>{
  const button=$('login');
  if(enrolment||signingOut||googleSigningIn||passwordSigningIn||$('signup').disabled)return;
@@ -238,13 +274,13 @@ function resetWorkspace(account){
  $('authView').dataset.sessionState=account?'signed-in':signingOut?'signing-out':'signed-out';
  $('logout').classList.toggle('hidden',!account);$('itemEditor').classList.add('hidden');$('verifyPanel').classList.add('hidden');
  $('googleLinkPanel').hidden=true;setMsg('googleLinkStatus','');syncGoogleButton();
- for(const id of ['profileLine','verifyMsg','menuList','menuMsg','itemMsg','qrMsg','qrGrid','tableRegistry','ordersList','menuLink','planOptions','subscriptionInvoices'])setMsg(id,'');
+ for(const id of ['profileLine','verifyMsg','verifyAddress','loginAddress','businessEmailMsg','menuList','menuMsg','itemMsg','qrMsg','qrGrid','tableRegistry','ordersList','menuLink','planOptions','subscriptionInvoices'])setMsg(id,'');
  for(const id of ['editRestaurantName','editContactName','businessEmail','editPhone','editCity','editPropertyType','editState','editRegion','editTimezone','publicAddress','publicHours','publicLogo','publicDescription','itemName','itemCategory','itemPrice','itemDietary','itemDescription','itemImage','tableEnd'])$(id).value='';
  for(const id of ['itemCount','availableCount','orderCount','tableCount'])setMsg(id,'0');
  setMsg('welcome','Your restaurant');setMsg('accountRole','');setMsg('subscriptionStatus','Loading…');
  setMsg('subscriptionNote','Loading your subscription and billing status…');
  $('menuStatus').value='pending';$('menuStatus').disabled=true;$('brandColor').value='#c9a84c';
- $('tableStart').value='1';$('generateQrs').disabled=false;$('saveProfile').disabled=false;
+ $('tableStart').value='1';$('generateQrs').disabled=false;$('saveProfile').disabled=false;$('saveBusinessEmail').disabled=false;
  if($('menuDesign')){$('menuDesign').value='signature';$('menuDesign').disabled=false;}
  if($('saveMenuDesign'))$('saveMenuDesign').disabled=true;
  if($('menuDesignMessage'))setMsg('menuDesignMessage','');
@@ -290,7 +326,7 @@ async function restoreWorkspace(account,force=false){
   switchUid=account.uid;
   syncGoogleButton();
   if(e.code==='workspace/unlinked'){
-   setMsg('authMsg','Signed in as '+(account.email||'a restaurant user')+'. This account has no linked restaurant workspace. Use your original restaurant login or open your team invitation.');
+   setMsg('authMsg','Signed in as '+(account.email||'a restaurant user')+'. This account has no linked restaurant workspace. '+(account.emailVerified?'Your sign-in email is already verified. ':'')+'Use your original restaurant login or open your team invitation.');
   }else setMsg('authMsg','You are still signed in, but your restaurant workspace could not load: '+e.message+
    (hasProvider(account,'password')?' If signup was interrupted, open Create account to finish it.':''));
   const retry=document.createElement('button');retry.id='retryWorkspace';retry.type='button';retry.textContent='Retry workspace loading';
@@ -299,7 +335,8 @@ async function restoreWorkspace(account,force=false){
   return null;
  }
 }
-function renderProfile(){$('welcome').textContent=restaurant.name;$('profileLine').textContent=[restaurant.propertyType,restaurant.city,restaurant.email,restaurant.status==='pending'?'APPROVAL PENDING · NOT PUBLICLY VISIBLE':null].filter(Boolean).join(' · ');$('editRestaurantName').value=restaurant.name||'';$('editContactName').value=restaurant.contactName||'';$('businessEmail').value=restaurant.email||'';$('editPhone').value=restaurant.phone||'';$('editCity').value=restaurant.city||'';
+function renderProfileLine(){$('profileLine').textContent=[restaurant.propertyType,restaurant.city,restaurant.email,restaurant.status==='pending'?'APPROVAL PENDING · NOT PUBLICLY VISIBLE':null].filter(Boolean).join(' · ');}
+function renderProfile(){renderProfileLine();$('welcome').textContent=restaurant.name;$('editRestaurantName').value=restaurant.name||'';$('editContactName').value=restaurant.contactName||'';$('businessEmail').value=restaurant.email||'';$('editPhone').value=restaurant.phone||'';$('editCity').value=restaurant.city||'';
  for(const [id,value] of Object.entries({editState:restaurant.state,editRegion:restaurant.region,editTimezone:restaurant.timezone||'Asia/Kolkata',
   publicAddress:restaurant.publicProfile?.address,publicHours:restaurant.publicProfile?.hours,publicLogo:restaurant.publicProfile?.logoUrl,
   publicDescription:restaurant.publicProfile?.description}))$(id).value=value||'';
@@ -433,13 +470,38 @@ $('saveItem').onclick=async()=>{
  }catch(e){if(current())setMsg('itemMsg',saved?'Menu item saved, but its photo did not change. '+e.message:e.message);}
  finally{if(current())button.disabled=false;}
 };
+function receiptAddress(){
+ const value=$('businessEmail').value.trim();
+ if(value.length>254||!/^\S+@[^\s@]+\.[^\s@]+$/.test(value)||value.split('@').length!==2||/[,;<>]/.test(value))throw Error('Enter one valid business email for paid bill receipts.');
+ return value;
+}
+$('businessEmail').oninput=()=>setMsg('businessEmailMsg','');
+$('saveBusinessEmail').onclick=async()=>{
+ const current=workspaceGuard(),target=restaurantId,button=$('saveBusinessEmail'),profile=$('saveProfile');
+ if(!current()||profile.disabled||button.disabled)return;
+ button.disabled=profile.disabled=true;
+ try{
+  const email=receiptAddress();
+  setMsg('businessEmailMsg','Saving receipt address…');
+  const ref=db.collection('restaurants').doc(target);
+  await ref.update({email,updatedAt:firebase.firestore.FieldValue.serverTimestamp()});
+  if(!current())return;
+  const saved=await ref.get({source:'server'});
+  if(!current())return;
+  if(saved.data()?.email!==email)throw Error('Could not confirm the new address. Reload and check the saved email.');
+  restaurant.email=email;renderProfileLine();
+  setMsg('businessEmailMsg','Saved '+email+' for future receipts. Your sign-in is unchanged.');
+ }catch(e){
+  if(current())setMsg('businessEmailMsg',e.code==='permission-denied'?'Permission denied. Check the owner or manager account and restaurant approval status.':e.message);
+ }finally{if(current())button.disabled=profile.disabled=false;}
+};
 $('saveProfile').onclick=async()=>{
  const current=workspaceGuard(), target=restaurantId, button=$('saveProfile'),
   photo=$('logoPhoto'),file=photo.files?.[0],prior=restaurant?.publicProfile?.logoUrl||'';
  if(!current())return;
- button.disabled=true;let saved=false;
+ button.disabled=true;setMsg('businessEmailMsg','');let saved=false;
  try{
-  const name=$('editRestaurantName').value.trim(),contactName=$('editContactName').value.trim(),businessEmail=$('businessEmail').value.trim(),phone=$('editPhone').value.trim(),city=$('editCity').value.trim(),propertyType=$('editPropertyType').value.trim();
+  const name=$('editRestaurantName').value.trim(),contactName=$('editContactName').value.trim(),businessEmail=receiptAddress(),phone=$('editPhone').value.trim(),city=$('editCity').value.trim(),propertyType=$('editPropertyType').value.trim();
   if(!name||!contactName||!city)throw Error('Restaurant name, contact person and city are required.');
   if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(businessEmail))throw Error('Enter a valid business email for paid bill receipts.');
   const state=$('editState').value.trim(),region=$('editRegion').value.trim(),timezone=$('editTimezone').value.trim()||'Asia/Kolkata';

@@ -7,6 +7,7 @@
   <meta name="robots" content="noindex,nofollow">
   <title>TableReach · Property Console</title>
   <link rel="stylesheet" href="/hotel-portal.css?v=3">
+<script src="/monitor.js" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to workspace</a>
@@ -44,13 +45,13 @@
           <div class="wide auth-actions"><button id="login" type="button">Sign in to console</button><button type="button" class="secondary" id="resetPassword">Reset password</button></div>
           <div class="wide">
             <button id="loginGoogle" type="button" class="secondary" aria-describedby="googleLoginHint" disabled>Continue with Google</button>
-            <p class="muted" id="googleLoginHint">Use the Google account linked to your existing restaurant. If you signed up with a password, verify your email before using Google. Open any team invitation first.</p>
+            <p class="muted" id="googleLoginHint">Use the same account you registered with. If you used a password, sign in with it first. For team access, open your invitation.</p>
           </div>
         </div>
         <div id="signupFields" class="grid auth-fields hidden">
           <label class="wide">Restaurant or hotel name<input id="restaurantName" autocomplete="organization" placeholder="e.g. The Grand Oak"></label>
           <label>Contact person<input id="contactName" autocomplete="name" placeholder="Your name"></label>
-          <label>Business email<input id="signupEmail" type="email" autocomplete="email" placeholder="you@hotel.com"></label>
+          <label>Sign-in email (also used for receipts initially)<input id="signupEmail" type="email" autocomplete="email" placeholder="you@hotel.com"></label>
           <label>Phone<input id="phone" type="tel" autocomplete="tel" placeholder="+91…"></label>
           <label>City<input id="city" autocomplete="address-level2" placeholder="Hyderabad"></label>
           <label class="wide">Property type<select id="propertyType"><option>Independent restaurant</option><option>Hotel restaurant</option><option>2-star hotel</option><option>3-star hotel</option><option>4-star hotel</option><option>5-star hotel</option><option>Luxury resort</option></select></label>
@@ -88,8 +89,8 @@
             <h1 id="welcome">Your restaurant</h1>
             <p id="profileLine" class="muted profile-line"></p>
             <div class="hidden verification" id="verifyPanel">
-              <p class="muted">Verify your email before your restaurant can be approved.</p>
-              <div class="actions"><button class="secondary" id="resendVerification" type="button">Resend verification email</button><button class="secondary" id="refreshVerification" type="button">I verified my email</button></div>
+              <p class="muted">Verify your sign-in email <strong id="verifyAddress"></strong>. Check Spam or Junk for a message from QR Menus. Changing your receipt address does not change your login.</p>
+              <div class="actions"><button class="secondary" id="resendVerification" type="button">Resend verification email</button><button class="secondary" id="refreshVerification" type="button">Check verification status</button></div>
             </div>
             <p id="verifyMsg" class="msg" role="status"></p>
             <div id="googleLinkPanel" hidden>
@@ -131,7 +132,10 @@
           <div class="grid settings-fields">
             <label>Restaurant display name<input id="editRestaurantName" maxlength="120"></label>
             <label>Contact person<input id="editContactName" maxlength="80"></label>
-            <label>Business email for paid bill receipts<input id="businessEmail" type="email" placeholder="billing@restaurant.com"></label>
+            <div class="wide"><label>Business email for paid bill receipts<input id="businessEmail" type="email" maxlength="254" autocomplete="off" placeholder="billing@restaurant.com"></label>
+              <p class="muted">For future receipts only. Your sign-in email remains <strong id="loginAddress"></strong>.</p>
+              <button type="button" class="secondary" id="saveBusinessEmail">Save business email</button>
+              <p class="msg" id="businessEmailMsg" role="status"></p></div>
             <label>Business phone<input id="editPhone" type="tel" maxlength="20" placeholder="+91…"></label>
             <label>City / locality<input id="editCity" maxlength="80"></label>
             <label>State / union territory<input id="editState" maxlength="50"></label>

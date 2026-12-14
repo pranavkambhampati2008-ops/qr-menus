@@ -28,10 +28,11 @@ async function fixture(){
   async createUserWithEmailAndPassword(){events.push('create');throw Error('Unexpected owner enrolment');}};
  const snapshot=data=>({exists:Boolean(data),data:()=>data});
  function ref(p){return {doc:n=>ref(p+'/'+n),collection:n=>ref(p+'/'+n),where:()=>ref(p),orderBy:()=>ref(p),limit:()=>ref(p),onSnapshot:()=>()=>{},
+  update:async data=>{events.push(['update',p,data]);actors.get(auth.currentUser.uid).email=data.email;},
   get:async()=>{events.push(['read',p]);const [collection,id,child,uid]=p.split('/');const actor=actors.get(auth.currentUser?.uid);if(!actor?.tenant)return snapshot(null);
    if(collection==='userProfiles'&&id===auth.currentUser.uid)return snapshot({restaurantId:actor.tenant});
    if(collection==='restaurants'&&id===actor.tenant&&child==='members'&&uid===auth.currentUser.uid)return snapshot({role:actor.role});
-   if(collection==='restaurants'&&id===actor.tenant)return snapshot({name:id,status:'active'});
+   if(collection==='restaurants'&&id===actor.tenant)return snapshot({name:id,status:'active',email:actor.email});
    return snapshot(null);
   }};}
  class GoogleAuthProvider{setCustomParameters(x){this.options=x;}static credentialFromError(error){return error.credential;}}
@@ -125,4 +126,28 @@ test('collision credential cannot connect to another tenant account and a blocke
  assert(!f.events.some(x=>x[0]==='linked'));await f.n('logout').onclick();
  f.setPopup(async()=>{throw {code:'auth/popup-blocked'};});await f.n('loginGoogle').onclick();assert.match(f.n('authMsg').textContent,/blocked/);
  assert.equal(f.n('login').disabled,false);
+});
+
+test('save receipt address independently and confirm server value without changing login',async()=>{
+ const f=await fixture(),u=f.user('owner','login@example.test','Cafe','owner','password');
+ f.emit(u);await next();
+ f.n('businessEmail').value='invalid';await f.n('saveBusinessEmail').onclick();
+ assert.equal(f.events.some(x=>x[0]==='update'),false);
+ f.n('businessEmail').value='bills@example.test';await f.n('saveBusinessEmail').onclick();
+ const [,path,data]=f.events.find(x=>x[0]==='update');
+ assert.equal(path,'restaurants/Cafe');assert.deepEqual(Object.keys(data),['email','updatedAt']);
+ assert.equal(data.email,'bills@example.test');assert.equal(u.email,'login@example.test');
+ assert.match(f.n('businessEmailMsg').textContent,/Saved bills/);
+});
+test('verification reloads first, handles throttling and never sends to the billing field',async()=>{
+ const f=await fixture(),u=f.user('owner','login@example.test','Cafe','owner','password');
+ let sent=0;u.emailVerified=false;u.reload=async()=>{};u.getIdToken=async()=>{};
+ u.sendEmailVerification=async()=>{throw {code:'auth/too-many-requests'}};
+ f.emit(u);await next();f.n('businessEmail').value='bills@example.test';
+ await f.n('resendVerification').onclick();assert.match(f.n('verifyMsg').textContent,/limited/);
+ u.sendEmailVerification=async()=>{sent++};
+ await f.n('resendVerification').onclick();assert.match(f.n('verifyMsg').textContent,/login@example.test/);
+ await f.n('resendVerification').onclick();assert.equal(sent,1);
+ u.reload=async()=>{u.emailVerified=true};await f.n('resendVerification').onclick();
+ assert.equal(sent,1);assert.equal(f.n('verifyPanel').classList.contains('hidden'),true);
 });
