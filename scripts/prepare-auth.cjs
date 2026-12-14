@@ -17,12 +17,10 @@ try{check();}catch(error){
   const target=path.resolve(path.dirname(require.resolve("jwks-rsa")),"..","node_modules","jose");
   if(!target.endsWith(path.join("jwks-rsa","node_modules","jose"))||fs.existsSync(target))
     throw Error("Unexpected jwks-rsa layout");
-  const npm=process.env.npm_execpath;
-  if(!npm)throw Error("Run with npm ci");
   const stage=fs.mkdtempSync(path.join(root,".jose-build-"));
   try{
     const output=path.join(stage,"index.js");
-    execFileSync(process.execPath,[npm,"exec","--yes","--ignore-scripts","--package=esbuild@0.25.12","--",
+    execFileSync("npm",["exec","--yes","--ignore-scripts","--package=esbuild@0.25.12","--",
       "esbuild",input,"--bundle","--format=cjs","--platform=node","--target=node24","--outfile="+output],
       {cwd:root,stdio:"inherit"});
     fs.writeFileSync(path.join(stage,"package.json"),JSON.stringify({name:"jose",private:true,type:"commonjs",main:"index.js"}));
