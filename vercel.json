@@ -1,5 +1,5 @@
 {
-  "installCommand": "npm ci --no-audit --no-fund",
+  "installCommand": "npm ci --no-audit --no-fund && node scripts/prepare-auth.cjs",
   "headers": [
     {
       "source": "/(.*)",
