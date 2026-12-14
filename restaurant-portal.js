@@ -472,15 +472,28 @@ function listenTables(){
   renderTableRegistry();
  },e=>{reportActive=null;renderReports();setMsg('qrMsg','Table registry unavailable: '+e.message);},{includeMetadataChanges:true});
 }
+function guestBlockers(venue,now=Date.now()){
+ const issues=[];
+ if(venue?.status!=='active')issues.push(venue?.status==='paused'?'publish the paused menu':'ask Super Admin to review restaurant status');
+ if(!venue?.ownerVerifiedAt?.toMillis)issues.push('verify the owner email and confirm ownership in Super Admin');
+ if(venue?.subscriptionStatus!=='active'||(venue.billingMode==='manual'&&!(venue.subscriptionStartsAt?.toMillis?.()<=now&&venue.subscriptionAccessUntil?.toMillis?.()>now)))issues.push('activate the restaurant subscription');
+ return issues;
+}
 function renderTableRegistry(){
  const root=$('tableRegistry');if(!root)return;root.innerHTML='';
  if(!registeredTables.length){root.textContent='No tables registered yet.';return;}
+ const issues=guestBlockers(restaurant);
+ if(issues.length){
+  const note=document.createElement('p');note.setAttribute('role','status');
+  note.textContent='Guest scans are unavailable for this restaurant. Before printing, '+issues.join(', ')+'. Existing QR links stay the same. Refresh after approval.';
+  root.append(note);
+ }
  registeredTables.forEach(t=>{
   const row=document.createElement('div');row.className='ops-row';
   const info=document.createElement('div'),name=document.createElement('strong'),meta=document.createElement('small');
   name.textContent='Table '+String(t.tableNumber||t.id).padStart(2,'0');
   if(typeof t.displayLabel==='string'&&t.displayLabel)name.textContent+=' · '+t.displayLabel;
-  meta.textContent=(t.active?'Active · QR remains permanent':'Deactivated · QR remains registered');
+  meta.textContent=t.active?(issues.length?'Registered · Guest access unavailable':'Active · QR remains permanent'):'Deactivated · QR remains registered';
   info.append(name,meta);
   const actions=document.createElement('div');actions.className='actions';
   const toggle=document.createElement('button');toggle.className='secondary';toggle.textContent=t.active?'Deactivate':'Reactivate';
@@ -893,6 +906,7 @@ function istDay(now=Date.now()){
  const start=Date.UTC(local.getUTCFullYear(),local.getUTCMonth(),local.getUTCDate())-istOffset;
  return {start,end:start+reportDayLength};
 }
+let dailyReceipts=[];
 function renderReports(){
  setMsg('shiftRequests',String(reportOpen??'—'));
  setMsg('shiftPaid',reportPaid==null?'—':reportInr.format(reportPaid));
@@ -911,6 +925,16 @@ function renderReports(){
   const result=document.createElement('b');result.textContent=String(value??'—');
   row.append(title,result);root.appendChild(row);
  }
+ if(reportPaid!==null&&dailyReceipts.length){
+  const current=workspaceGuard(),group=document.createElement('div'),heading=document.createElement('h3');
+  heading.textContent='Paid receipts today';group.append(heading);
+  for(const invoice of dailyReceipts){
+   const card=document.createElement('article'),title=document.createElement('strong');
+   title.textContent=invoice.invoiceNumber+' · Table '+invoice.tableId+' · '+reportInr.format(invoice.total);
+   card.append(title);window.addPaidReceiptActions?.(card,invoice,current);group.append(card);
+  }
+  root.append(group);
+ }
 }
 function alignReportDay(){
  const day=istDay();if(reportDay?.start===day.start)return;
@@ -928,6 +952,8 @@ function alignReportDay(){
    }
    total+=row.total;
   }
+  dailyReceipts=snapshot.docs.map(doc=>doc.data()).filter(i=>i.paymentStatus==='paid'&&i.currency==='INR')
+   .sort((a,b)=>(b.settledAt?.toMillis?.()||0)-(a.settledAt?.toMillis?.()||0));
   reportPaid=total;renderReports();
  },()=>{if(reportDay===day){reportPaid=null;renderReports();}},{includeMetadataChanges:true});
  renderReports();
@@ -977,7 +1003,7 @@ function stopReports(){
  if(stopPaidInvoices)stopPaidInvoices();
  clearInterval(reportClock);clearTimeout(orderReportTimer);orderReportRequest?.abort();
  stopPaidInvoices=reportClock=orderReportTimer=orderReportRequest=null;reportStartAt=0;reportDirty=false;
- reportDay=null;reportOrders=null;reportPaid=null;reportOpen=null;reportActive=null;
+ dailyReceipts=[];reportDay=null;reportOrders=null;reportPaid=null;reportOpen=null;reportActive=null;
 }
 
 })();

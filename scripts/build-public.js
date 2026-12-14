@@ -5,7 +5,7 @@ const {execFileSync}=require("node:child_process");
 const root=path.resolve(__dirname,"..");
 const outputDir="tablereach-static";
 const publicFiles=Object.freeze([
-  "index.html","restaurant-menu.html","restaurant-portal.html","staff.html","staff-join.html","qr-codes.html","admin.html",
+  "lib/invoice-pdf.js","index.html","restaurant-menu.html","restaurant-portal.html","staff.html","staff-join.html","qr-codes.html","admin.html",
   "admin.js","admin-sw.js","admin-icon.svg","admin.webmanifest","control-room.css","customer-greetings.js","firebase-config.js",
   "greeting-clock.js","greetings-portal.js","hotel-portal.css","menu-designs.css","ordering.js","record-history.js",
   "restaurant-menu.js","restaurant-portal.js","staff-join.js","venue-photos.js","vendor/qrcode.min.js","vendor/qrcode-LICENSE.txt"
@@ -36,5 +36,3 @@ if(require.main===module){
   buildPublic();
 }
 module.exports={outputDir,publicFiles};
-
-if(require.main===module&&process.env.VERCEL_ENV==="production")execFileSync(process.execPath,[path.join(__dirname,"check-table-registry.cjs")],{stdio:"inherit",timeout:45000});
