@@ -43,7 +43,7 @@ function clearAdminWorkspace() {
   $("search").value=$("venueFilter").value="";
   latestData = undefined;
   managementData = undefined;
-  ["stats","recentVenues","statusChart", "restaurantRows", "subscriptionRows", "planCatalogRows", "managedSubscriptionRows", "invoiceRows", "qrRows", "orderRows", "activityRows"].forEach(id => $(id).replaceChildren());
+  ["stats","moreStats","syncTime","recentVenues","statusChart", "restaurantRows", "subscriptionRows", "planCatalogRows", "managedSubscriptionRows", "invoiceRows", "qrRows", "orderRows", "activityRows"].forEach(id => $(id).replaceChildren());
   if ($("restaurantEditor").open) $("restaurantEditor").close();
   $("restaurantEditorForm").reset();
   clearFestivalWorkspace();
@@ -273,24 +273,27 @@ function renderStats(stats) {
     btn.onclick=()=>openVenue(r);recent.append(btn);
   }
   const items = [
-    ["Restaurants", stats.total], ["Active", stats.active],
-    ["Pending approval", stats.pending], ["Rejected", stats.rejected],
-    ["Suspended", stats.suspended], ["Archived", stats.archived], ["Active subscriptions", stats.paidSubscriptions],
-    ["Registered tables", stats.totalTables], ["Active QR codes", stats.totalQrCodes], ["Recorded orders", stats.totalOrders],
-    ["Renewals in 7 days",stats.upcomingRenewals],["Overdue subscriptions",stats.overdueSubscriptions],
-    ["Inactive",stats.total-stats.active],["Orders today (IST)",stats.today], ["Paid subscriptions this month (IST)",money(stats.monthSubscriptionRevenueRupees)],
-    ["Recorded revenue to date", money(stats.recordedRevenueRupees)]
+    ["Restaurants",stats.total],["Active",stats.active],["Pending approval",stats.pending],
+    ["Orders today (IST)",stats.today],["Total orders",stats.totalOrders],
+    ["Inactive",stats.total-stats.active],["Rejected",stats.rejected],["Suspended",stats.suspended],
+    ["Archived",stats.archived],["Active subscriptions",stats.paidSubscriptions],
+    ["Registered tables",stats.totalTables],["Active QR codes",stats.totalQrCodes],
+    ["Renewals in 7 days",stats.upcomingRenewals],["Overdue subscriptions",stats.overdueSubscriptions]
   ];
-  $("stats").innerHTML = "";
-  items.forEach(([label, value]) => {
+  if(stats.recordedRevenueRupees>0)items.push(
+    ["Paid subscriptions this month (IST)",money(stats.monthSubscriptionRevenueRupees)],
+    ["Recorded revenue to date",money(stats.recordedRevenueRupees)]);
+  msg("syncTime","Updated "+new Date().toLocaleTimeString("en-IN",{hour:"2-digit",minute:"2-digit",timeZone:"Asia/Kolkata"})+" IST");
+  $("stats").replaceChildren();$("moreStats").replaceChildren();
+  items.forEach(([label, value],index) => {
     const box = document.createElement("div");
     box.className = "stat";
     const number = document.createElement("b");
-    number.textContent = value ?? 0;
+    number.textContent = value==null||Number.isNaN(value)?"—":value.toLocaleString("en-IN");
     const caption = document.createElement("span");
     caption.textContent = label;
     box.append(number, caption);
-    $("stats").append(box);
+    $(index<5?"stats":"moreStats").append(box);
   });
 }
 $("venueFilter").onchange=()=>{if(latestData)renderRestaurants()};
@@ -334,7 +337,14 @@ function renderRestaurants() {
     if (["paused", "suspended"].includes(restaurant.status)&&restaurant.ownerAssigned) addAction("Reactivate", "reactivate", "good");
     if (["pending","suspended"].includes(restaurant.status)&&!restaurant.ownerAssigned) addAction("Assign first owner","assign-owner","secondary");
     if (restaurant.status!=="removed"&&restaurant.ownerAssigned) addAction("Require owner sign-in","reset-owner-access","secondary");
-    actionsCell.append(actions);
+    const primary=document.createElement("div");
+    primary.className="actions";
+    primary.append(actions.children[0],actions.children[1]);
+    const more=document.createElement("details"),toggle=document.createElement("summary");
+    toggle.textContent="Account actions";
+    more.append(toggle,actions);
+    actionsCell.append(primary,more);
+    [...tr.cells].forEach((td,i)=>td.dataset.label=["Restaurant","Location","Contact","Status","Plan","Registered","Actions"][i]);
     $("restaurantRows").append(tr);
   });
   if (!rows.length) emptyRow($("restaurantRows"), query || $("venueFilter").value ? "No restaurants match this search." : "No restaurant accounts yet.");

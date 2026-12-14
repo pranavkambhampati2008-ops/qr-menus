@@ -99,6 +99,8 @@ module.exports = async (req, res) => {
       const r = rr.data();
       if (!acceptsGuests(r) || tt.data()?.active !== true) return json(res, 404, { error: "This table QR is unavailable." });
       const publicProfile=projectPublicProfile(r,restaurantId);
+      const label=tt.data()?.displayLabel;
+      const tableLabel=typeof label==="string"&&label.length<=60&&!/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/.test(label)?label.trim():"";
       let greeting;
       if (req.body.includeGreeting === true) {
         try { greeting=await guestGreeting(store,ref,r); }
@@ -107,6 +109,7 @@ module.exports = async (req, res) => {
       return json(res, 200, {
         ...(greeting !== undefined ? {greeting} : {}),
         ...(publicProfile ? {publicProfile} : {}),
+        ...(tableLabel?{tableLabel}:{}),
         name: typeof r.name === "string" ? r.name : "Restaurant",
         propertyType: typeof r.propertyType === "string" ? r.propertyType : "Restaurant",
         brandColor: /^#[0-9a-f]{6}$/i.test(r.brandColor || "") ? r.brandColor : "#c9a84c",

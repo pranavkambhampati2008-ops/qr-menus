@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#171d1b">
   <title>TableReach · Platform Administration</title>
   <link rel="manifest" href="/admin.webmanifest">
-  <link rel="stylesheet" href="/control-room.css?v=1">
+  <link rel="stylesheet" href="/control-room.css?v=3">
 </head>
 <body>
 <a class="skip-link" href="#main">Skip to content</a>
@@ -86,7 +86,7 @@
       <div class="nav-links">
         <a href="#overview" aria-current="location"><span>00</span> Overview</a>
         <a href="#insights"><span>00B</span> Analytics &amp; staff</a>
-        <a href="#properties"><span>01</span> Properties</a>
+        <a href="#properties"><span>01</span> Restaurants</a>
         <a href="#subscriptionSnapshot"><span>02</span> Subscription snapshot</a>
         <a href="#subscriptions"><span>03</span> Plans &amp; subscriptions</a>
         <a href="#manualBilling"><span>03B</span> Manual billing</a>
@@ -101,28 +101,21 @@
     <div class="dashboard-content">
       <div id="overview" class="dashboard-hero">
         <div>
-          <div class="eyebrow">Administrative workspace / 00</div>
-          <h1 id="dashboardTitle">Command centre</h1>
-          <p>Manage properties, subscriptions and table service across your portfolio.</p>
+          <div class="eyebrow">Platform overview</div>
+          <h1 id="dashboardTitle">Restaurant portfolio</h1>
+          <p>Review new applications and monitor service across restaurants.</p>
         </div>
-        <button id="refresh" class="secondary" type="button">Refresh data</button>
+        <div class="heroTools"><a href="#properties">Manage restaurants ↓</a><button id="refresh" class="secondary" type="button">Refresh data</button></div>
       </div>
       <section class="overview-statistics" aria-labelledby="overviewStatsTitle">
-        <div class="section-heading"><h2 id="overviewStatsTitle">Platform overview</h2><span class="section-aside">Latest available records</span></div>
+        <div class="section-heading"><h2 id="overviewStatsTitle">At a glance</h2><span class="section-aside" id="syncTime"></span></div>
         <div id="stats" class="stats" aria-live="polite"></div>
+        <details class="moreStats"><summary>Accounts, subscriptions and receipts</summary><div class="stats" id="moreStats"></div></details>
       </section>
 
-      <section class="panel" id="insights" aria-label="Portfolio insights">
-        <div class="portfolioSplit">
-          <div><div class="eyebrow">Analytics</div><h2>Restaurant status</h2><div id="statusChart"></div></div>
-          <div><div class="eyebrow">Staff &amp; property records</div><h2>Recent registrations</h2>
-          <p class="muted">Select a restaurant to review staff, orders and menu items.</p><div id="recentVenues"></div></div>
-        </div>
-        <details><summary>Customers, support &amp; settings</summary><p>Customer directory and support tickets are unavailable in this pilot. Open a restaurant to edit its settings. Use the billing section for plan settings.</p></details>
-      </section>
       <section id="properties" class="panel" aria-labelledby="propertiesTitle">
         <div class="toolbar">
-          <div><div class="eyebrow">01 / Property accounts</div><h2 id="propertiesTitle">Restaurant applications &amp; accounts</h2><p class="muted">Review applications and manage property access.</p></div>
+          <div><div class="eyebrow">01 / Property accounts</div><h2 id="propertiesTitle">Restaurants</h2><p class="muted">Search by name, ID, city or email.</p></div>
           <div class="property-tools">
             <label class="visually-hidden" for="search">Search restaurants</label>
             <input id="search" type="search" placeholder="Search name, city or email">
@@ -130,10 +123,18 @@
             <button id="addRestaurant" type="button">Add restaurant</button>
           </div>
         </div>
-        <div class="table-wrap" tabindex="0" role="region" aria-label="Restaurant accounts table">
+        <div class="table-wrap" tabindex="0" role="region" aria-label="Restaurant accounts table" id="venueTable">
           <table><thead><tr><th scope="col">Restaurant</th><th scope="col">Location</th><th scope="col">Owner contact</th><th scope="col">Status</th><th scope="col">Subscription</th><th scope="col">Registered</th><th scope="col">Actions</th></tr></thead><tbody id="restaurantRows"></tbody></table>
         </div>
         <div id="restaurantMsg" class="msg" role="status"></div>
+      </section>
+      <section class="panel" id="insights" aria-label="Portfolio insights">
+        <div class="portfolioSplit">
+          <div><div class="eyebrow">Analytics</div><h2>Restaurant status</h2><div id="statusChart"></div></div>
+          <div><div class="eyebrow">Staff &amp; property records</div><h2>Recent registrations</h2>
+          <p class="muted">Select a restaurant to review staff, orders and menu items.</p><div id="recentVenues"></div></div>
+        </div>
+        <details><summary>Customers, support &amp; settings</summary><p>Customer directory and support tickets are unavailable in this pilot. Open a restaurant to edit its settings. Use the billing section for plan settings.</p></details>
       </section>
 
       <section id="subscriptionSnapshot" class="panel" aria-labelledby="snapshotTitle">

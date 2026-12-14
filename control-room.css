@@ -275,3 +275,64 @@ dialog::backdrop { background: rgb(14 24 18 / 64%); }
 #recentVenues button{display:block;text-align:left;width:100%;margin:6px 0;overflow-wrap:anywhere}
 #insights summary{color:var(--muted);cursor:pointer}
 @media(max-width:720px){.portfolioSplit{grid-template-columns:minmax(0,1fr)}}
+
+/* Portfolio workspace */
+:root{--canvas:#f1f5f4;--surface:#fff;--line:#dce4e1;--ink:#132c29;--muted:#506864}
+.dashboard{gap:24px;padding:22px clamp(14px,2.7vw,48px);grid-template-columns:218px minmax(0,1fr)}
+.dashboard-nav{background:#102e2b;border:0;border-radius:16px;padding:18px 12px;max-height:calc(100dvh - 44px);overflow:auto}
+.dashboard .nav-links a{font-size:.84rem;color:#e5efec;min-height:44px;border-radius:9px}
+.dashboard .nav-links a span,.dashboard .nav-heading,.dashboard .nav-note{color:#a6c4bb}
+.dashboard .nav-links a:hover{background:#244943}
+.dashboard .nav-links a[aria-current]{background:#d2eddd;color:#10362e}
+.dashboard .nav-links a[aria-current] span{color:#245c49}
+.dashboard-hero,.panel,.overview-statistics{border-radius:16px;box-shadow:0 4px 16px #14383206}
+.dashboard-hero{background:#133e37;padding:clamp(20px,3vw,36px)}
+.dashboard-hero h1{font-size:clamp(1.7rem,3vw,2.45rem);letter-spacing:-.025em}
+.heroTools{display:flex;flex-wrap:wrap;gap:10px;align-items:center;position:relative}
+.heroTools a,.heroTools button{display:inline-flex;align-items:center;justify-content:center;font:650 .84rem var(--sans);min-height:44px;padding:10px 14px;border-radius:9px}
+.heroTools a{background:#d2eddd;color:#10362e;text-decoration:none}
+.dashboard .heroTools button{background:transparent;color:white;border:1px solid #88aba2}
+.dashboard .heroTools button:hover{background:#28574f}
+.dashboard .stat{border:0;border-radius:11px;background:#f1f6f4;min-height:96px;padding:14px}
+#stats .stat:nth-child(3){background:#fff3dd}
+.dashboard .stat b{font:600 clamp(1.4rem,2.2vw,2rem) var(--sans);letter-spacing:-.035em}
+.dashboard .stat span{font-size:.8rem}
+.moreStats summary,#venueTable summary{cursor:pointer;color:#23574c;font-size:.82rem;font-weight:650;padding:12px 0}
+#venueTable summary{padding:8px 0}
+#venueTable .actions{gap:6px;min-width:146px}
+#venueTable td{vertical-align:top;overflow-wrap:anywhere;white-space:pre-line}
+#venueTable td:first-child{font-weight:650;max-width:190px}
+#venueTable th{background:#edf3f1}
+#venueTable tr:hover td{background:#f7fbf9}
+#venueTable .actions button{border-radius:7px}
+#venueTable .actions>button:first-child:not(.danger):not(.good){background:#174d42;color:white}
+#properties .property-tools{display:grid;grid-template-columns:minmax(160px,1fr) auto auto;max-width:100%}
+#properties .property-tools input{width:100%;min-width:0}
+@media(max-width:1050px){
+ .dashboard{grid-template-columns:minmax(0,1fr);gap:12px}
+ .dashboard-nav{position:sticky;top:0;z-index:4;padding:4px;max-height:none}
+ .dashboard-nav .nav-heading,.dashboard-nav .nav-note{display:none}
+ .nav-links{display:flex;overflow-x:auto}
+ .dashboard-content [id]{scroll-margin-top:80px}
+}
+@media(max-width:1180px){
+ #venueTable{border:none;overflow:visible}
+ #venueTable :is(table,tbody){display:block;width:100%;min-width:0}
+ #venueTable thead{position:absolute;clip-path:inset(100%);width:1px;height:1px;overflow:hidden}
+ #venueTable tr{display:grid;grid-template-columns:1fr 1fr;gap:10px;border:1px solid var(--line);padding:14px;border-radius:14px;margin-bottom:12px}
+ #venueTable tr td{min-width:0;max-width:none;padding:0;border:none;display:block;font-size:.86rem}
+ #venueTable td:is(:first-child,:nth-child(3),:last-child){grid-column:1/-1}
+ #venueTable td:first-child{max-width:none}
+ #venueTable td::before{content:attr(data-label);display:block;font-size:.72rem;color:var(--muted);font-weight:500;margin-bottom:4px}
+ #venueTable td:last-child::before{display:none}
+ #venueTable .actions{min-width:0;flex-wrap:wrap}
+ #venueTable .actions button{min-height:44px;flex:1 1 auto}
+}
+@media(max-width:640px){
+ #properties .property-tools{width:100%;grid-template-columns:1fr 1fr}
+ #properties .property-tools input{grid-column:1/-1}
+ #properties .property-tools select{min-width:0;width:100%}
+ #stats .stat:last-child{grid-column:1/-1}
+ .heroTools{width:100%}.heroTools>*{flex:1 1 120px}
+ .dashboard{padding:10px}.dashboard .stat{padding:12px}
+}

@@ -283,3 +283,49 @@ p { margin-block: .45rem; }
 #orderLanes button[aria-pressed=true]{background:var(--wine);color:var(--cream)}
 #ordersList .order-record{border-inline-start:4px solid var(--bronze);background:var(--panel);padding:16px;border-radius:10px}
 @media(max-width:600px){#orderLanes button{flex:1 1 42%;padding:8px}}
+
+/* Restaurant workspace */
+#appView{--rail-w:228px;gap:22px}
+#appView>.card{border-radius:18px;box-shadow:0 5px 22px #44262a08}
+#appView>.workspace-hero{background:#37242c;border-color:#37242c;padding:clamp(18px,3vw,32px)}
+#appView .workspace-hero h1{font-size:clamp(1.7rem,3vw,2.4rem);letter-spacing:-.03em}
+.workspace-rail__inner{background:#fffdfa;border:1px solid #dfd6cd;border-radius:16px;padding:16px 10px}
+.property-nav a{border-radius:10px}
+.property-nav a:hover{background:#efe5dc}
+.shiftBoard{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:20px 0}
+.shiftBoard a{padding:18px;display:grid;gap:6px;border:1px solid #785965;border-radius:14px;text-decoration:none;color:#fffaf5;background:#503640;transition:background .14s ease}
+.shiftBoard a:hover{background:#664352}
+.shiftBoard a:first-child{background:#f6dfc6;color:#3c222b;border-color:#f6dfc6}
+.shiftBoard a:first-child:hover{background:#ffeacd}
+.shiftBoard b{font:550 clamp(1.45rem,2.5vw,2.1rem)/1.15 var(--sans);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.shiftBoard span{font-size:.86rem;font-weight:600}
+.shiftBoard small{font-size:.76rem;color:inherit}
+#appView .workspace-hero .stats{border-top:1px solid #785965;gap:12px;padding-top:15px;margin:0}
+#appView .workspace-hero .stat{padding:0;background:transparent;border:none;min-height:0}
+#appView .workspace-hero .stat b{font:550 1.15rem var(--sans);color:#ffeddc}
+.categoryForm{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:12px;align-items:end}
+#categoryDesk,#profileDesk{scroll-margin-top:90px}
+#categoryDesk summary,#profileDesk summary{padding:12px 0;cursor:pointer}
+#categoryDesk select,#categoryDesk input{width:100%;min-width:0}
+#appView .item{border:1px solid var(--line);border-radius:12px;padding:16px;background:#fff}
+#appView .item+.item{margin-top:10px}
+#appView .item .actions button{min-height:42px}
+@media(max-width:1000px){
+ #appView{padding-inline-start:0}
+ .workspace-rail{position:sticky;top:0;z-index:5;width:100%;inset-inline:auto}
+ .workspace-rail__inner{padding:5px;position:static}
+ .workspace-rail .rail-title,.workspace-rail .rail-foot{display:none}
+ .workspace-rail .property-nav{display:flex;overflow-x:auto;flex-wrap:nowrap}
+ .workspace-rail .property-nav a{white-space:nowrap;flex:none}
+ #appView>.card{scroll-margin-block-start:76px}
+}
+@media(max-width:650px){
+ .shiftBoard{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+ .shiftBoard a{padding:13px}
+ .shiftBoard a:last-child{grid-column:1/-1}
+ .categoryForm{grid-template-columns:minmax(0,1fr)}
+ #appView .item .actions{width:100%;flex-wrap:wrap}
+ #appView .item .actions button{flex:1 1 100px}
+ #appView .workspace-hero .stats{grid-template-columns:1fr 1fr}
+}
+@media print{.workspace-rail,.shiftBoard{display:none!important}}

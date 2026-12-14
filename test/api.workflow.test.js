@@ -693,3 +693,15 @@ test("Google owner renewal pull is production-only and returns counts, never ten
     assert.deepEqual(await readOwnerSummary(db,dayMs("2035-03-21")),{date:"2035-03-21",upcoming:0,overdue:1});
   }finally{await ref.delete();}
 });
+
+test("verified public table displays only its own bounded dining label",async()=>{
+ const table=db.doc("restaurants/r1/tables/01");
+ const read=()=>invoke(createOrder,{action:"menu-info",restaurantId:"r1",tableId:"01"});
+ await table.update({displayLabel:"Garden terrace",updatedBy:"operator-private"});
+ const result=await read();
+ assert.equal(result.body.tableLabel,"Garden terrace");
+ assert(!JSON.stringify(result.body).includes("operator-private"));
+ await table.update({displayLabel:"a".repeat(61)});
+ assert.equal((await read()).body.tableLabel,undefined);
+ await table.update({displayLabel:admin.FieldValue.delete(),updatedBy:admin.FieldValue.delete()});
+});

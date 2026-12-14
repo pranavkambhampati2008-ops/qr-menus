@@ -105,6 +105,7 @@
     if(typeof restaurant?.name!=='string'||typeof restaurant?.propertyType!=='string'){unavailable('connection');return;}
     menuReady=true;
     $('hotelName').textContent=restaurant.name;
+    $('tableLabel').textContent='DINE-IN · TABLE '+tableId.toUpperCase()+(restaurant.tableLabel?' · '+restaurant.tableLabel:'');
     $('hotelMeta').textContent=restaurant.propertyType.toUpperCase();
     applyPresentation(restaurant);applyPublicProfile(restaurant.publicProfile);
     if(includeGreeting){greetingReadAt=Date.now();window.TableReachGuestGreeting?.set(restaurant.greeting||null);}
@@ -113,7 +114,7 @@
     drawCart();
     if(!stopMenu)stopMenu=ref.collection('menuItems').onSnapshot(s=>{
      if(!active||!menuReady)return;
-     items=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(a.category||'').localeCompare(b.category||'')||(a.name||'').localeCompare(b.name||''));
+     items=s.docs.map(d=>({...d.data(),id:d.id})).sort((a,b)=>(a.category||'').localeCompare(b.category||'')||(a.name||'').localeCompare(b.name||''));
      render();
     },()=>{if(active)unavailable('connection');});
    }catch{
@@ -188,7 +189,7 @@
   }
   if(categoryNav)categoryNav.hidden=groups.size<2;
  }
- function drawCart(){try{sessionStorage.setItem(cartKeyName,JSON.stringify([...cart.values()]));}catch(e){}$('submit').disabled=!menuReady||submitting||billRequested||cart.size===0;let count=0,total=0;for(const x of cart.values()){count+=x.qty;total+=x.qty*x.price;}$('cartButton').hidden=!menuReady||count===0;$('cartButton').textContent='Your order · '+count+' items · ₹'+total.toLocaleString('en-IN');$('lines').innerHTML='';for(const x of cart.values()){const line=document.createElement('div');line.className='line';const name=document.createElement('span');name.textContent=x.name+' · ₹'+x.price;const controls=document.createElement('div');controls.className='qty';const minus=document.createElement('button');minus.textContent='−';minus.onclick=()=>{if(submitting)return;x.qty--;if(x.qty<1)cart.delete(x.id);drawCart();};const q=document.createElement('b');q.textContent=x.qty;const plus=document.createElement('button');plus.textContent='+';plus.onclick=()=>{if(submitting)return;if(x.qty<20)x.qty++;drawCart();};controls.append(minus,q,plus);line.append(name,controls);$('lines').appendChild(line);} $('total').textContent='₹'+total.toLocaleString('en-IN');}
+ function drawCart(){try{sessionStorage.setItem(cartKeyName,JSON.stringify([...cart.values()]));}catch(e){}$('submit').disabled=!menuReady||submitting||billRequested||cart.size===0;let count=0,total=0;for(const x of cart.values()){count+=x.qty;total+=x.qty*x.price;}$('cartButton').hidden=!menuReady||count===0;$('cartButton').textContent='Your order · '+count+(count===1?' item':' items')+' · ₹'+total.toLocaleString('en-IN');$('lines').innerHTML='';for(const x of cart.values()){const line=document.createElement('div');line.className='line';const name=document.createElement('span');name.textContent=x.name+' · ₹'+x.price;const controls=document.createElement('div');controls.className='qty';const minus=document.createElement('button');minus.textContent='−';minus.onclick=()=>{if(submitting)return;x.qty--;if(x.qty<1)cart.delete(x.id);drawCart();};const q=document.createElement('b');q.textContent=x.qty;const plus=document.createElement('button');plus.textContent='+';plus.onclick=()=>{if(submitting)return;if(x.qty<20)x.qty++;drawCart();};controls.append(minus,q,plus);line.append(name,controls);$('lines').appendChild(line);} $('total').textContent='₹'+total.toLocaleString('en-IN');}
  const closeButton=$('close'),cartButton=$('cartButton'),layer=$('layer');
  let cartOpen=false;
  function closeCart(){cartOpen=false;layer.style.display='none';cartButton.setAttribute('aria-expanded','false');if(!cartButton.hidden)cartButton.focus();}

@@ -36,4 +36,5 @@ jobs:
       - run: npm run test:all
       - run: npx playwright-core install --with-deps --only-shell chromium
       - run: node scripts/admin-layout.js
+      - run: node scripts/service-layout.js
       - run: npm run test:browser

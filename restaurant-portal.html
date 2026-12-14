@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#2c2023">
   <meta name="robots" content="noindex,nofollow">
   <title>TableReach · Property Console</title>
-  <link rel="stylesheet" href="/hotel-portal.css">
+  <link rel="stylesheet" href="/hotel-portal.css?v=3">
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to workspace</a>
@@ -67,6 +67,8 @@
           <nav aria-label="Property workspace sections" class="property-nav">
             <a href="#workspace-overview"><span aria-hidden="true">01</span>Overview</a>
             <a href="#menu-management"><span aria-hidden="true">02</span>Menu &amp; design</a>
+            <a href="#categoryDesk"><span aria-hidden="true">↳</span>Categories</a>
+            <a href="#profileDesk"><span aria-hidden="true">↳</span>Profile &amp; settings</a>
             <a href="#table-qr-codes"><span aria-hidden="true">03</span>Table QR codes</a>
             <a href="#ops-service"><span aria-hidden="true">04</span>Service desk</a>
             <a href="#dine-in-orders"><span aria-hidden="true">05</span>Orders</a>
@@ -82,7 +84,7 @@
       <section class="card workspace-hero" id="workspace-overview" aria-labelledby="welcome">
         <div class="section-head">
           <div>
-            <div class="eyebrow ornament">Property overview</div>
+            <div class="eyebrow ornament">Service overview</div>
             <h1 id="welcome">Your restaurant</h1>
             <p id="profileLine" class="muted profile-line"></p>
             <div class="hidden verification" id="verifyPanel">
@@ -97,6 +99,11 @@
             <p id="googleLinkStatus" class="msg" role="status"></p>
           </div>
           <span class="pill" id="accountRole">OWNER</span>
+        </div>
+        <div class="shiftBoard">
+          <a href="#dine-in-orders"><span>Open orders</span><b id="shiftOrders">—</b><small>View kitchen queue ↗</small></a>
+          <a href="#ops-service"><span>Service requests</span><b id="shiftRequests">—</b><small>Open service desk ↗</small></a>
+          <a href="#ops-reports"><span>Settled today · IST</span><b id="shiftPaid">—</b><small>View daily report ↗</small></a>
         </div>
         <div class="stats" aria-label="Property totals">
           <div class="stat"><span>Menu items</span><b id="itemCount">0</b></div>
@@ -120,7 +127,7 @@
           <div class="design-controls"><label>Guest menu design<select id="menuDesign" aria-describedby="menuDesignHint"><option value="signature">Signature</option><option value="botanical">Botanical</option><option value="noir">Noir</option></select></label><button type="button" id="saveMenuDesign">Save menu design</button></div>
           <p id="menuDesignMessage" class="msg" role="status"></p>
         </section>
-        <details class="property-settings" open><summary>Restaurant profile &amp; publishing</summary>
+        <details class="property-settings" id="profileDesk" open><summary>Restaurant profile &amp; publishing</summary>
           <div class="grid settings-fields">
             <label>Restaurant display name<input id="editRestaurantName" maxlength="120"></label>
             <label>Contact person<input id="editContactName" maxlength="80"></label>
@@ -144,6 +151,16 @@
           </div>
         </details>
         <div class="list-heading"><h3>Menu catalogue</h3><p class="muted">Edit dishes and mark sold-out items unavailable.</p></div>
+        <details id="categoryDesk" class="property-settings">
+          <summary>Menu categories</summary>
+          <p class="muted">Choose a category to rename it across its dishes. Use an existing name to combine groups. Create a new category when adding a dish.</p>
+          <div class="categoryForm">
+            <label>Current category<select id="oldCategory"></select></label>
+            <label>New name<input id="newCategory" maxlength="40"></label>
+            <button type="button" id="renameCategory">Rename category</button>
+          </div>
+          <p id="categoryStatus" role="status"></p>
+        </details>
         <div class="menu-tools">
           <label>Find a dish<input type="search" id="dishSearch" placeholder="Search name or description"></label>
           <label>Category<select id="categoryFilter"><option value="">All categories</option></select></label>
@@ -156,7 +173,8 @@
         <div class="section-head"><div><div class="eyebrow">Menu catalogue</div><h2 id="itemEditorTitle">Add menu item</h2></div><button class="secondary" id="cancelItem" type="button">Close</button></div>
         <div class="grid">
           <label>Dish name<input id="itemName" maxlength="80"></label>
-          <label>Category<input id="itemCategory" maxlength="40" placeholder="Starters, Main course…"></label>
+          <datalist id="knownCategories"></datalist>
+          <label>Category<input id="itemCategory" list="knownCategories" maxlength="40" placeholder="Starters, Main course…"></label>
           <label>Price (INR)<input id="itemPrice" type="number" min="1" max="200000" step="1"></label>
           <label>Availability<select id="itemAvailable"><option value="true">Available</option><option value="false">Sold out / unavailable</option></select></label>
           <label>Dietary label<select id="itemDietary"><option value="">Not specified</option><option value="vegetarian">Vegetarian</option><option value="non_vegetarian">Non-vegetarian</option></select></label>

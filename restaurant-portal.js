@@ -209,6 +209,10 @@ function resetWorkspace(account){
  workspaceUid=account?.uid??null;
  stopWorkspaceListeners();
  user=account;restaurantId=null;restaurant=null;editingId=null;items=[];registeredTables=[];
+ $('oldCategory').replaceChildren();$('knownCategories').replaceChildren();
+ $('newCategory').value='';$('renameCategory').disabled=false;
+ for(const id of ['shiftOrders','shiftPaid','shiftRequests'])setMsg(id,'—');
+ setMsg('categoryStatus','');
  $('orderLanes').replaceChildren();
  $('orderFeedNotice').textContent='';
  $('categoryFilter').replaceChildren(new Option("All categories",""));
@@ -311,11 +315,36 @@ if(designInput&&saveDesign){
   }finally{designInput.disabled=false;}
  });
 }
-function listenItems(){stopItems=watchWorkspace(db.collection('restaurants').doc(restaurantId).collection('menuItems'),s=>{items=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(a.category||'').localeCompare(b.category||'')||(a.name||'').localeCompare(b.name||''));$('itemCount').textContent=items.length;$('availableCount').textContent=items.filter(x=>x.available!==false).length;renderItems();},e=>setMsg('menuMsg',e.message));}
+$('renameCategory').onclick=async()=>{
+ const from=$('oldCategory').value,to=$('newCategory').value.trim();
+ const match=items.filter(i=>i.category===from),current=workspaceGuard(),rid=restaurantId;
+ const note=value=>{if(current())setMsg('categoryStatus',value)};
+ if(!current())return;
+ if(!from||!to||to.length>40||to===from||!match.length)return note('Choose a category and a different name.');
+ if(match.length>100)return note('More than 100 dishes. Move dishes individually before renaming this group.');
+ const merge=items.some(x=>x.category===to);
+ if(!confirm((merge?'Merge into ':'Rename to ')+to+' for '+match.length+' dishes in '+from+'?'))return;
+ $('renameCategory').disabled=true;note('Saving category…');
+ try{
+  const refs=match.map(d=>db.collection('restaurants').doc(rid).collection('menuItems').doc(d.id));
+  await db.runTransaction(async tx=>{
+   const snapshots=await Promise.all(refs.map(r=>tx.get(r)));
+   if(!current()||snapshots.some(s=>!s.exists||s.data().category!==from))throw Error('Menu changed. Check the dishes and try again.');
+   for(const ref of refs)tx.update(ref,{category:to,updatedAt:firebase.firestore.FieldValue.serverTimestamp()});
+  });
+  if(current()){$('newCategory').value='';note('Updated '+match.length+' dishes in '+to+'.')}
+ }catch(e){note(e.message||'Category change could not be confirmed. Refresh the menu.')}
+ finally{if(current())$('renameCategory').disabled=false}
+};
+function listenItems(){stopItems=watchWorkspace(db.collection('restaurants').doc(restaurantId).collection('menuItems'),s=>{items=s.docs.map(d=>({...d.data(),id:d.id})).sort((a,b)=>(a.category||'').localeCompare(b.category||'')||(a.name||'').localeCompare(b.name||''));$('itemCount').textContent=items.length;$('availableCount').textContent=items.filter(x=>x.available!==false).length;renderItems();},e=>setMsg('menuMsg',e.message));}
 for(const id of ['dishSearch','categoryFilter','stockFilter'])$(id).oninput=renderItems;
 function renderItems(){
  const root=$('menuList'),select=$('categoryFilter'),previous=select.value;
  const categories=[...new Set(items.map(x=>x.category||'Other'))].sort();
+ const old=$('oldCategory'),chosen=old.value;
+ old.replaceChildren(new Option('Select category',''),...categories.map(c=>new Option(c,c)));
+ if(categories.includes(chosen))old.value=chosen;
+ $('knownCategories').replaceChildren(...categories.map(c=>new Option(c,c)));
  select.replaceChildren(new Option('All categories',''),...categories.map(c=>new Option(c,c)));
  if(categories.includes(previous))select.value=previous;
  const q=$('dishSearch').value.trim().toLowerCase(),stock=$('stockFilter').value;
@@ -554,9 +583,11 @@ function listenOrders(){
  stopOrders=watchWorkspace(orders.where('status','in',openOrderStatuses),snapshot=>{
   const cached=snapshot.metadata.fromCache;
   setMsg('orderFeedNotice',cached?'Reconnecting. Showing last available open orders.':'');
+  setMsg('shiftOrders',cached?'—':String(snapshot.size));
   showQueue(snapshot.docs.map(d=>({...d.data(),id:d.id})).sort(newest),cached);
   if(!cached)queueOrderReport();
  },()=>{
+  setMsg('shiftOrders','—');
   setMsg('orderFeedNotice','Open orders could not connect. Reopen the workspace to try again.');
   $('orderLanes').replaceChildren();$('ordersList').replaceChildren();
  },{includeMetadataChanges:true});
@@ -846,6 +877,8 @@ function istDay(now=Date.now()){
  return {start,end:start+reportDayLength};
 }
 function renderReports(){
+ setMsg('shiftRequests',String(reportOpen??'—'));
+ setMsg('shiftPaid',reportPaid==null?'—':reportInr.format(reportPaid));
  setMsg('orderCount',String(reportOrders?.total??'—'));
  const root=$('reportsList');if(!root)return;
  const label=reportDay?new Intl.DateTimeFormat('en-IN',{dateStyle:'medium',timeZone:'Asia/Kolkata'}).format(new Date(reportDay.start))+' (IST)':'Today (IST)';

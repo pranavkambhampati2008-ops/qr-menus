@@ -290,3 +290,21 @@ test("restaurant photo data can only be accessed by the server",async()=>{
     }
   }
 });
+
+test("only the trusted team endpoint can add, promote or redirect staff",async()=>{
+ const db=env.authenticatedContext("access-test-owner").firestore();
+ await env.withSecurityRulesDisabled(async c=>{
+  const store=c.firestore();
+  await setDoc(doc(store,"restaurants/team-test"),{ownerUid:"access-test-owner",status:"active",subscriptionStatus:"active"});
+  await setDoc(doc(store,"restaurants/team-test/members/access-test-owner"),{uid:"access-test-owner",role:"owner"});
+  await setDoc(doc(store,"restaurants/team-test/members/worker"),{uid:"worker",role:"staff"});
+  await setDoc(doc(store,"userProfiles/other-worker"),{restaurantId:"r2"});
+  await setDoc(doc(store,"orders/private-other"),{restaurantId:"r2",status:"new"});
+ });
+ await assertFails(setDoc(doc(db,"restaurants/team-test/members/other-worker"),{uid:"other-worker",role:"manager",email:"other@example.invalid"}));
+ await assertFails(updateDoc(doc(db,"restaurants/team-test/members/worker"),{role:"manager"}));
+ for(const path of ["restaurants/r2","restaurants/r2/members/staff2","orders/private-other","userProfiles/other-worker"])
+  await assertFails(getDoc(doc(db,path)));
+ await assertFails(updateDoc(doc(db,"orders/private-other"),{status:"accepted"}));
+ await assertSucceeds(deleteDoc(doc(db,"restaurants/team-test/members/worker")));
+});

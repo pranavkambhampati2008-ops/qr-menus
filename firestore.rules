@@ -151,22 +151,16 @@ service cloud.firestore {
       }
       match /members/{uid} {
         allow read: if signedIn() && (request.auth.uid == uid || canManage(rid));
-        allow create: if signedIn() && (
-          (request.auth.uid == uid
-            && request.resource.data.uid == request.auth.uid
-            && request.resource.data.role == 'owner'
-            && request.resource.data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'createdAt'])
-            && getAfter(restaurantPath(rid)).data.ownerUid == request.auth.uid
-            && getAfter(profilePath(uid)).data.restaurantId == rid)
-          || (isOwner(rid) && hasActiveSubscription(rid)
-            && request.resource.data.uid == uid
-            && request.resource.data.role in ['manager', 'staff']
-            && request.resource.data.email is string)
-        );
-        allow update: if isOwner(rid) && hasActiveSubscription(rid)
-          && resource.data.role != 'owner'
-          && request.resource.data.role in ['manager', 'staff']
-          && request.resource.data.uid == resource.data.uid;
+        // Browser writes only bootstrap the verified account's own pending venue.
+        // Team invitations and role changes use api/team with profile checks.
+        allow create: if signedIn() && request.auth.uid == uid
+          && request.resource.data.uid == uid
+          && request.resource.data.role == 'owner'
+          && request.resource.data.keys().hasOnly(['uid','email','displayName','role','createdAt'])
+          && !exists(restaurantPath(rid))
+          && getAfter(restaurantPath(rid)).data.ownerUid == uid
+          && getAfter(profilePath(uid)).data.restaurantId == rid;
+        allow update: if false;
         // Revoking access is safe even after subscription or venue suspension.
         allow delete: if isOwner(rid) && resource.data.role != 'owner';
       }
