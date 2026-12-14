@@ -233,10 +233,8 @@
       </section>
 
       <section id="qrRegistry" class="panel" aria-labelledby="qrTitle">
-        <div class="toolbar"><div><div class="eyebrow">05 / Table service</div><h2 id="qrTitle">Permanent QR registry</h2><p class="muted">Printed URLs stay the same when a code is deactivated or reactivated.</p></div></div>
-        <div class="table-wrap" tabindex="0" role="region" aria-label="Permanent QR registry table">
-          <table><thead><tr><th scope="col">Restaurant</th><th scope="col">Table</th><th scope="col">Permanent QR URL</th><th scope="col">Created</th><th scope="col">Status</th><th scope="col">Action</th></tr></thead><tbody id="qrRows"></tbody></table>
-        </div>
+        <div class="toolbar"><div><div class="eyebrow">05 / Table service</div><h2 id="qrTitle">QR codes by restaurant</h2><p class="muted">Select a restaurant to see its tables and QR codes. Deactivating a table keeps its original link.</p></div></div>
+        <div id="qrRows"></div>
         <div id="qrMsg" class="msg" role="status"></div>
       </section>
 
@@ -331,6 +329,7 @@
 <script src="https://www.gstatic.com/firebasejs/11.10.0/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore-compat.js"></script>
 <script src="/api/orders?publicConfig=1"></script>
+<script src="/vendor/qrcode.min.js"></script>
 <script src="/admin.js"></script>
 </body>
 </html>

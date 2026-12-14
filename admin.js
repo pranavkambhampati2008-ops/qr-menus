@@ -393,6 +393,16 @@ async function openVenue(r){
       const block=document.createElement("details"),heading=document.createElement("summary");
       heading.textContent=title+" ("+rows.length+")";block.append(heading);root.append(block);
       block.open=rows===d.menu;
+      if(rows===d.tables)block.ontoggle=()=>{
+        if(!block.open||block.querySelector(".codeGrid"))return;
+        const grid=document.createElement("div");grid.className="codeGrid";
+        for(const t of rows){
+          const card=document.createElement("article");
+          card.append("Table "+t.id+" · "+(t.active?"Active":"Inactive"));
+          appendTableCode(card,{...t,restaurantId:r.id,restaurantName:r.name});grid.append(card);
+        }
+        block.append(grid);
+      };
       if(!rows.length)block.append("No records yet.");
       for(const row of rows){
         const line=document.createElement("div");line.className="venueLine";
@@ -404,7 +414,7 @@ async function openVenue(r){
     }
     section("Menu",d.menu,x=>[x.category,x.name,money(x.price),x.available?"Available":"Unavailable"].join(" · "),
       r.status==="removed"?null:[()=>"Edit",editDish]);
-    section("Tables",d.tables,t=>"Table "+t.tableNumber+" · "+(t.active?"Active":"Inactive"),
+    section("Tables & QR codes",d.tables,t=>"Table "+t.tableNumber+" · "+(t.active?"Active":"Inactive"),
       [t=>t.active?"Deactivate":"Activate",async(t,b)=>{
         if(!confirm("Change access for table "+t.tableNumber+" at "+r.name+"?"))return;
         b.disabled=true;
@@ -839,26 +849,69 @@ function renderInvoices() {
   });
   if (!managementData.invoices.length) emptyRow(root, "No invoices yet. Payment records appear after a payment is verified and recorded.");
 }
-function renderQrCodes() {
-  const root = $("qrRows"); root.innerHTML = "";
-  managementData.qrCodes.forEach(qr => {
-    const tr = document.createElement("tr");
-    cell(tr, qr.restaurantName + "\n" + qr.restaurantId);
-    cell(tr, String(qr.tableNumber).padStart(2, "0"));
-    const url = location.origin + "/restaurant-menu.html?restaurant=" + encodeURIComponent(qr.restaurantId) + "&table=" + encodeURIComponent(String(qr.tableNumber).padStart(2, "0"));
-    const link = document.createElement("a"); link.href = url; link.target = "_blank"; link.rel = "noopener"; link.textContent = "Open permanent URL";
-    cell(tr, link);
-    cell(tr, date(qr.createdAt));
-    cell(tr, badge(qr.active ? "active" : "inactive"));
-    const actionCell = cell(tr, "");
-    const button = document.createElement("button");
-    button.className = qr.active ? "danger" : "good";
-    button.textContent = qr.active ? "Deactivate" : "Reactivate";
-    button.onclick = () => setQrActive(qr, !qr.active);
-    actionCell.append(button);
-    root.append(tr);
-  });
-  if (!managementData.qrCodes.length) emptyRow(root, "No registered QR tables.");
+function appendTableCode(card,qr){
+  const published=typeof window.TABLE_QR_ORIGIN==="string"&&window.TABLE_QR_ORIGIN.startsWith("https://");
+  const url=new URL("/restaurant-menu.html",published?window.TABLE_QR_ORIGIN:location.origin);
+  url.searchParams.set("restaurant",qr.restaurantId);
+  url.searchParams.set("table",qr.id);
+  const link=document.createElement("a");
+  link.href=url.href;link.target="_blank";link.rel="noopener";
+  link.textContent=published?"Open table menu":"Preview only · Open test menu";
+  try{
+    const source=document.createElement("div");
+    new QRCode(source,{text:url.href,width:400,height:400,correctLevel:QRCode.CorrectLevel.M});
+    const rendered=source.querySelector("canvas");
+    if(!rendered?.width)throw Error();
+    const canvas=document.createElement("canvas");
+    canvas.width=rendered.width;canvas.height=rendered.height;
+    canvas.getContext("2d").drawImage(rendered,0,0);
+    canvas.setAttribute("role","img");
+    canvas.setAttribute("aria-label","QR for "+qr.restaurantName+" table "+qr.id);
+    card.append(canvas);
+  }catch{card.append("QR image unavailable.")}
+  card.append(link);
+}
+function renderQrCodes(){
+  const root=$("qrRows");
+  const expanded=root.querySelector("details[open]")?.dataset.restaurant;
+  root.replaceChildren();
+  const groups=new Map();
+  for(const r of latestData.restaurants)groups.set(r.id,{name:r.name,tables:[]});
+  for(const qr of managementData.qrCodes){
+    if(!groups.has(qr.restaurantId))groups.set(qr.restaurantId,{name:qr.restaurantName,tables:[]});
+    groups.get(qr.restaurantId).tables.push(qr);
+  }
+  if(!groups.size)root.textContent="No restaurants registered.";
+  for(const [rid,group] of [...groups].sort((a,b)=>String(a[1].name).localeCompare(String(b[1].name)))){
+    const block=document.createElement("details"),title=document.createElement("summary");
+    block.dataset.restaurant=rid;
+    const name=document.createElement("strong"),id=document.createElement("small"),count=document.createElement("span");
+    name.textContent=group.name;id.textContent=rid;
+    const tables=group.tables.sort((a,b)=>a.tableNumber-b.tableNumber);
+    count.textContent=tables.length+" QR"+(tables.length===1?"":"s")+" · "+tables.filter(t=>t.active).length+" active";
+    title.append(name,id,count);
+    const grid=document.createElement("div");grid.className="codeGrid";
+    block.append(title,grid);root.append(block);
+    block.ontoggle=()=>{
+      grid.replaceChildren();
+      if(!block.open||!root.contains(block))return;
+      for(const other of root.querySelectorAll("details[open]"))if(other!==block)other.open=false;
+      if(!tables.length)grid.textContent="No QR tables registered for this restaurant.";
+      for(const qr of tables){
+        const card=document.createElement("article"),label=document.createElement("strong"),created=document.createElement("small");
+        label.textContent="Table "+String(qr.tableNumber||qr.id).padStart(2,"0");
+        created.textContent="Registered "+date(qr.createdAt);
+        card.append(label,badge(qr.active?"active":"inactive"));
+        appendTableCode(card,qr);
+        const button=document.createElement("button");
+        button.className=qr.active?"danger":"good";
+        button.textContent=qr.active?"Deactivate":"Reactivate";
+        button.onclick=async()=>{button.disabled=true;try{await setQrActive(qr,!qr.active)}finally{button.disabled=false}};
+        card.append(created,button);grid.append(card);
+      }
+    };
+    if(expanded===rid)block.open=true;
+  }
 }
 async function setQrActive(qr, active) {
   const table = String(qr.tableNumber).padStart(2, "0");

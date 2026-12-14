@@ -12,7 +12,7 @@ async function check(browser,width){
  await page.route("**/*",async route=>{
   const req=route.request(),u=new URL(req.url());
   if(u.origin!=="https://venue.invalid")return route.fulfill({body:"",contentType:"application/javascript"});
-  if(["/admin.html","/admin.js","/control-room.css"].includes(u.pathname))
+  if(["/admin.html","/admin.js","/control-room.css","/vendor/qrcode.min.js"].includes(u.pathname))
     return route.fulfill({path:path.join(__dirname,"..",u.pathname.slice(1))});
   if(u.pathname==="/api/orders")return route.fulfill({contentType:"application/javascript",body:
     'window.FIREBASE_CONFIG={};const account={uid:"fixture",email:'+JSON.stringify(ADMIN_EMAIL)+',emailVerified:true,getIdToken:async()=>"fixture"};const auth={currentUser:account,onAuthStateChanged:cb=>queueMicrotask(()=>cb(account))};window.firebase={initializeApp(){},auth:()=>auth};firebase.auth.GoogleAuthProvider=class{setCustomParameters(){}};'});
@@ -20,7 +20,7 @@ async function check(browser,width){
   const ok=json=>route.fulfill({json});
   if(body.action==="pin-status")return ok({configured:true});
   if(body.action==="unlock-session")return ok({sessionToken:"x".repeat(43),expiresAtMs:Date.now()+3600000,idleMs:900000});
-  if(u.pathname==="/api/admin/management")return ok({subscriptions:[],manualPlans:[],planCatalog:[],qrCodes:[],invoices:[],renewals:[]});
+  if(u.pathname==="/api/admin/management")return ok({subscriptions:[],manualPlans:[],planCatalog:[],qrCodes:[["fixture","02"],["second","01"],["fixture","01"]].map(([restaurantId,id])=>({restaurantId,id,restaurantName:"Test kitchen",tableNumber:Number(id),active:true})),invoices:[],renewals:[]});
   if(body.action==="venue-detail")return ok({menu,tables:[],staff:[],orders:[],activity:[]});
   if(body.action==="save-dish"){
     menu.push({...body.fields,id:"dish",version:"1.2"});return ok({success:true,itemId:"dish"});
@@ -38,6 +38,19 @@ async function check(browser,width){
  await page.fill("#adminSecretInput","0".repeat(14));await page.click("#unlockAdmin");
  await page.locator("#restaurantRows button").first().waitFor();
  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+ const groups=page.locator("#qrRows details");
+ await groups.first().waitFor();
+ assert.equal(await groups.count(),2);
+ assert.equal(await page.locator("#qrRows canvas").count(),0);
+ for(const [rid,num] of [["fixture",2],["second",1]]){
+   const group=page.locator('#qrRows details[data-restaurant="'+rid+'"]');
+   await group.locator("summary").click();
+   await group.locator("canvas").first().waitFor();
+   assert.equal(await group.locator("canvas").count(),num);
+   assert.equal(await page.locator("#qrRows details[open]").count(),1);
+   const urls=await group.locator("a").evaluateAll(links=>links.map(a=>a.href));
+   assert.deepEqual(urls,Array.from({length:num},(_,i)=>"https://venue.invalid/restaurant-menu.html?restaurant="+rid+"&table=0"+(i+1)));
+ }
  await page.selectOption("#venueFilter","paused");
  assert.equal(await page.locator("#restaurantRows button").count(),0);
  await page.selectOption("#venueFilter","active");
