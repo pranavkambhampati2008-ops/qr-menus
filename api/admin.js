@@ -149,6 +149,7 @@ module.exports = async (req, res) => {
     }
     const token = await requireAdmin(req, identityToken);
     if (req.method === "GET") {
+      const startIST=Math.floor((Date.now()+19800000)/86400000)*86400000-19800000;
       const [restaurants, subscriptions, invoices, orders, tables, activityLogs, orderCount, today] = await Promise.all([
         snapshotRows(store.collection("restaurants")),
         snapshotRows(store.collection("subscriptions")),
@@ -157,7 +158,7 @@ module.exports = async (req, res) => {
         store.collectionGroup("tables").get(),
         snapshotRows(store.collection("adminActivityLogs").orderBy("createdAt", "desc").limit(100)),
         store.collection("orders").count().get(),
-        store.collection("orders").where("createdAt",">=",new Date(Math.floor((Date.now()+19800000)/86400000)*86400000-19800000)).count().get()
+        store.collection("orders").where("createdAt",">=",new Date(startIST)).where("createdAt","<",new Date(startIST+86400000)).count().get()
       ]);
       const counts = { total: restaurants.length, pending: 0, active: 0, rejected: 0, suspended: 0, paused: 0, archived: 0 };
       restaurants.forEach(r => {
@@ -188,7 +189,7 @@ module.exports = async (req, res) => {
           subscriptionStatus: r.subscriptionStatus || "inactive",
           planId: r.planId || "", createdAt: r.createdAt || null,
           adminDecisionReason: r.adminDecisionReason || "", ownerAssigned: Boolean(r.ownerUid), ownerVerified: Boolean(r.ownerVerifiedAt)
-        })).sort((a,b) => String(b.createdAt?.seconds || 0).localeCompare(String(a.createdAt?.seconds || 0))),
+        })).sort((a,b) => (b.createdAt?.seconds||0)-(a.createdAt?.seconds||0)),
         subscriptions: subscriptions.map(s => ({
           id: s.id, planId: s.planId || "", planName: s.planName || "",
           status: subscriptionStatusOf(s), currentPeriodEnd: s.currentPeriodEnd || null

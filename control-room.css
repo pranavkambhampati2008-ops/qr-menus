@@ -268,3 +268,10 @@ dialog::backdrop { background: rgb(14 24 18 / 64%); }
 #venueNotice{color:var(--brass-text);font-weight:600}
 #dishError{color:var(--danger)}
 @media(max-width:640px){.property-tools>*{min-width:0;flex:1 1 100%}.venueLine{flex-wrap:wrap}.editor-fields{grid-template-columns:1fr}}
+
+.portfolioSplit{display:grid;grid-template-columns:1fr 1fr;gap:clamp(20px,5vw,72px);margin-bottom:18px}
+#statusChart label{display:grid;grid-template-columns:90px 1fr 32px;gap:10px;align-items:center;text-transform:capitalize;margin:14px 0;font-variant-numeric:tabular-nums}
+#statusChart progress{height:12px;width:100%;accent-color:var(--success)}
+#recentVenues button{display:block;text-align:left;width:100%;margin:6px 0;overflow-wrap:anywhere}
+#insights summary{color:var(--muted);cursor:pointer}
+@media(max-width:720px){.portfolioSplit{grid-template-columns:minmax(0,1fr)}}

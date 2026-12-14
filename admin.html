@@ -85,6 +85,7 @@
       <div class="nav-heading">Workspace</div>
       <div class="nav-links">
         <a href="#overview" aria-current="location"><span>00</span> Overview</a>
+        <a href="#insights"><span>00B</span> Analytics &amp; staff</a>
         <a href="#properties"><span>01</span> Properties</a>
         <a href="#subscriptionSnapshot"><span>02</span> Subscription snapshot</a>
         <a href="#subscriptions"><span>03</span> Plans &amp; subscriptions</a>
@@ -111,6 +112,14 @@
         <div id="stats" class="stats" aria-live="polite"></div>
       </section>
 
+      <section class="panel" id="insights" aria-label="Portfolio insights">
+        <div class="portfolioSplit">
+          <div><div class="eyebrow">Analytics</div><h2>Restaurant status</h2><div id="statusChart"></div></div>
+          <div><div class="eyebrow">Staff &amp; property records</div><h2>Recent registrations</h2>
+          <p class="muted">Select a restaurant to review staff, orders and menu items.</p><div id="recentVenues"></div></div>
+        </div>
+        <details><summary>Customers, support &amp; settings</summary><p>Customer directory and support tickets are unavailable in this pilot. Open a restaurant to edit its settings. Use the billing section for plan settings.</p></details>
+      </section>
       <section id="properties" class="panel" aria-labelledby="propertiesTitle">
         <div class="toolbar">
           <div><div class="eyebrow">01 / Property accounts</div><h2 id="propertiesTitle">Restaurant applications &amp; accounts</h2><p class="muted">Review applications and manage property access.</p></div>

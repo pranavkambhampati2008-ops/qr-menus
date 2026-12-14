@@ -209,6 +209,8 @@ function resetWorkspace(account){
  workspaceUid=account?.uid??null;
  stopWorkspaceListeners();
  user=account;restaurantId=null;restaurant=null;editingId=null;items=[];registeredTables=[];
+ $('orderLanes').replaceChildren();
+ $('orderFeedNotice').textContent='';
  $('categoryFilter').replaceChildren(new Option("All categories",""));
  $('stockFilter').value=$('dishSearch').value=$('menuCount').textContent="";
  currentSubscriptionStatus='not_started';currentPlanId=null;++itemEditorEpoch;$('itemPhoto').value='';$('logoPhoto').value='';$('saveItem').disabled=false;
@@ -532,15 +534,31 @@ const orderLabels={awaiting_payment:'Awaiting payment',new:'Pending',accepted:'A
 const newest=(a,b)=>(b.createdAt?.toMillis?.()||0)-(a.createdAt?.toMillis?.()||0)||(a.id<b.id?-1:a.id>b.id?1:0);
 let stopOrderHistory=null,stopBillHistory=null;
 function listenOrders(){
+ let lane="";
+ function showQueue(rows,cached){
+  const controls=$('orderLanes');
+  controls.replaceChildren();
+  for(const state of ["",...openOrderStatuses]){
+   const b=document.createElement("button");
+   b.type="button";b.className="secondary";
+   b.setAttribute("aria-pressed",String(lane===state));
+   b.textContent=(orderLabels[state]||"All open")+" · "+(state?rows.filter(x=>x.status===state).length:rows.length);
+   b.onclick=()=>{lane=state;showQueue(rows,cached)};
+   controls.append(b);
+  }
+  const subset=lane?rows.filter(x=>x.status===lane):rows;
+  renderOrders($("ordersList"),subset,true,cached);
+  if(lane&&!subset.length&&!cached)setMsg('ordersList','No orders in this stage.');
+ }
  const orders=db.collection('orders').where('restaurantId','==',restaurantId);
  stopOrders=watchWorkspace(orders.where('status','in',openOrderStatuses),snapshot=>{
   const cached=snapshot.metadata.fromCache;
   setMsg('orderFeedNotice',cached?'Reconnecting. Showing last available open orders.':'');
-  renderOrders($('ordersList'),snapshot.docs.map(d=>({...d.data(),id:d.id})).sort(newest),true,cached);
+  showQueue(snapshot.docs.map(d=>({...d.data(),id:d.id})).sort(newest),cached);
   if(!cached)queueOrderReport();
  },()=>{
   setMsg('orderFeedNotice','Open orders could not connect. Reopen the workspace to try again.');
-  $('ordersList').replaceChildren();
+  $('orderLanes').replaceChildren();$('ordersList').replaceChildren();
  },{includeMetadataChanges:true});
  stopOrderHistory=mountHistory($('ordersHistory'),orders,'Order history',(root,rows)=>renderOrders(root,rows,false));
 }

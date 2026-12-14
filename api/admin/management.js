@@ -154,13 +154,14 @@ module.exports = async (req, res) => {
         if (!restaurantSnap.exists || !tableSnap.exists) throw Object.assign(new Error("Restaurant or registered QR table not found."), { status: 404 });
         const restaurant = restaurantSnap.data(), sub = subSnap.exists ? subSnap.data() : {};
         if (active) {
-          if (!subscriptionEntitled(restaurant) || (sub.status && sub.status !== "active")) {
-            throw Object.assign(new Error("A paid active subscription is required before reactivating QR tables."), { status: 409 });
+          if (!["active","paused"].includes(restaurant.status) || !subscriptionEntitled(restaurant) || (sub.status && sub.status !== "active")) {
+            throw Object.assign(new Error("An approved venue and a current subscription are required to reactivate QR tables."), { status: 409 });
           }
           const planId = sub.planId || restaurant.planId || "starter";
           const plan = planCatalog.find(item => item.id === planId) || PLANS.starter;
           const effectiveQrLimit = sub.qrLimit !== undefined ? sub.qrLimit : plan.qrLimit;
           if (effectiveQrLimit !== null) {
+            if(!Number.isSafeInteger(effectiveQrLimit)||effectiveQrLimit<0)throw Object.assign(new Error("Review the plan table limit."),{status:409});
             const activeSnap = await tx.get(restaurantRef.collection("tables").where("active", "==", true));
             if (!tableSnap.data().active && activeSnap.size >= effectiveQrLimit) {
               throw Object.assign(new Error(plan.name + " allows " + effectiveQrLimit + " active QR tables. Deactivate another table or upgrade the plan."), { status: 409 });

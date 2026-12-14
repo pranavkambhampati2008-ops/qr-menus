@@ -43,7 +43,7 @@ function clearAdminWorkspace() {
   $("search").value=$("venueFilter").value="";
   latestData = undefined;
   managementData = undefined;
-  ["stats", "restaurantRows", "subscriptionRows", "planCatalogRows", "managedSubscriptionRows", "invoiceRows", "qrRows", "orderRows", "activityRows"].forEach(id => $(id).replaceChildren());
+  ["stats","recentVenues","statusChart", "restaurantRows", "subscriptionRows", "planCatalogRows", "managedSubscriptionRows", "invoiceRows", "qrRows", "orderRows", "activityRows"].forEach(id => $(id).replaceChildren());
   if ($("restaurantEditor").open) $("restaurantEditor").close();
   $("restaurantEditorForm").reset();
   clearFestivalWorkspace();
@@ -196,8 +196,9 @@ async function adminRequest(path, method, body) {
     body: body ? JSON.stringify(body) : undefined,
     cache: "no-store"
   });
-  const data = await response.json().catch(() => ({}));
+  const data = await response.json().catch(() => null);
   if (epoch !== authEpoch || auth.currentUser?.uid !== account.uid || session !== adminSession) throw new Error("The admin session changed.");
+  if(!data||typeof data!=="object"||Array.isArray(data))throw new Error("The server response could not be confirmed. Refresh before retrying.");
   if (!response.ok) {
     if (data.code === "ADMIN_UNLOCK_REQUIRED" || (session && response.status === 401)) {
       lockAdmin(data.error || "Session expired. Enter your PIN to unlock again.");
@@ -257,6 +258,20 @@ async function loadDashboard() {
   try { await loadManagement(); } catch (error) { msg("subscriptionMsg", "Core dashboard loaded. Billing/QR data: " + error.message); }
 }
 function renderStats(stats) {
+  const chart=$("statusChart"), recent=$("recentVenues");
+  chart.replaceChildren();recent.replaceChildren();
+  for(const key of ["active","pending","paused","suspended","rejected","archived"]){
+    const label=document.createElement("label"),bar=document.createElement("progress");
+    bar.max=stats.total||1;bar.value=stats[key]||0;
+    label.append(key,bar,String(bar.value)); chart.append(label);
+  }
+  const registrations=latestData.restaurants.filter(r=>r.createdAt).slice(0,5);
+  if(!registrations.length)recent.textContent="No dated registrations.";
+  for(const r of registrations){
+    const btn=document.createElement("button");
+    btn.className="secondary";btn.textContent=r.name+" · "+date(r.createdAt);
+    btn.onclick=()=>openVenue(r);recent.append(btn);
+  }
   const items = [
     ["Restaurants", stats.total], ["Active", stats.active],
     ["Pending approval", stats.pending], ["Rejected", stats.rejected],
@@ -422,7 +437,8 @@ restaurantEditorForm.addEventListener("submit", async event => {
   editorButtons.forEach(button => { button.disabled = true; });
   msg("restaurantEditorError", "");
   try {
-    await api("POST", action);
+    const result=await api("POST", action);
+    if(result.success!==true||!result.restaurantId)throw Error("Could not confirm the save. Refresh before retrying.");
     restaurantEditor.close();
     const note = editing ? "Restaurant details updated." : "Restaurant added as pending approval.";
     try { await loadDashboard(); msg("restaurantMsg", note); }
