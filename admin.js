@@ -673,6 +673,10 @@ function showManualAction(){
   msg("manualSummary",copy+(sub?.paymentStatus==="complimentary"?" · Complimentary access":""));
   if(grant||change)$("saveManualBilling").textContent=grant?"Grant complimentary month":"Change plan now";
 }
+function planCycle({billingPeriod,billingInterval=1}){
+ const unit={daily:'day',weekly:'week',monthly:'month',yearly:'year'}[billingPeriod]||'month';
+ return billingInterval===1?unit:billingInterval+' '+unit+'s';
+}
 function fillManualCatalog(){
   const selected=$("manualConfigTier").value, venue=$("manualVenue").value, tier=$("manualTier").value, plans=managementData.manualPlans||[];
   $("manualVenue").replaceChildren(new Option("Select a restaurant",""));
@@ -682,7 +686,7 @@ function fillManualCatalog(){
   $("manualVenue").value=venue;$("manualVenue").selectedIndex=Math.max(0,$("manualVenue").selectedIndex);
   for(const [id,value] of [["manualTier",tier],["manualConfigTier",selected]]){
     const field=$(id);field.replaceChildren();
-    for(const p of plans)field.add(new Option(p.name+" · "+(p.qrLimit===null?"Unlimited":p.qrLimit)+" QRs · "+money(p.amountPaise/100)+" / month",p.id));
+    for(const p of plans)field.add(new Option(p.name+" · "+(p.qrLimit===null?"Unlimited":p.qrLimit)+" QRs · "+money(p.amountPaise/100)+" / "+planCycle(p),p.id));
     field.value=value;field.selectedIndex=Math.max(0,field.selectedIndex);
   }
   for(const id of ["manualStart","manualPaidOn"])if(!$(id).value)$(id).value=manualToday();

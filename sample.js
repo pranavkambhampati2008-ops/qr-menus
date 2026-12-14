@@ -23,3 +23,36 @@
  };
  document.getElementById('reset').onclick=reset;
 })();
+
+(()=>{
+ const root=document.getElementById('publicPlans');
+ if(!root)return;
+ function planCycle({billingPeriod,billingInterval=1}){
+ const unit={daily:'day',weekly:'week',monthly:'month',yearly:'year'}[billingPeriod]||'month';
+ return billingInterval===1?unit:billingInterval+' '+unit+'s';
+}
+
+ async function refresh(){
+  try{
+   const res=await fetch('/api/billing/create-subscription',{cache:'no-store'});
+   if(!res.ok)throw Error();
+   const {plans}=await res.json();
+   if(!plans.length){root.textContent='Contact TableReach for current pricing.';return;}
+   root.replaceChildren(...plans.map(plan=>{
+    const card=document.createElement('article'),title=document.createElement('h3');
+    const price=document.createElement('b'),limit=document.createElement('p');
+    title.textContent=plan.name;
+    price.textContent='₹'+Number(plan.baseAmount).toLocaleString('en-IN');
+    limit.textContent=plan.qrLimit===null?'Unlimited active tables':plan.qrLimit+(plan.qrLimit===1?' active table':' active tables');
+    card.append(title,price,' / '+planCycle(plan),limit);
+    return card;
+   }));
+  }catch{
+   const retry=document.createElement('button');
+   retry.textContent='Retry pricing';retry.onclick=refresh;
+   root.replaceChildren('Pricing is temporarily unavailable.',retry);
+  }
+ }
+ refresh();
+ window.addEventListener('pageshow',event=>{if(event.persisted)refresh();});
+})();

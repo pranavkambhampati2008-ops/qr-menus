@@ -51,3 +51,21 @@ test("a grant requires explicit review and protects suspended and gateway terms"
  await assert.rejects(fixture({status:"active"}).act("manual-complimentary"),/non-manual/);
  await assert.rejects(fixture({billingMode:"manual",status:"suspended"}).act("manual-complimentary"),/Reactivate/);
 });
+
+test("catalog displays active admin plans, preserves overrides and excludes private fields",async()=>{
+ const docs=[{id:"annual",data:()=>({name:"Annual",base:6000,qrLimit:24,billingPeriod:"yearly",billingInterval:1,updatedBy:"private"})},
+  {id:"premium",data:()=>({active:false})}];
+ const db={collection:()=>({get:()=>({docs})}),doc:path=>path,getAll:(...paths)=>paths.map(path=>({data:()=>path.endsWith("/starter")?{qrLimit:8}:undefined}))};
+ const plans=await ctx.module.exports.manualCatalog(db);
+ assert.equal(plans.length,3);assert.equal(plans[0].qrLimit,8);
+ const plan=plans.find(p=>p.id==="annual");
+ assert.equal(plan.amountPaise,600000);assert.equal(plan.qrLimit,24);assert.equal(plan.billingPeriod,"yearly");
+ assert.equal(plan.updatedBy,undefined);
+});
+test("annual admin plan grants one year for a recorded payment",async()=>{
+ const f=fixture();
+ f.rows.set("systemBillingPlans/annual",{name:"Annual",base:6000,qrLimit:24,billingPeriod:"yearly",billingInterval:1});
+ await f.act("manual-assign",{planId:"annual",startOn:"2026-12-14"});
+ await f.act("manual-payment",{amountPaise:600000,paidOn:"2026-12-14",method:"upi",reference:"test001"});
+ assert.equal(f.sub().renewsOn,"2027-12-14");
+});

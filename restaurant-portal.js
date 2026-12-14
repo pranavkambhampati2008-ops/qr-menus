@@ -721,6 +721,10 @@ function applyPlanAvailability(){
   else{button.disabled=false;button.textContent='Choose '+(button.dataset.planName||id);}
  });
 }
+function planCycle({billingPeriod,billingInterval=1}){
+ const unit={daily:'day',weekly:'week',monthly:'month',yearly:'year'}[billingPeriod]||'month';
+ return billingInterval===1?unit:billingInterval+' '+unit+'s';
+}
 async function loadPlanOptions(){
  const root=$('planOptions'),current=workspaceGuard();if(!root||!current())return;root.innerHTML='<p class="muted">Loading plans…</p>';
  try{
@@ -733,7 +737,7 @@ async function loadPlanOptions(){
    const card=document.createElement('div');card.className='stat';
    const title=document.createElement('span');title.className='eyebrow';title.textContent=plan.id==='starter'?plan.name+' · Base plan':plan.name;
    const price=document.createElement('b');price.textContent='₹'+Number(plan.baseAmount).toLocaleString('en-IN');
-   const cycle=document.createElement('span');cycle.style.fontSize='13px';cycle.textContent=' / '+(plan.billingInterval>1?plan.billingInterval+' ':'')+plan.billingPeriod;
+   const cycle=document.createElement('span');cycle.style.fontSize='13px';cycle.textContent=' / '+planCycle(plan);
    price.appendChild(cycle);
    const allowance=document.createElement('span');allowance.className='muted';allowance.textContent=(plan.qrLimit===null?'Unlimited active QR codes':plan.qrLimit+' active QR codes')+(billingMode==='sandbox'?' · GST '+plan.gstRate+'% extra':'');
    const total=document.createElement('span');total.className='muted';total.textContent='Total per cycle: ₹'+Number(plan.totalAmount).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -784,7 +788,7 @@ function loadSubscription(){
   }finally{running=false;if(button&&ready())button.disabled=false;}
  }
  render({planId:restaurant.planId,status:restaurant.subscriptionStatus});
- if(button)button.onclick=refresh;
+ if(button)button.onclick=()=>{void refresh();void loadPlanOptions();};
  const onVisible=()=>{if(!document.hidden)void refresh();};
  document.addEventListener('visibilitychange',onVisible);
  stopSubscription=()=>{stopped=true;document.removeEventListener?.('visibilitychange',onVisible);if(button)button.onclick=null;};

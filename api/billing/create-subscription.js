@@ -10,7 +10,7 @@ module.exports=async(req,res)=>{
    if(!sandboxBillingEnabled()){
     const plans=await manualCatalog(db);
     return send(res,200,{billingMode:"manual",plans:plans.map(p=>({id:p.id,name:p.name,baseAmount:p.amountPaise/100,
-      qrLimit:p.qrLimit,billingPeriod:"monthly",billingInterval:1,
+      qrLimit:p.qrLimit,billingPeriod:p.billingPeriod,billingInterval:p.billingInterval,
       showWatermark:guestPresentation({planId:p.id,subscriptionStatus:"active"}).showWatermark}))});
    }
    const plans=await getPlanCatalog(db);
