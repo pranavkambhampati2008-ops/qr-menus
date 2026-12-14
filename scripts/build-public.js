@@ -37,4 +37,4 @@ if(require.main===module){
 }
 module.exports={outputDir,publicFiles};
 
-if(require.main===module&&process.env.VERCEL_ENV==="production")execFileSync(process.execPath,[path.join(__dirname,"hosting-check.cjs")],{stdio:"inherit"});
+if(require.main===module&&process.env.VERCEL_ENV==="production")execFileSync(process.execPath,[path.join(__dirname,"check-table-registry.cjs")],{stdio:"inherit",timeout:45000});

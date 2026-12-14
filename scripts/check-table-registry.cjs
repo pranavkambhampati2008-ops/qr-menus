@@ -11,6 +11,19 @@ async function audit(){
  const venues=await db.collection("restaurants").select("status","ownerVerifiedAt","ownerUid","billingMode","subscriptionStatus","subscriptionStartsAt","subscriptionAccessUntil").get();
  const tables=await db.collectionGroup("tables").select("active","tableNumber").get();
  const counts={venues:venues.size,tables:tables.size,origin:!!printedQrOrigin(),eligible:0,inactive:0,missingVenue:0,invalidId:0,pausedOrPending:0,noSubscription:0,needsOwnerReview:0,ownerAuthVerified:0,ownerMembership:0,nonCanonical:0};
+ const safe=(val,choices)=>choices.includes(val)?val:"other";
+ if(venues.size===1){
+ const v=venues.docs[0],r=v.data(),s=(await db.collection("subscriptions").doc(v.id).get()).data();
+ counts.state=safe(r.status,["active","pending","suspended","paused","rejected"]);
+ counts.plan=safe(s?.planId,["starter","professional","premium"]);
+ counts.sub=s?safe(s.status,["active","inactive","expired","pending","suspended","cancelled"]):"absent";
+ counts.manual=s?.billingMode==="manual";
+ counts.menuItems=(await v.ref.collection("menuItems").select().get()).size;
+ if(r.ownerUid){
+ try{const u=await admin.getAuth(app).getUser(r.ownerUid);counts.emailVerified=u.emailVerified;counts.disabled=u.disabled;}catch(e){counts.identity=e.code==="auth/user-not-found"?"missing":"lookup_failed";}
+ counts.profile=(await db.collection("userProfiles").doc(r.ownerUid).get()).data()?.restaurantId===v.id;
+ }
+ }
  const records=new Map(venues.docs.map(v=>[v.ref.path,v.data()]));
  const review=new Set();
  for(const t of tables.docs){
