@@ -221,6 +221,10 @@ async function run(){
   page.on("pageerror",e=>pageErrors.push(e.message));
   const menuUrl=origin+"/restaurant-menu.html?restaurant=browsersmoke&table=01";
   await page.goto(origin+"/");
+  await page.locator("#demo [data-price]").first().click();
+  await page.locator("#send").click();
+  await page.getByText(/Order received!/).waitFor();
+  await page.locator("header .login").click();
   await page.waitForURL(origin+"/restaurant-portal.html");
   await page.goto(origin+"/?table=01");
   await page.getByRole("heading",{name:"Table QR link unavailable"}).waitFor();
@@ -571,3 +575,4 @@ async function run(){
  }finally{await browser.close();}
 }
 run().catch(err=>{console.error(err);process.exitCode=1;}).finally(async()=>{server.close();await admin.deleteApp(admin.getApp());});
+

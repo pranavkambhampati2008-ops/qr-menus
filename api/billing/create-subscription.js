@@ -2,7 +2,7 @@
 const admin=require("../../lib/firebase-admin");
 const {store,ownerContext,send,amountFor,razorpay,getPlanCatalog,getRazorpayPlan,subscriptionCycleCount}=require("../../lib/subscriptions");
 const {guestPresentation}=require("../../lib/menu-presentation");
-const {manualCatalog,sandboxBillingEnabled}=require("../../lib/manual-subscriptions");
+const {manualCatalog,sandboxBillingEnabled,statusOf}=require("../../lib/manual-subscriptions");
 module.exports=async(req,res)=>{
  if(req.method==="GET"){
   try{
@@ -21,6 +21,28 @@ module.exports=async(req,res)=>{
   }catch(error){console.error("billing_plan_catalog_failed",error);return send(res,500,{error:"Could not load subscription plans."});}
  }
  if(req.method!=="POST")return send(res,405,{error:"Method not allowed"});
+ if(req.body?.action==="my-subscription"){
+  try{
+   const {db,restaurantId}=await ownerContext(req);
+   const snapshot=await db.doc("subscriptions/"+restaurantId).get();
+   const s=snapshot.data()||{};
+   const summary={restaurantId,planId:s.planId||null,planName:s.planName||PLANS[s.planId]?.name||null,
+    status:snapshot.exists?statusOf(s):"not_started",billingMode:s.billingMode||null,
+    paymentStatus:s.paymentStatus||null,coverageStarts:s.coverageStarts||null,renewsOn:s.renewsOn||null,
+    nextPlanName:s.nextPlanName||null,qrLimit:s.qrLimit===null?null:s.qrLimit};
+   let invoices=null;
+   try{
+    const history=await db.collection("subscriptionInvoices").where("restaurantId","==",restaurantId).limit(100).get();
+    invoices=history.docs.map(doc=>{
+     const i=doc.data();
+     return {planName:i.planName||i.planId||"TableReach plan",billingMode:i.billingMode||null,
+      totalAmountPaise:i.totalAmountPaise||0,paidOn:i.paidOn||null,gstRate:i.gstRate??18,
+      createdMs:i.createdAt?.toMillis?.()||0};
+    }).sort((x,y)=>y.createdMs-x.createdMs);
+   }catch{console.warn("subscription_history_unavailable");}
+   return send(res,200,{summary,invoices});
+  }catch(error){return send(res,error.status||503,{error:error.status?error.message:"Could not refresh the subscription."});}
+ }
  if(!sandboxBillingEnabled())return send(res,409,{error:"Online subscription checkout is disabled. Contact TableReach to activate or renew your plan."});
  try{
   const {db,user,restaurantId}=await ownerContext(req),planId=String(req.body?.planId||"");
@@ -49,3 +71,4 @@ module.exports=async(req,res)=>{
   return send(res,201,{keyId:process.env.RAZORPAY_KEY_ID,subscriptionId:created.id,planId,planName:plan.name,baseAmount:amount.baseRupees,billingPeriod:plan.billingPeriod||"monthly",billingInterval:Number(plan.billingInterval||1),gstRate:amount.gstRate,gstAmount:(amount.gstPaise/100).toFixed(2),totalAmount:amount.totalRupees,currency:"INR"});
  }catch(e){return send(res,e.status||500,{error:e.message||"Could not start subscription."});}
 };
+

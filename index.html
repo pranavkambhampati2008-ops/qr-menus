@@ -1,27 +1,65 @@
 <!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="robots" content="noindex,nofollow">
-<title>TableReach · Restaurant Management</title>
-</head>
-<body>
+<html lang="en-IN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TableReach | QR Menus &amp; Table Ordering for Restaurants and Cafés</title>
+<meta name="description" content="Manage QR menus, table orders, service requests and PDF bills with TableReach. Try a sample café order, compare plans or sign in to your restaurant.">
+<meta name="theme-color" content="#f9f6ec">
+<link rel="canonical" href="https://qr-menus-private-preview.vercel.app/"><meta property="og:url" content="https://qr-menus-private-preview.vercel.app/"><meta property="og:type" content="website">
+<meta property="og:site_name" content="TableReach"><meta property="og:title" content="TableReach · QR menus and table ordering">
+<meta property="og:description" content="From a guest’s first scan to the final bill. Explore a café demo and manage your restaurant.">
+<link rel="icon" href="/reach.svg" type="image/svg+xml"><link rel="stylesheet" href="/welcome.css">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"WebSite","name":"TableReach","url":"https://qr-menus-private-preview.vercel.app/"}</script>
+</head><body>
+<div id="portalEntry">
+<header><a class="brand" href="/"><img alt="" src="/reach.svg" width="38" height="38">TableReach</a>
+<nav aria-label="Main"><a href="#how">How it works</a><a href="#plans">Pricing</a><a href="#help">Help</a><a href="#contact">Contact me</a></nav>
+<a class="login" href="/restaurant-portal.html">Restaurant login <span aria-hidden="true">↗</span></a></header>
 <main>
-  <p id="portalEntry">Open the <a href="/restaurant-portal.html">TableReach restaurant management portal</a>.</p>
-  <section id="legacyQrError" aria-labelledby="legacyQrTitle" hidden>
-    <h1 id="legacyQrTitle">Table QR link unavailable</h1>
-    <p>This link is incomplete or invalid. Scan the QR code on your table again, or ask restaurant staff for help.</p>
-  </section>
-  <noscript><p>Table QR links need JavaScript. Open this link in a browser with JavaScript enabled, or ask restaurant staff for help.</p></noscript>
-</main>
+<section class="hero">
+<div class="pitch">
+<p class="label"><i></i> For restaurants &amp; cafés</p>
+<h1>From the first scan to the <em>final bill.</em></h1>
+<p class="lead">Give every table a QR menu. Guests order from their phones, and your team sees orders, service requests and bills in one place.</p>
+<div class="buttons"><a class="cta" href="/restaurant-portal.html#signup">Register your restaurant <span aria-hidden="true">→</span></a><a href="#demo">Try the demo ↓</a></div>
+</div>
+<div id="demo" class="stage">
+<div class="stamp" aria-hidden="true">TABLE<br><b>07</b></div>
+<section class="menu" aria-labelledby="sample">
+<div class="tag">Interactive demo <span>Table 07</span></div>
+<h2 id="sample">The Fig Café</h2>
+<p class="sub">All-day brunch</p>
+<div class="dish"><div><b>Masala toast</b><small>Chilli butter, cheese, coriander</small></div><span>₹180</span><button data-price="180" aria-label="Add masala toast">+</button></div>
+<div class="dish"><div><b>Filter coffee</b><small>Chicory, milk, jaggery</small></div><span>₹90</span><button data-price="90" aria-label="Add filter coffee">+</button></div>
+<div class="dish"><div><b>Mango lassi</b><small>Alphonso mango, cardamom</small></div><span>₹140</span><button data-price="140" aria-label="Add mango lassi">+</button></div>
+<button id="send" disabled>Add a dish to start</button>
+<div class="sampleFoot"><span id="feedback" role="status">Sample only. No live orders.</span><button id="reset">Reset</button></div>
+</section>
+</div></section>
+<section id="how" class="band"><p class="label">How TableReach works</p><h2>One QR for each table.</h2>
+<div class="cols">
+<article><span>01 / Menu</span><h3>Update dishes as you go</h3><p>Add photos, change prices or mark a dish unavailable. The same printed code opens the updated menu.</p></article>
+<article><span>02 / Service</span><h3>See what each table needs</h3><p>Guests can order, ask for water, call a waiter or request the bill without installing an app.</p></article>
+<article><span>03 / Billing</span><h3>Bring the bill together</h3><p>Combine unpaid orders for one visit. Confirm payment, then download the receipt or share the PDF from a supported device.</p></article>
+</div></section>
+<section id="plans"><p class="label">Monthly plans</p><h2>Choose by table count.</h2>
+<div class="cols plans"><article><h3>Basic</h3><b>₹399</b> / month<p>7 active tables</p></article><article><h3>Standard</h3><b>₹699</b> / month<p>11 active tables</p></article><article><h3>Premium</h3><b>₹999</b> / month<p>Unlimited active tables</p></article></div>
+<p>Default plan limits are shown. Confirm your allowance before activation. Registration does not take payment.</p>
+<a class="cta" href="/restaurant-portal.html#signup">Create a restaurant account →</a></section>
+<section id="help" class="band"><p class="label">Getting started</p><h2>Restaurant help</h2>
+<details><summary>How do I open my restaurant dashboard?</summary><p>Use <a href="/restaurant-portal.html">Restaurant login</a> with your original account. Team members should first open their invitation. Staff can use the <a href="/staff.html">order desk</a>.</p></details>
+<details><summary>When can guests start ordering?</summary><p>Verify the owner email, complete restaurant approval and activate a plan. Add your dishes and register your tables. Check the guest link on a signed-out phone before printing.</p></details>
+<details><summary>Can I add tables without replacing my QRs?</summary><p>Yes. Generating tables 1–15 after registering 1–10 adds only 11–15 if your allowance covers them. Disabled tables stay disabled until you reactivate them.</p></details>
+<details><summary>Where is the menu for my table?</summary><p>Scan the QR at your seat. If you see a message about an unavailable table, ask staff to check the table and restaurant status in their console.</p></details>
+</section><section id="contact"><p class="label">Talk to Pranav</p><h2>Contact me</h2><p>Need help setting up your restaurant or choosing a plan?</p><div><a href="tel:+917569164715">+91 75691 64715</a> · <a href="mailto:pranavkambhampati2008@gmail.com">pranavkambhampati2008@gmail.com</a></div></section></main>
+<footer><b>TableReach</b><a href="/restaurant-portal.html">Restaurant login</a><a href="/staff.html">Staff desk</a></footer>
+</div>
+<section id="legacyQrError" aria-labelledby="legacyQrTitle" hidden><h1 id="legacyQrTitle">Table QR link unavailable</h1><p>This link is incomplete or invalid. Scan the QR code on your table again, or ask restaurant staff for help.</p></section>
 <script id="legacyQrEntry">
 (() => {
   const params = new URLSearchParams(location.search);
   const restaurants = params.getAll("restaurant");
   const tables = params.getAll("table");
   if (restaurants.length === 0 && tables.length === 0) {
-    location.replace("/restaurant-portal.html");
     return;
   }
 
@@ -39,5 +77,4 @@
   location.replace("/restaurant-menu.html?" + canonical.toString());
 })();
 </script>
-</body>
-</html>
+<script src="/sample.js" defer></script></body></html>

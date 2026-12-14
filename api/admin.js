@@ -344,8 +344,8 @@ module.exports = async (req, res) => {
         if (!["paused", "suspended"].includes(current.status)) throw Object.assign(new Error("Only suspended restaurants can be reactivated."), { status: 409 });
         nextStatus = "active";
       } else {
-        if (current.status !== "active") throw Object.assign(new Error("Use the ordinary approval flow for a non-active restaurant."), { status: 409 });
-        nextStatus = current.status;
+        if (typeof current.status!=="string" || current.status.trim().toLowerCase() !== "active") throw Object.assign(new Error("Use the ordinary approval flow for a non-active restaurant."), { status: 409 });
+        nextStatus = "active";
       }
       if (approvedOwner) {
         if (current.ownerUid !== ownerCheck.ownerUid || (!current.ownerUid && current.email !== ownerCheck.email)) {
@@ -389,3 +389,4 @@ module.exports.requireAdmin = requireAdmin;
 module.exports.send = send;
 module.exports.stamp = stamp;
 module.exports.isValidRestaurantEmail = isValidRestaurantEmail;
+

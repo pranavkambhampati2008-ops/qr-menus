@@ -331,8 +331,8 @@ function renderRestaurants() {
       if (restaurant.ownerAssigned) addAction("Approve", "approve", "good");
       addAction("Reject", "reject", "danger");
     }
-    if (restaurant.status === "active") {
-      if (!restaurant.ownerVerified && restaurant.ownerAssigned) addAction("Verify owner", "verify-owner", "good");
+    if (String(restaurant.status).trim().toLowerCase() === "active") {
+      if ((!restaurant.ownerVerified || restaurant.status!=="active") && restaurant.ownerAssigned) addAction("Verify owner", "verify-owner", "good");
     }
     if (["active", "paused"].includes(restaurant.status)) addAction("Suspend", "suspend", "danger");
     if (["paused", "suspended"].includes(restaurant.status)&&restaurant.ownerAssigned) addAction("Reactivate", "reactivate", "good");
@@ -1015,3 +1015,4 @@ if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("/admin-sw.js").catch(() => {});
 }
 })();
+

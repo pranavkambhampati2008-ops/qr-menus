@@ -106,6 +106,7 @@ $('linkGoogle').onclick=async()=>{
  }
 };
 function authMode(mode){const signup=mode==='signup';$('signupFields').classList.toggle('hidden',!signup);$('loginFields').classList.toggle('hidden',signup);$('authTitle').textContent=signup?'Create your restaurant account':'Welcome back';$('showSignup').classList.toggle('secondary',!signup);$('showLogin').classList.toggle('secondary',signup);setMsg('authMsg','');}
+if(location.hash==='#signup')authMode('signup');
 $('showSignup').onclick=()=>authMode('signup');$('showLogin').onclick=()=>authMode('login');
 $('signup').onclick=async()=>{
  const button=$('signup'); let attempt=null, account=null;
@@ -474,8 +475,8 @@ function listenTables(){
 }
 function guestBlockers(venue,now=Date.now()){
  const issues=[];
- if(venue?.status!=='active')issues.push(venue?.status==='paused'?'publish the paused menu':'ask Super Admin to review restaurant status');
- if(!venue?.ownerVerifiedAt?.toMillis)issues.push('verify the owner email and confirm ownership in Super Admin');
+ if(String(venue?.status).trim().toLowerCase()!=='active')issues.push(venue?.status==='paused'?'publish the paused menu':'ask Super Admin to review restaurant status');
+ if(!venue?.ownerVerifiedAt?.toMillis||venue.status!=='active')issues.push('verify the owner email and confirm ownership in Super Admin');
  if(venue?.subscriptionStatus!=='active'||(venue.billingMode==='manual'&&!(venue.subscriptionStartsAt?.toMillis?.()<=now&&venue.subscriptionAccessUntil?.toMillis?.()>now)))issues.push('activate the restaurant subscription');
  return issues;
 }
@@ -744,38 +745,50 @@ async function loadPlanOptions(){
  }catch(error){if(current())root.textContent='Subscription plans unavailable: '+error.message;}
 }
 function loadSubscription(){
- if(stopSubscription)stopSubscription();
- stopSubscription=watchWorkspace(db.collection('subscriptions').doc(restaurantId),s=>{
-  const data=s.data()||{}, manual=data.billingMode==='manual';
-  let status=data.status||'not_started';
-  if(manual&&status==='active'){
-   const now=Date.now(),start=Date.parse(data.coverageStarts+'T00:00:00+05:30'),end=Date.parse(data.renewsOn+'T00:00:00+05:30');
-   if(now<start)status='scheduled';else if(now>=end)status=now<end+Number(data.graceDays||0)*86400000?'grace':'expired';
-  }
-  const plan=data.planName||'No plan selected';currentSubscriptionStatus=status;currentPlanId=data.planId||null;applyPlanAvailability();
-  const statusEl=$('subscriptionStatus');if(statusEl)statusEl.textContent=plan+' · '+String(status).replace(/_/g,' ').toUpperCase();
-  const note=$('subscriptionNote');if(note){
-   const text={active:'Plan active.',pending:'Plan assigned. Awaiting confirmed payment.',scheduled:'Payment recorded. Coverage starts on '+data.coverageStarts+' (IST).',
-    grace:'Renewal overdue. QR access is in its grace period.',expired:'Subscription expired. Contact TableReach to renew.',
-    past_due:'Payment overdue. Contact TableReach to renew.',suspended:'Subscription suspended. Contact TableReach for help.'};
-   note.textContent=(text[status]||'Contact TableReach to activate or renew a plan.')+
-    (manual&&data.renewsOn?' Renewal date: '+data.renewsOn+' (IST).':'')+(manual&&data.nextPlanName?' Next plan: '+data.nextPlanName+'.':'');
-  }
-  if(s.exists&&s.data().status==='active')restaurant.planId=s.data().planId;
- },e=>{if($('subscriptionNote'))$('subscriptionNote').textContent='Subscription status unavailable: '+e.message;});
- if(stopInvoices)stopInvoices();
- stopInvoices=watchWorkspace(db.collection('subscriptionInvoices').where('restaurantId','==',restaurantId),s=>{
-  const root=$('subscriptionInvoices');if(!root)return;root.innerHTML='';
-  if(!s.size){root.textContent='No subscription invoices yet.';return;}
-  s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.createdAt?.toMillis?.()||0)-(a.createdAt?.toMillis?.()||0)).forEach(inv=>{
-   const row=document.createElement('div');row.className='ops-row';const info=document.createElement('div'),name=document.createElement('strong'),meta=document.createElement('small');
-   name.textContent=(inv.planName||inv.planId||'TableReach plan')+' · ₹'+(Number(inv.totalAmountPaise||0)/100).toFixed(2);
-   meta.textContent=inv.billingMode==='manual'?'Payment recorded · '+(inv.paidOn||'Date pending'):
-    'Paid · GST '+Number(inv.gstRate??18)+'% · '+(inv.createdAt?.toDate?.().toLocaleDateString('en-IN')||'Date pending');
-   info.append(name,meta);row.append(info);root.appendChild(row);
-  });
- },e=>{$('subscriptionInvoices').textContent='Invoices unavailable: '+e.message;});
- loadPlanOptions();
+ stopSubscription?.();
+ const current=workspaceGuard(),account=user,rid=restaurantId,button=$('refreshSubscription');
+ let running=false,stopped=false;
+ const ready=()=>!stopped&&current();
+ function render(data){
+  const status=data.status||'not_started';
+  currentSubscriptionStatus=status;currentPlanId=data.planId||null;applyPlanAvailability();
+  const name=data.planName||({starter:'Basic',professional:'Standard',premium:'Premium'})[data.planId]||'No plan selected';
+  setMsg('subscriptionStatus',name+' · '+String(status).replace(/_/g,' ').toUpperCase());
+  const parts=[data.paymentStatus==='complimentary'?'Complimentary access.':status==='pending'?'Awaiting payment confirmation.':status==='not_started'?'Contact TableReach to activate a plan.':''];
+  if(data.renewsOn)parts.push('Renewal date '+data.renewsOn+' (IST).');
+  if(data.qrLimit!==undefined)parts.push(data.qrLimit===null?'Unlimited active tables.':data.qrLimit+' active tables allowed.');
+  if(data.nextPlanName)parts.push('Next plan: '+data.nextPlanName+'.');
+  setMsg('subscriptionNote',parts.filter(Boolean).join(' '));
+ }
+ async function refresh(){
+  if(running||!ready())return;
+  running=true;if(button)button.disabled=true;
+  try{
+   const token=await account.getIdToken();if(!ready())return;
+   const response=await fetch('/api/billing/create-subscription',{method:'POST',cache:'no-store',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({action:'my-subscription'})});
+   const {summary,invoices,error}=await response.json();if(!ready())return;
+   if(!response.ok||summary?.restaurantId!==rid)throw Error(error||'Unable to verify plan.');
+   render(summary);
+   const root=$('subscriptionInvoices');root.replaceChildren();
+   if(!invoices){root.textContent='Invoice history could not be refreshed.';return;}
+   if(!invoices.length){root.textContent='No subscription invoices yet.';return;}
+   for(const inv of invoices){
+    const row=document.createElement('div');row.className='ops-row';
+    const title=document.createElement('strong'),meta=document.createElement('small');
+    title.textContent=inv.planName+' · ₹'+(inv.totalAmountPaise/100).toFixed(2);
+    meta.textContent=inv.billingMode==='manual'?'Payment recorded · '+(inv.paidOn||'Date pending'):'Paid · GST '+inv.gstRate+'% · '+(inv.createdMs?new Date(inv.createdMs).toLocaleDateString('en-IN'):'Date pending');
+    row.append(title,meta);root.append(row);
+   }
+  }catch{
+   if(ready())setMsg('subscriptionNote','Showing the last known restaurant plan. Refresh to confirm the latest billing details.');
+  }finally{running=false;if(button&&ready())button.disabled=false;}
+ }
+ render({planId:restaurant.planId,status:restaurant.subscriptionStatus});
+ if(button)button.onclick=refresh;
+ const onVisible=()=>{if(!document.hidden)void refresh();};
+ document.addEventListener('visibilitychange',onVisible);
+ stopSubscription=()=>{stopped=true;document.removeEventListener?.('visibilitychange',onVisible);if(button)button.onclick=null;};
+ void refresh();loadPlanOptions();
 }
 
 async function startSubscription(planId){
@@ -1007,3 +1020,4 @@ function stopReports(){
 }
 
 })();
+
