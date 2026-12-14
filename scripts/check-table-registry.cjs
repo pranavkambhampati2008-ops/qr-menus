@@ -14,7 +14,9 @@ async function audit(){
  const safe=(val,choices)=>choices.includes(val)?val:"other";
  if(venues.size===1){
  const v=venues.docs[0],r=v.data(),s=(await db.collection("subscriptions").doc(v.id).get()).data();
- counts.state=safe(r.status,["active","pending","suspended","paused","rejected"]);
+ counts.state=safe(r.status,["active","pending","suspended","paused","rejected","inactive","removed","archived","approved","live","trial","open","closed","published","disabled","enabled","pending_approval","pending_review","draft","unpublished","pending_verification","blocked","unknown","Active","ACTIVE",""]);
+ counts.hasStatus=!!r.status;
+ counts.known=typeof r.status==="string"?safe(r.status.trim().toLowerCase(),["active","paused","inactive","pending","unverified","approved","rejected","suspended","removed","archived"]):"unset";
  counts.plan=safe(s?.planId,["starter","professional","premium"]);
  counts.sub=s?safe(s.status,["active","inactive","expired","pending","suspended","cancelled"]):"absent";
  counts.manual=s?.billingMode==="manual";
