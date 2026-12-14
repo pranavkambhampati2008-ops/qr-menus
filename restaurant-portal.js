@@ -32,8 +32,14 @@ void authReady.then(()=>{
 },()=>setMsg('authMsg','Could not prepare sign-in. Reload the page to try again.'));
 function normalizeEmail(email){return typeof email==='string'?email.trim().toLowerCase():'';}
 function hasProvider(account,provider){return Boolean(account?.providerData?.some(detail=>detail.providerId===provider));}
+let switchUid=null;
+function canSwitchAccount(){
+ return Boolean(switchUid && auth.currentUser?.uid===switchUid && !restaurantId);
+}
 function syncGoogleButton(){
- $('loginGoogle').disabled=!googleReady||googleSigningIn||passwordSigningIn||signingOut||Boolean(enrolment||auth.currentUser);
+ const switching=canSwitchAccount();
+ $('loginGoogle').textContent=switching?'Use another Google account':'Continue with Google';
+ $('loginGoogle').disabled=!googleReady||googleSigningIn||passwordSigningIn||signingOut||Boolean(enrolment||(auth.currentUser&&!switching));
 }
 function recoveryAllowed(account,role){
  if(pendingGoogle&&pendingGoogle.expiresAt<=Date.now())pendingGoogle=null;
@@ -42,7 +48,7 @@ function recoveryAllowed(account,role){
 }
 function showGoogleLink(account,role){$('googleLinkPanel').hidden=!recoveryAllowed(account,role);}
 $('loginGoogle').onclick=async()=>{
- if(!googleReady||auth.currentUser||googleSigningIn||passwordSigningIn||signingOut||enrolment||$('signup').disabled)return;
+ if(!googleReady||(auth.currentUser&&!canSwitchAccount())||googleSigningIn||passwordSigningIn||signingOut||enrolment||$('signup').disabled)return;
  googleSigningIn=true;pendingGoogle=null;syncGoogleButton();
  $('login').disabled=true;$('signup').disabled=true;setMsg('authMsg','Opening Google sign-in…');
  try{
@@ -50,9 +56,11 @@ $('loginGoogle').onclick=async()=>{
   provider.setCustomParameters({prompt:'select_account'});
   // Call the popup directly from the click, after the existing persistence setup.
   // The shared auth observer restores the workspace by Firebase UID and membership only.
+  const previous=auth.currentUser?.uid;
   await auth.signInWithPopup(provider);
+  if(previous&&auth.currentUser?.uid===previous)void restoreWorkspace(auth.currentUser,true);
  }catch(error){
-  if(auth.currentUser||signingOut)return;
+  if((auth.currentUser&&!canSwitchAccount())||signingOut)return;
   if(error?.code==='auth/account-exists-with-different-credential'){
    const email=normalizeEmail(error.email||error.customData?.email);
    let credential=null;
@@ -171,11 +179,16 @@ $('login').onclick=async()=>{
  try{
   await authReady;
   if(enrolment||signingOut||googleSigningIn)return;
-  if(auth.currentUser){await restoreWorkspace(auth.currentUser,true);return;}
+  if(auth.currentUser&&!canSwitchAccount()){await restoreWorkspace(auth.currentUser,true);return;}
+  if(!$('loginEmail').value.trim()||!$('loginPassword').value){
+   setMsg('authMsg','Enter the email and password you used for your restaurant, or choose a Google account.');return;
+  }
   setMsg('authMsg','Signing in…');
+  const previous=auth.currentUser?.uid;
   await auth.signInWithEmailAndPassword($('loginEmail').value.trim(),$('loginPassword').value);
+  if(previous&&auth.currentUser?.uid===previous)void restoreWorkspace(auth.currentUser,true);
   $('loginPassword').value='';
- }catch(e){if(!signingOut)setMsg('authMsg',e.message);}
+ }catch(e){if(!signingOut)setMsg('authMsg',e.code==='auth/invalid-credential'?'The restaurant email or password was not accepted. Check your email or choose Reset password.':e.message);}
  finally{passwordSigningIn=false;button.disabled=false;syncGoogleButton();}
 };
 $('logout').onclick=async()=>{
@@ -206,6 +219,7 @@ function watchWorkspace(query,next,error,options){
 }
 function resetWorkspace(account){
  const epoch=++workspaceEpoch;
+ switchUid=null;
  workspaceUid=account?.uid??null;
  stopWorkspaceListeners();
  user=account;restaurantId=null;restaurant=null;editingId=null;items=[];registeredTables=[];
@@ -246,8 +260,7 @@ async function restoreWorkspace(account,force=false){
   if(!current())return null;
   const target=profile.exists?profile.data().restaurantId:null;
   if(typeof target!=='string'||!target||target.includes('/')){
-   if(hasProvider(account,'google.com'))throw Error('This Google account has no linked restaurant workspace. Sign out and use your original account, or open your team invitation.');
-   throw Error('No restaurant workspace is linked to this account.');
+   throw Object.assign(Error('No workspace'),{code:'workspace/unlinked'});
   }
   const ref=db.collection('restaurants').doc(target);
   const member=await ref.collection('members').doc(account.uid).get({source:'server'});
@@ -273,6 +286,12 @@ async function restoreWorkspace(account,force=false){
  }catch(e){
   if(!current())return null;
   resetWorkspace(account);
+  switchUid=account.uid;
+  syncGoogleButton();
+  if(e.code==='workspace/unlinked'){
+   setMsg('authMsg',(account.email||'This account')+' has no linked restaurant workspace. Enter your original restaurant email and password above, choose another Google account, or open your team invitation.');
+   return null;
+  }
   setMsg('authMsg','You are still signed in, but your restaurant workspace could not load: '+e.message+
    (hasProvider(account,'password')?' If signup was interrupted, open Create account to finish it.':''));
   const retry=document.createElement('button');retry.id='retryWorkspace';retry.type='button';retry.textContent='Retry workspace loading';

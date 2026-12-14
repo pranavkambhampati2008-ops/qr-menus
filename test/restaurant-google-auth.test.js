@@ -44,8 +44,32 @@ async function fixture(){
  const user=(uid,email,tenant,role,provider)=>{const account={uid,email,emailVerified:true,providerData:[{providerId:provider}],
   async linkWithCredential(){events.push(['linked',uid]);this.providerData.push({providerId:'google.com'});return {user:this};}};
   actors.set(uid,{tenant,role});return account;};
- return {events,user,emit,n:id=>nodes.get(id),setPassword:u=>passwordUser=u,setPopup:f=>popupAction=f};
+ return {events,user,emit,n:id=>nodes.get(id),setPassword:u=>{passwordUser=u;nodes.get('loginEmail').value=u.email;nodes.get('loginPassword').value='fixture';},setPopup:f=>popupAction=f};
 }
+for(const method of ['password','google.com']){
+ test('a saved unlinked account can switch to the restaurant via '+method,async()=>{
+  const f=await fixture();
+  f.emit(f.user('saved','old@example.test',null,null,'google.com'));await next();
+  assert.equal(f.n('loginGoogle').disabled,false);
+  assert.match(f.n('loginGoogle').textContent,/another Google/);
+  const owner=f.user('real','owner@example.test','Original Dining','owner',method);
+  if(method==='password'){
+   f.setPassword(owner);await f.n('login').onclick();assert(f.events.includes('password'));
+  }else{
+   f.setPopup(()=>f.emit(owner));await f.n('loginGoogle').onclick();
+  }
+  await next();
+  assert.equal(f.n('welcome').textContent,'Original Dining',f.n('authMsg').textContent);
+  assert.equal(f.n('accountRole').textContent,'OWNER');
+  assert(!f.events.includes('create'));
+ });
+}
+test('admin uses a separate Firebase session from restaurant management',()=>{
+ const admin=fs.readFileSync(path.join(base,'admin.js'),'utf8');
+ assert.match(admin,/firebase\.initializeApp\(window\.FIREBASE_CONFIG, "platform-admin"\)/);
+ assert.match(admin,/auth = adminApp\.auth\(\)/);
+ assert.match(source,/firebase\.initializeApp\(window\.FIREBASE_CONFIG\)/);
+});
 const collision={code:'auth/account-exists-with-different-credential',email:'owner@example.test',credential:{providerId:'google.com',signInMethod:'google.com'}};
 test('Google signs in an existing manager through the same UID workspace and persistence',async()=>{
  const f=await fixture();const manager=f.user('manager-google','mgr@example.test','Verified Dining','manager','google.com');

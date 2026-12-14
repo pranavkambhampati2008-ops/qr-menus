@@ -9,8 +9,9 @@ if (!window.FIREBASE_CONFIG) {
   $("loginMsg").textContent = "Firebase configuration is missing.";
   return;
 }
-firebase.initializeApp(window.FIREBASE_CONFIG);
-auth = firebase.auth();
+// Keep the admin session separate from restaurant and staff logins on this origin.
+const adminApp = firebase.initializeApp(window.FIREBASE_CONFIG, "platform-admin");
+auth = adminApp.auth();
 const provider = new firebase.auth.GoogleAuthProvider();
 provider.setCustomParameters({ prompt: "select_account" });
 
