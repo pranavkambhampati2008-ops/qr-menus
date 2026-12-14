@@ -341,6 +341,10 @@ function renderRestaurants() {
     const primary=document.createElement("div");
     primary.className="actions";
     primary.append(actions.children[0],actions.children[1]);
+    if(!["removed","rejected"].includes(restaurant.status)){
+      const change=document.createElement("button");change.type="button";change.textContent="Change plan";
+      change.onclick=()=>openPlanEditor(restaurant.id);primary.append(change);
+    }
     const more=document.createElement("details"),toggle=document.createElement("summary");
     toggle.textContent="Account actions";
     more.append(toggle,actions);
@@ -642,9 +646,23 @@ function clearManualBilling(){
 function manualSubscription(){
   return managementData?.subscriptions.find(s=>s.id===$("manualVenue").value);
 }
+function openPlanEditor(id){
+  if(!managementData){msg("restaurantMsg","Refresh the billing details before changing plans.");return;}
+  $("manualVenue").value=id;
+  if($("manualVenue").value!==id){msg("restaurantMsg","Refresh the dashboard before changing this restaurant.");return;}
+  $("manualVenue").onchange();
+  const sub=manualSubscription();
+  $("manualAction").value=!sub||["pending","expired"].includes(sub.status)?"manual-complimentary":sub.status==="active"?"manual-change-now":"manual-assign";
+  $("manualTier").value=sub?.planId||"premium";
+  showManualAction();
+  location.hash="manualBilling";$("manualBilling").scrollIntoView({block:"start"});$("manualAction").focus({preventScroll:true});
+}
 function showManualAction(){
   const action=$("manualAction").value,sub=manualSubscription();
-  $("manualTierWrap").hidden=action!=="manual-assign";
+  const grant=action==="manual-complimentary",change=action==="manual-change-now";
+  $("manualTierWrap").hidden=!grant&&!change&&action!=="manual-assign";
+  $("manualNote").required=grant||change;
+  msg("planEffect",grant?"Starts today for one calendar month. No payment or invoice is recorded. Guest ordering still requires restaurant approval and a verified owner.":change?"Applies immediately. Current expiry and payment history stay unchanged. Any queued plan is cleared.":"");
   $("manualStartWrap").hidden=action!=="manual-assign"||(sub?.billingMode==="manual"&&sub.status!=="pending");
   $("manualRenewWrap").hidden=action!=="manual-extend";
   $("manualPaymentFields").hidden=action!=="manual-payment";
@@ -652,7 +670,8 @@ function showManualAction(){
   const copy=sub?.billingMode==="manual"?[sub.planName,sub.status,sub.renewsOn?"Renews "+sub.renewsOn:"No paid renewal date",
     sub.nextPlanName?"Next plan: "+sub.nextPlanName:""].filter(Boolean).join(" · "):
     sub?"This restaurant has legacy terms. Manual billing will not overwrite them.":"No manual plan assigned yet.";
-  msg("manualSummary",copy);
+  msg("manualSummary",copy+(sub?.paymentStatus==="complimentary"?" · Complimentary access":""));
+  if(grant||change)$("saveManualBilling").textContent=grant?"Grant complimentary month":"Change plan now";
 }
 function fillManualCatalog(){
   const selected=$("manualConfigTier").value, venue=$("manualVenue").value, tier=$("manualTier").value, plans=managementData.manualPlans||[];
@@ -663,7 +682,7 @@ function fillManualCatalog(){
   $("manualVenue").value=venue;$("manualVenue").selectedIndex=Math.max(0,$("manualVenue").selectedIndex);
   for(const [id,value] of [["manualTier",tier],["manualConfigTier",selected]]){
     const field=$(id);field.replaceChildren();
-    for(const p of plans)field.add(new Option(p.name+" · "+money(p.amountPaise/100)+" / month",p.id));
+    for(const p of plans)field.add(new Option(p.name+" · "+(p.qrLimit===null?"Unlimited":p.qrLimit)+" QRs · "+money(p.amountPaise/100)+" / month",p.id));
     field.value=value;field.selectedIndex=Math.max(0,field.selectedIndex);
   }
   for(const id of ["manualStart","manualPaidOn"])if(!$(id).value)$(id).value=manualToday();
@@ -682,7 +701,7 @@ function showManualPlanDefaults(){
   $("manualConfigLimit").value=current?.qrLimit??"";$("manualConfigGrace").value=current?.graceDays??0;
 }
 $("manualVenue").onchange=()=>{
-  ++manualRead;$("manualHistoryRows").replaceChildren();msg("manualBillingMsg","");showManualAction();
+  ++manualRead;$("manualNote").value="";$("manualHistoryRows").replaceChildren();msg("manualBillingMsg","");showManualAction();
 };
 $("manualAction").onchange=showManualAction;
 $("manualConfigTier").onchange=showManualPlanDefaults;
@@ -691,6 +710,13 @@ $("manualBillingForm").onsubmit=async event=>{
   const action=$("manualAction").value,restaurantId=$("manualVenue").value,session=adminSession,sub=manualSubscription();
   if(!restaurantId||!session)return;
   const payload={action,restaurantId,revision:sub?.revision||0,note:$("manualNote").value};
+  if(["manual-complimentary","manual-change-now"].includes(action)){
+    const planId=$("manualTier").value,p=managementData.manualPlans.find(p=>p.id===planId);
+    if(!p||!payload.note.trim()){msg("manualBillingMsg","Select a plan and enter a reason.");return;}
+    const target=$("manualVenue").selectedOptions[0].textContent;
+    if(!confirm((action==="manual-complimentary"?"Grant one complimentary month of ":"Switch immediately to ")+p.name+" for "+target+"? Any queued change will be cleared. No payment will be recorded."))return;
+    Object.assign(payload,{planId,confirmed:true});
+  }
   if(action==="manual-assign")Object.assign(payload,{planId:$("manualTier").value,startOn:$("manualStart").value});
   if(action==="manual-extend")payload.renewsOn=$("manualRenew").value;
   if(action==="manual-payment")Object.assign(payload,{amountPaise:Math.round(Number($("manualAmount").value)*100),
@@ -702,7 +728,7 @@ $("manualBillingForm").onsubmit=async event=>{
     $("manualNote").value="";$("manualReference").value="";$("manualAmount").value="";$("manualConfirmed").checked=false;
     msg("manualBillingMsg",data.duplicate?"That receipt is already recorded. No second payment was added.":
       action==="manual-payment"?"Payment recorded. No charge was attempted.":"Subscription updated.");
-    try{await loadManagement();}catch(error){if(session===adminSession)msg("manualBillingMsg","Saved, but refresh failed: "+error.message);}
+    try{await loadDashboard();}catch(error){if(session===adminSession)msg("manualBillingMsg","Saved, but refresh failed: "+error.message);}
   }catch(error){if(session===adminSession)msg("manualBillingMsg",error.message);}
   finally{$("saveManualBilling").disabled=false;}
 };

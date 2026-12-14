@@ -89,7 +89,7 @@
         <a href="#properties"><span>01</span> Restaurants</a>
         <a href="#subscriptionSnapshot"><span>02</span> Subscription snapshot</a>
         <a href="#subscriptions"><span>03</span> Plans &amp; subscriptions</a>
-        <a href="#manualBilling"><span>03B</span> Manual billing</a>
+        <a href="#manualBilling"><span>03B</span> Change plans</a>
         <a href="#payments"><span>04</span> Payments &amp; invoices</a>
         <a href="#qrRegistry"><span>05</span> QR registry</a>
         <a href="#orders"><span>06</span> Recent orders</a>
@@ -183,6 +183,8 @@
             <label>Restaurant<select id="manualVenue" required></select></label>
             <label>Action<select id="manualAction">
               <option value="manual-assign">Assign plan / queue change</option><option value="manual-payment">Record confirmed payment</option>
+              <option value="manual-change-now">Change plan now · keep expiry</option>
+              <option value="manual-complimentary">Grant one complimentary month</option>
               <option value="manual-extend">Extend expiry without recording a payment</option><option value="manual-suspend">Suspend subscription</option>
               <option value="manual-reactivate">Reactivate remaining coverage</option>
             </select></label>
@@ -198,6 +200,7 @@
             </fieldset>
             <label>Private note / reason<input id="manualNote" maxlength="250"></label>
           </div>
+          <p id="planEffect" class="muted" role="status"></p>
           <p id="manualSummary" class="muted"></p>
           <div class="actions"><button id="saveManualBilling" type="submit">Save subscription change</button>
             <button id="manualHistory" type="button" class="secondary">View private history</button></div>
