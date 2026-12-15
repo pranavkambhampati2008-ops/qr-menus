@@ -86,7 +86,7 @@ module.exports = async (req, res) => {
         planCatalog: catalog.map(plan => {
           const amount = amountFor(plan);
           return { id: plan.id, name: plan.name, baseAmount: amount.baseRupees, gstRate: amount.gstRate,
-            gstAmount: amount.gstPaise / 100, totalAmount: amount.totalPaise / 100, qrLimit: plan.qrLimit,
+            showWatermark:require("../../lib/menu-presentation").guestPresentation({planId:plan.id,subscriptionStatus:"active"},plan.showWatermark).showWatermark,gstAmount: amount.gstPaise / 100, totalAmount: amount.totalPaise / 100, qrLimit: plan.qrLimit,
             billingPeriod: plan.billingPeriod || "monthly", billingInterval: Number(plan.billingInterval || 1), active: plan.active !== false };
         }),
         totals: {
@@ -120,7 +120,7 @@ module.exports = async (req, res) => {
       }
       const ref = db.collection("systemBillingPlans").doc(id), prior = await ref.get();
       const existing = prior.exists ? prior.data() : {};
-      const plan = { planId:id, name, base, qrLimit, billingPeriod, billingInterval, active:true,
+      const plan = { ...(typeof body.showWatermark==="boolean"?{showWatermark:body.showWatermark}:{}),planId:id, name, base, qrLimit, billingPeriod, billingInterval, active:true,
         version:Number(existing.version || 0)+1, razorpayPlanId:null,
         createdAt:existing.createdAt || stamp(), updatedAt:stamp(), updatedBy:token.email };
       await ref.set(plan, { merge:true });

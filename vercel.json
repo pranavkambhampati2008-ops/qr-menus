@@ -25,6 +25,7 @@
       "work/pilot-admin-corrections": false
     }
   },
+  "crons": [{"path":"/api/bills/retry-delivery","schedule":"0 19 * * *"}],
   "buildCommand": "npm run build",
   "outputDirectory": "tablereach-static"
 }

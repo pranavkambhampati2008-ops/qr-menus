@@ -702,6 +702,7 @@ function fillManualCatalog(){
 }
 function showManualPlanDefaults(){
   const current=managementData?.manualPlans?.find(p=>p.id===$("manualConfigTier").value);
+  $("manualWatermark").value=current?.showWatermark===false?"no":"yes";
   $("manualConfigLimit").value=current?.qrLimit??"";$("manualConfigGrace").value=current?.graceDays??0;
 }
 $("manualVenue").onchange=()=>{
@@ -742,8 +743,8 @@ $("manualPlanForm").onsubmit=async event=>{
   const session=adminSession,limit=$("manualConfigLimit").value,button=$("saveManualPlan");
   button.disabled=true;
   try{
-    await managementApi({action:"manual-plan",planId:$("manualConfigTier").value,qrLimit:limit===""?null:Number(limit),graceDays:Number($("manualConfigGrace").value)});
-    await loadManagement();if(session===adminSession)msg("manualPlanMsg","Plan defaults saved. Existing paid terms are unchanged.");
+    await managementApi({action:"manual-plan",showWatermark:$("manualWatermark").value==="yes",planId:$("manualConfigTier").value,qrLimit:limit===""?null:Number(limit),graceDays:Number($("manualConfigGrace").value)});
+    await loadManagement();if(session===adminSession)msg("manualPlanMsg","Settings saved. The watermark applies to menus and new receipts on this plan.");
   }catch(error){if(session===adminSession)msg("manualPlanMsg",error.message);}
   finally{button.disabled=false;}
 };
@@ -797,6 +798,7 @@ function renderPlanCatalog() {
 }
 function editPlan(plan) {
   $("planId").value = plan.id; $("planIdInput").value = plan.id; $("planIdInput").readOnly = true;
+  $("planWatermark").value=plan.showWatermark===false?"no":"yes";
   $("planName").value = plan.name || ""; $("planBase").value = plan.baseAmount;
   $("planQrLimit").value = plan.qrLimit === null ? 0 : plan.qrLimit;
   $("planPeriod").value = plan.billingPeriod || "monthly"; $("planInterval").value = plan.billingInterval || 1; syncPlanIntervalConstraints();
@@ -815,7 +817,7 @@ $("resetPlan").onclick = resetPlanForm;
 syncPlanIntervalConstraints();
 $("planForm").onsubmit = async event => {
   event.preventDefault();
-  const payload = { action:"save-plan", id:$("planIdInput").value.trim().toLowerCase(), name:$("planName").value.trim(), base:Number($("planBase").value), qrLimit:Number($("planQrLimit").value), billingPeriod:$("planPeriod").value, billingInterval:Number($("planInterval").value) };
+  const payload = { action:"save-plan",showWatermark:$("planWatermark").value==="yes", id:$("planIdInput").value.trim().toLowerCase(), name:$("planName").value.trim(), base:Number($("planBase").value), qrLimit:Number($("planQrLimit").value), billingPeriod:$("planPeriod").value, billingInterval:Number($("planInterval").value) };
   if (!confirm("Save this plan? New subscriptions will use these terms. Existing subscriptions will not be changed.")) return;
   $("savePlan").disabled = true;
   try { await managementApi(payload); msg("planMsg", "Plan saved. Its next Razorpay plan will be generated using these terms."); resetPlanForm(); await loadManagement(); }

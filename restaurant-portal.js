@@ -977,7 +977,7 @@ function listenTeam(){
  },e=>{$('teamList').textContent='Team directory unavailable: '+e.message;});
 }
 const istOffset=330*60*1000,reportDayLength=24*60*60*1000;
-const reportInr=new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR',maximumFractionDigits:0});
+const reportInr=new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR',maximumFractionDigits:2});
 let reportDay=null,reportOrders=null,reportPaid=null,reportOpen=null,reportActive=null,stopPaidInvoices=null,reportClock=null;
 let orderReportTimer=null,orderReportRequest=null,reportStartAt=0,reportDirty=false;
 function istDay(now=Date.now()){
@@ -1026,14 +1026,15 @@ function alignReportDay(){
   let total=0;
   for(const doc of snapshot.docs){
    const row=doc.data();if(row.paymentStatus!=='paid'||row.currency!=='INR')continue;
-   if(!Number.isSafeInteger(row.total)||row.total<0||!Number.isSafeInteger(total+row.total)){
+   const paise=Math.round(row.total*100);
+   if(!Number.isSafeInteger(paise)||row.total<0||paise/100!==row.total||!Number.isSafeInteger(total+paise)){
     reportPaid=null;renderReports();return;
    }
-   total+=row.total;
+   total+=paise;
   }
   dailyReceipts=snapshot.docs.map(doc=>doc.data()).filter(i=>i.paymentStatus==='paid'&&i.currency==='INR')
    .sort((a,b)=>(b.settledAt?.toMillis?.()||0)-(a.settledAt?.toMillis?.()||0));
-  reportPaid=total;renderReports();
+  reportPaid=total/100;renderReports();
  },()=>{if(reportDay===day){reportPaid=null;renderReports();}},{includeMetadataChanges:true});
  renderReports();
 }

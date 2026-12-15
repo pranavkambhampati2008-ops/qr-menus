@@ -158,6 +158,7 @@
             <label>Plan ID <input id="planIdInput" required pattern="[a-z0-9][a-z0-9\-]{1,39}" placeholder="e.g. enterprise"></label>
             <label>Display name <input id="planName" required maxlength="50" placeholder="e.g. Enterprise"></label>
             <label>Price per billing cycle (₹) <input id="planBase" type="number" min="1" max="1000000" step="0.01" required></label>
+            <label>TableReach watermark<select id="planWatermark"><option value="yes">Show on menu and receipt</option><option value="no">Hide on menu and receipt</option></select></label>
             <label>QR allowance (0 = unlimited) <input id="planQrLimit" type="number" min="0" max="10000" step="1" value="7" required></label>
             <label>Frequency <select id="planPeriod"><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly" selected>Monthly</option><option value="yearly">Yearly</option></select></label>
             <label>Every <input id="planInterval" type="number" min="1" max="12" value="1" required aria-describedby="planIntervalHint"><small id="planIntervalHint" class="muted">Set the number of periods between charges (1–12).</small></label>
@@ -209,10 +210,11 @@
         </form>
         <ul id="manualHistoryRows" aria-label="Private subscription history"></ul>
         <form id="manualPlanForm" class="plan-form">
-          <h3>Defaults for new or renewed plans</h3>
+          <h3>Plan defaults &amp; watermark</h3><p>Watermark changes apply to guest menus and new receipts for all restaurants on the selected plan. Limits and grace periods apply at assignment or renewal.</p>
           <div class="plan-fields">
             <label>Plan<select id="manualConfigTier"></select></label>
             <label>Active table limit<input id="manualConfigLimit" type="number" min="1" max="999" placeholder="Blank for unlimited"></label>
+            <label>TableReach watermark<select id="manualWatermark"><option value="yes">Show on menu and receipt</option><option value="no">Hide on menu and receipt</option></select></label>
             <label>Grace days<input id="manualConfigGrace" type="number" min="0" max="30" value="0" required></label>
           </div>
           <button id="saveManualPlan" type="submit">Save plan defaults</button>

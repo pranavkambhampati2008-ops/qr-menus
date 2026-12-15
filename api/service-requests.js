@@ -124,9 +124,10 @@ module.exports=async(req,res)=>{
     const orders=orderSnapshot.docs.map(d=>({id:d.id,...d.data()}));
     const bill=buildBill(orders,restaurantId);
     if(!bill.orderCount)throw new Error("NO_UNPAID_ORDERS");
-    const billTotal=bill.total;
+    const priced=require("../lib/charges").totals(bill.subtotal,fresh.data().chargeRules);
+    const billTotal=priced.total;
     const timestamp=admin.FieldValue.serverTimestamp();
-    tx.create(billRef,{restaurantId,tableId,tableSessionId:sessionId,currency:"INR",status:"outstanding",orderCount:bill.orderCount,subtotal:bill.subtotal,total:bill.total,customerPhone:phone,whatsappConsent:consent,whatsappConsentAt:consent?timestamp:null,createdAt:timestamp});
+    tx.create(billRef,{restaurantId,tableId,tableSessionId:sessionId,currency:"INR",status:"outstanding",orderCount:bill.orderCount,...priced,customerPhone:phone,whatsappConsent:consent,whatsappConsentAt:consent?timestamp:null,createdAt:timestamp});
     for(const order of bill.orders){
      tx.create(billRef.collection("orders").doc(order.orderId),{...order,createdAt:timestamp});
     }

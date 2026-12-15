@@ -11,12 +11,12 @@ module.exports=async(req,res)=>{
     const plans=await manualCatalog(db);
     return send(res,200,{billingMode:"manual",plans:plans.map(p=>({id:p.id,name:p.name,baseAmount:p.amountPaise/100,
       qrLimit:p.qrLimit,billingPeriod:p.billingPeriod,billingInterval:p.billingInterval,
-      showWatermark:guestPresentation({planId:p.id,subscriptionStatus:"active"}).showWatermark}))});
+      showWatermark:p.showWatermark}))});
    }
    const plans=await getPlanCatalog(db);
    return send(res,200,{billingMode:"sandbox",plans:plans.map(plan=>{
     const amount=amountFor(plan);
-    return {id:plan.id,name:plan.name,baseAmount:amount.baseRupees,qrLimit:plan.qrLimit===undefined?null:plan.qrLimit,billingPeriod:plan.billingPeriod||"monthly",billingInterval:Number(plan.billingInterval||1),gstRate:amount.gstRate,gstAmount:(amount.gstPaise/100).toFixed(2),totalAmount:amount.totalRupees,showWatermark:guestPresentation({planId:plan.id,subscriptionStatus:"active"}).showWatermark};
+    return {id:plan.id,name:plan.name,baseAmount:amount.baseRupees,qrLimit:plan.qrLimit===undefined?null:plan.qrLimit,billingPeriod:plan.billingPeriod||"monthly",billingInterval:Number(plan.billingInterval||1),gstRate:amount.gstRate,gstAmount:(amount.gstPaise/100).toFixed(2),totalAmount:amount.totalRupees,showWatermark:guestPresentation({planId:plan.id,subscriptionStatus:"active"},plan.showWatermark).showWatermark};
    })});
   }catch(error){console.error("billing_plan_catalog_failed",error);return send(res,500,{error:"Could not load subscription plans."});}
  }

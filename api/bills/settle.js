@@ -111,15 +111,16 @@ module.exports = async (req, res) => {
         reconciledTotal += lineTotal;
         invoiceOrders.push({ orderId: line.orderId, items: line.items, total: line.total });
       }
-      if (reconciledTotal !== Number(bill.total) || reconciledTotal < 1) throw new Error("BILL_TOTAL_MISMATCH");
+      const priced=require("../../lib/charges").reconcile(bill,reconciledTotal);
 
       const paid=require("../../lib/visit").payment(bill,req.body,decoded.uid);
-      if(paid.paidPaise<reconciledTotal*100){
+      if(paid.paidPaise<priced.totalPaise){
         tx.update(billRef,{...paid,sharesLeft:bill.claim.shares-1});
-        result={partial:true,remaining:reconciledTotal*100-paid.paidPaise};
+        result={partial:true,remaining:priced.totalPaise-paid.paidPaise};
         return;
       }
       const method=paid.payments.some(p=>p.method!==paymentMethod)?"mixed":paymentMethod;
+      const {showWatermark}=await require("../../lib/menu-presentation").readPresentation(db,restaurantSnap.data(),tx);
       const counterSnap = await tx.get(counterRef);
       const nextNumber = (counterSnap.exists ? Number(counterSnap.data().lastNumber) || 0 : 0) + 1;
       const invoiceNumber = "TR-" + restaurantId.toUpperCase().slice(0, 8) + "-" + String(nextNumber).padStart(6, "0");
@@ -133,18 +134,18 @@ module.exports = async (req, res) => {
         tx.update(orderRefs[i], { paymentStatus: "paid", paymentMethod:method, paidAt: timestamp, updatedAt: timestamp });
       }
       tx.create(invoiceRef, {
-        invoiceId: billId, invoiceNumber, restaurantId, restaurantName: restaurant.name || "Restaurant",
+        invoiceId: billId, invoiceNumber, restaurantId, showWatermark, restaurantName: restaurant.name || "Restaurant",
         restaurantEmail: typeof restaurant.email === "string" ? restaurant.email : "",
         tableId: bill.tableId, tableSessionId: bill.tableSessionId,
-        currency: "INR", subtotal: reconciledTotal, total: reconciledTotal,
+        currency: "INR", ...priced,
         orderCount: invoiceOrders.length, orders: invoiceOrders,
-        paymentMethod:method, payments:paid.payments, paymentStatus: "paid", settledAt: timestamp, createdAt: timestamp,
+        deliveryEmailStatus:restaurant.email?"daily_pending":"missing_destination",paymentMethod:method, payments:paid.payments, paymentStatus: "paid", settledAt: timestamp, createdAt: timestamp,
         customerPhone: bill.customerPhone || null, whatsappConsent: bill.whatsappConsent === true,
         documentStatus: "ready_to_generate"
       });
       tx.create(outboxRef, {
         invoiceId: billId, restaurantId, invoiceNumber,
-        email: { status: restaurant.email ? "pending" : "missing_destination", destination: restaurant.email || null },
+        email: { status: restaurant.email ? "daily_pending" : "missing_destination", destination: restaurant.email || null },
         whatsapp: { status: bill.whatsappConsent === true && bill.customerPhone ? "pending" : "skipped_no_consent", destination: bill.customerPhone || null },
         status: "pending", attempts: 0, createdAt: timestamp, updatedAt: timestamp
       });

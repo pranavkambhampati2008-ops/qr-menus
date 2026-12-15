@@ -89,6 +89,10 @@
   applyPresentation(null);applyPublicProfile(null);clearGreeting();
   menuReady=false; stopMenuListener(); setServiceVisible(false); drawCart();
  }
+ let policy={rules:[],revision:0};
+ const chargeText=r=>r.name+' · '+(r.kind==='percent'?r.value/100+'%':'₹'+(r.value/100).toFixed(2));
+ const chargeNote=document.createElement('p');
+ $('visitBox').before(chargeNote);
  let whatsappReady=false;
  let visitId='',joinCode= '',payerKey=newKey(),ended=false;
  const node=(tag,txt)=>{const el=document.createElement(tag);el.textContent=txt;return el};
@@ -115,6 +119,8 @@
   box.replaceChildren(node('p','An existing group is here. Ask them for their code or ask staff for a new visit.'),input,button);
  }
  function bindVisit(r){
+  policy=r.policy||{rules:[],revision:0};
+  chargeNote.textContent=policy.rules.length?'Once per table bill · '+policy.rules.map(chargeText).join(' + ')+'. Percentages apply to the item subtotal.':'';
   whatsappReady=r.whatsappReady===true;
   const v=r.visit;if(!v)return false;
   if(visitId&&v.id!==visitId){
@@ -131,11 +137,12 @@
    if(v.state!=='available'){if(joinCode)showVisit();else askCode()}
   }
   if(v.idle)$('serviceMsg').textContent='Visit paused after 30 minutes. Ask staff to resume or request the bill.';
-  if(v.state==='bill_requested'&&!billRequested){billRequested=true;render();if(joinCode)checkout()}
+  if(v.state==='bill_requested'&&!billRequested){billRequested=true;render();$('billBtn').textContent='View bill';if(joinCode)checkout()}
   return true;
  }
  async function checkout(action='checkout',extra={}){
   const box=$('checkoutBox');box.textContent='Checking bill…';
+  box.tabIndex=-1;box.style.cssText='padding:18px;margin:12px 0;border-radius:16px;border:1px solid currentColor;text-align:left;scroll-margin-top:80px';
   const refresh=node('button','Refresh bill');refresh.onclick=()=>checkout();
   try{
    const response=await fetch('/api/service-requests',{method:'POST',headers:{'Content-Type':'application/json'},
@@ -145,6 +152,20 @@
    if(!response.ok)throw Error(b.error||'Ask staff for your bill.');
    const money=n=>'₹'+(n/100).toFixed(2);
    box.replaceChildren(node('h3','Balance '+money(b.remaining)),node('p','Combined bill ₹'+b.total+' · Table '+tableId));
+   const details=node('div','');
+   details.style.cssText='padding:8px 0;border-block:1px solid currentColor;margin:14px 0';
+   for(const item of b.items||[]){
+    const line=node('p','');line.style.cssText='display:flex;justify-content:space-between;gap:12px;margin:8px 0';
+    line.append(node('span',item.quantity+' × '+item.name+' @ ₹'+item.unitPrice),node('strong',money(item.lineTotal*100)));
+    details.append(line);
+   }
+   box.append(details);
+   if(b.charges?.length){
+    box.append(node('p','Items · ₹'+Number(b.subtotal).toFixed(2)));
+    for(const r of b.charges)box.append(node('p',r.name+(r.kind==='percent'?' '+r.value/100+'%':'')+' · '+money(r.amountPaise)));
+   }
+   box.append(node('h3','Total · '+money(Math.round(b.total*100))));
+   if(b.remaining<Math.round(b.total*100))box.append(node('p','Already paid · '+money(Math.round(b.total*100)-b.remaining)));
    if(b.pending){
     if(b.reference){
      const params={pa:b.upi,pn:b.name,tr:b.reference,am:(b.amount/100).toFixed(2),cu:'INR',tn:'Table '+tableId};
@@ -165,7 +186,7 @@
     }
    }
   }catch(error){box.textContent=error.message}
-  if(!ended)box.append(refresh);
+  if(!ended){box.append(refresh);if(!$('arrival')?.open){box.focus({preventScroll:true});box.scrollIntoView({block:'start'})}}
  }
 
  function validateTable(){
@@ -269,7 +290,8 @@
   }
   if(categoryNav)categoryNav.hidden=groups.size<2;
  }
- function drawCart(){try{sessionStorage.setItem(cartKeyName,JSON.stringify([...cart.values()]));}catch(e){}$('submit').disabled=!menuReady||submitting||billRequested||cart.size===0;let count=0,total=0;for(const x of cart.values()){count+=x.qty;total+=x.qty*x.price;}$('cartButton').hidden=!menuReady||count===0;$('cartButton').textContent='Your order · '+count+(count===1?' item':' items')+' · ₹'+total.toLocaleString('en-IN');$('lines').innerHTML='';for(const x of cart.values()){const line=document.createElement('div');line.className='line';const name=document.createElement('span');name.textContent=x.name+' · ₹'+x.price;const controls=document.createElement('div');controls.className='qty';const minus=document.createElement('button');minus.textContent='−';minus.onclick=()=>{if(submitting)return;x.qty--;if(x.qty<1)cart.delete(x.id);drawCart();};const q=document.createElement('b');q.textContent=x.qty;const plus=document.createElement('button');plus.textContent='+';plus.onclick=()=>{if(submitting)return;if(x.qty<20)x.qty++;drawCart();};controls.append(minus,q,plus);line.append(name,controls);$('lines').appendChild(line);} $('total').textContent='₹'+total.toLocaleString('en-IN');}
+ function drawCart(){try{sessionStorage.setItem(cartKeyName,JSON.stringify([...cart.values()]));}catch(e){}$('submit').disabled=!menuReady||submitting||billRequested||cart.size===0;let count=0,total=0;for(const x of cart.values()){count+=x.qty;total+=x.qty*x.price;}$('cartButton').hidden=!menuReady||count===0;$('cartButton').textContent='Your order · '+count+(count===1?' item':' items')+' · ₹'+total.toLocaleString('en-IN');$('lines').innerHTML='';for(const x of cart.values()){const line=document.createElement('div');line.className='line';const name=document.createElement('span');name.textContent=x.name+' · ₹'+x.price;const controls=document.createElement('div');controls.className='qty';const minus=document.createElement('button');minus.textContent='−';minus.onclick=()=>{if(submitting)return;x.qty--;if(x.qty<1)cart.delete(x.id);drawCart();};const q=document.createElement('b');q.textContent=x.qty;const plus=document.createElement('button');plus.textContent='+';plus.onclick=()=>{if(submitting)return;if(x.qty<20)x.qty++;drawCart();};controls.append(minus,q,plus);line.append(name,controls);$('lines').appendChild(line);} if(total&&chargeNote.textContent)$('lines').append(node('p','Items only. '+chargeNote.textContent));
+ $('total').textContent='₹'+total.toLocaleString('en-IN');}
  const closeButton=$('close'),cartButton=$('cartButton'),layer=$('layer');
  let cartOpen=false;
  function closeCart(){cartOpen=false;layer.style.display='none';cartButton.setAttribute('aria-expanded','false');if(!cartButton.hidden)cartButton.focus();}
@@ -320,9 +342,10 @@
   const btn=$('submit');submitting=true;drawCart();btn.textContent='Submitting…';
   try{
    const r=await fetch('/api/orders',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
-    restaurantId,tableId,visitId,joinCode,items:[...cart.values()].map(x=>({id:x.id,quantity:x.qty,expectedUnitPrice:x.price})),idempotencyKey})});
+    restaurantId,tableId,visitId,joinCode,chargeRevision:policy.revision,items:[...cart.values()].map(x=>({id:x.id,quantity:x.qty,expectedUnitPrice:x.price})),idempotencyKey})});
    const data=await r.json();
    if(!r.ok){
+    if(data.code==='CHARGES_CHANGED')validateTable();
     if(r.status===403){askCode();$('visitBox').scrollIntoView()}
     if(['ITEM_UNAVAILABLE','PRICE_CHANGED'].includes(data.code)){
      await refreshCartPrices();
@@ -355,6 +378,6 @@
   whatsappConsent=window.confirm('Send this table visit’s final paid receipt to '+customerPhone+' after payment?');
   if(!whatsappConsent)customerPhone=null;
  }
-}button.disabled=true;button.textContent='Sending…';try{const r=await fetch('/api/service-requests',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({restaurantId,tableId,visitId,joinCode,type,idempotencyKey:serviceKey(type),customerPhone,whatsappConsent})});const data=await r.json();if(r.status===403)askCode();if(!r.ok)throw Error(data.error||'Request failed');clearServiceKey(type);if(type==='bill'){billRequested=true;render();$('serviceMsg').textContent='Bill requested. Current unpaid total: ₹'+Number(data.billTotal||0).toLocaleString('en-IN')+'.'+(whatsappConsent&&!whatsappReady?' Ask staff to share your paid receipt on WhatsApp.':'');checkout();button.textContent='Bill requested';}else{$('serviceMsg').textContent=data.alreadyRequested?serviceNouns[type]+' is already requested for your table.':serviceNouns[type]+' requested for your table.';button.textContent='Request sent';setTimeout(()=>{button.disabled=false;button.textContent=serviceLabels[type];},3000);}}catch(e){$('serviceMsg').textContent=e.message;button.disabled=false;button.textContent=serviceLabels[type];}}
- $('waiterBtn').onclick=()=>request('waiter',$('waiterBtn'));$('waterBtn').onclick=()=>request('water',$('waterBtn'));$('helpBtn').onclick=()=>request('assistance',$('helpBtn'));$('billBtn').onclick=()=>request('bill',$('billBtn'));drawCart();
+}button.disabled=true;button.textContent='Sending…';try{const r=await fetch('/api/service-requests',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({restaurantId,tableId,visitId,joinCode,type,idempotencyKey:serviceKey(type),customerPhone,whatsappConsent})});const data=await r.json();if(r.status===403)askCode();if(!r.ok)throw Error(data.error||'Request failed');clearServiceKey(type);if(type==='bill'){billRequested=true;render();$('serviceMsg').textContent='Bill requested. Current unpaid total: ₹'+Number(data.billTotal||0).toLocaleString('en-IN')+'.'+(whatsappConsent&&!whatsappReady?' Ask staff to share your paid receipt on WhatsApp.':'');checkout();button.textContent='View bill';button.disabled=false;}else{$('serviceMsg').textContent=data.alreadyRequested?serviceNouns[type]+' is already requested for your table.':serviceNouns[type]+' requested for your table.';button.textContent='Request sent';setTimeout(()=>{button.disabled=false;button.textContent=serviceLabels[type];},3000);}}catch(e){$('serviceMsg').textContent=e.message;button.disabled=false;button.textContent=serviceLabels[type];}}
+ $('waiterBtn').onclick=()=>request('waiter',$('waiterBtn'));$('waterBtn').onclick=()=>request('water',$('waterBtn'));$('helpBtn').onclick=()=>request('assistance',$('helpBtn'));$('billBtn').onclick=()=>billRequested?checkout():request('bill',$('billBtn'));drawCart();
 })();

@@ -27,9 +27,9 @@ test('only the reserving device receives a payment reference',async()=>{
  const snap=value=>({data:()=>value});
  const db={collection:()=>db,doc:()=>db,runTransaction:fn=>fn({
  getAll:async()=>[{name:'cafe',status:'active',subscriptionStatus:'active',ownerVerifiedAt:{toMillis:()=>1}},{active:true},{...s,status:'bill_requested',billId:'id'},{upi:'cafe@bank'}].map(snap),
- get:async()=>snap(b),update:(_,changes)=>Object.assign(b,changes)})};
+ get:async ref=>ref===db?{...snap(b),docs:[snap({items:[{name:"Dosa",quantity:1,unitPrice:50,lineTotal:50}]})]}:snap(b),update:(_,changes)=>Object.assign(b,changes)})};
  const req={...body,action:'reserve',shares:2,version:0,upi:'cafe@bank',payerKey:'a'.repeat(48)};
- const first=await checkout(db,req);assert.equal(first.amount,2500);
+ const first=await checkout(db,req);assert.equal(first.amount,2500);assert.equal(first.items[0].name,"Dosa");
  const second=await checkout(db,{...req,payerKey:'b'.repeat(48)});assert.equal(second.pending,true);assert.equal(second.reference,undefined);
  assert.equal((await checkout(db,req)).reference,first.reference);
 });

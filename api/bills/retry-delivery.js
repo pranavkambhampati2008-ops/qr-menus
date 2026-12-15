@@ -13,6 +13,14 @@ function database() {
 }
 function json(res,status,body){res.status(status).setHeader("Content-Type","application/json");res.setHeader("Cache-Control","no-store");res.end(JSON.stringify(body));}
 module.exports=async(req,res)=>{
+ if(req.method==="GET"){
+  const daily=require("../../lib/daily-statement");
+  if(!daily.authorized(process.env,req.headers?.authorization))return json(res,401,{error:"Scheduler access required."});
+  try{
+   const result=await daily.run(database());
+   return json(res,result.failed?503:200,result);
+  }catch{return json(res,503,{error:"Statement run failed."})}
+ }
  if(req.method!=="POST")return json(res,405,{error:"Method not allowed"});
  try{
   const match=/^Bearer (.+)$/.exec(req.headers?.authorization||"");
@@ -39,7 +47,7 @@ module.exports=async(req,res)=>{
       if(i.restaurantId!==restaurantId||i.paymentStatus!=="paid")continue;
       const {invoiceNumber,restaurantName,tableId,total,subtotal,paymentMethod,paymentStatus,orders,
         deliveryEmailStatus,deliveryWhatsAppStatus,whatsappConsent}=i;
-      rows.push({id:doc.id,invoiceNumber,restaurantName,tableId,total,subtotal,paymentMethod,paymentStatus,orders,
+      rows.push({id:doc.id,showWatermark:i.showWatermark!==false,charges:i.charges||[],invoiceNumber,restaurantName,tableId,total,subtotal,paymentMethod,paymentStatus,orders,
        deliveryEmailStatus,deliveryWhatsAppStatus,whatsappConsent,settledMs:i.settledAt?.toMillis?.()||0,
        restaurantEmail:management?i.restaurantEmail:undefined,customerPhone:whatsappConsent===true?i.customerPhone:undefined});
     }

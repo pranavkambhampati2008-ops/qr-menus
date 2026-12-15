@@ -31,19 +31,69 @@
    });
    save.disabled=upi.disabled=ad.disabled=true;
    panel.append(el('summary','UPI & scan advertisement'),el('p','An empty UPI ID keeps counter payment only. Verify every transfer in your bank before confirming it.'),u,a,save);
-   root.append(panel);
-   call({action:'settings'}).then(s=>{upi.value=s.upi;ad.value=s.ad;save.disabled=upi.disabled=ad.disabled=false}).catch(e=>notice.textContent=e.message);
+   const fees=el('details'),list=el('div'),example=el('div'),feedback=el('p'),entries=[];
+   let revision=0;
+   feedback.setAttribute('role','status');
+   function read(){
+    return entries.map(({name,type,amount,enabled})=>{
+     if(!name.value.trim()||!/^\d+(\.\d{1,2})?$/.test(amount.value)||Number(amount.value)<=0)throw Error('Enter a name and a positive amount with up to two decimals.');
+     return {name:name.value.trim(),kind:type.value,value:Math.round(Number(amount.value)*100),enabled:enabled.checked};
+    });
+   }
+   function preview(){
+    example.replaceChildren(el('strong','Example · ₹1,000.00 subtotal'));
+    let sum=100000;
+    try{
+     for(const r of read().filter(r=>r.enabled)){
+      const n=r.kind==='percent'?Math.round(1000*r.value/100):r.value;
+      sum+=n;example.append(el('p',r.name+' · '+money(n)));
+     }
+     example.append(el('strong','Example total · '+money(sum)));
+    }catch(e){example.append(el('p',e.message))}
+   }
+   function row(r={}){
+    if(entries.length>=10){feedback.textContent='Up to 10 charges per restaurant.';return}
+    const card=el('fieldset'),name=el('input'),type=el('select'),amount=el('input'),enabled=el('input');
+    card.style.cssText='display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr));gap:12px;align-items:end;border:1px solid #9a8b7059;border-radius:12px;padding:12px;margin:14px 0;min-width:0';
+    name.maxLength=36;name.value=r.name||'';name.placeholder='e.g. CGST';
+    for(const [v,t] of [['percent','Percentage (%)'],['fixed','Fixed (₹)']]){
+     const o=el('option',t);o.value=v;type.append(o);
+    }
+    type.value=r.kind||'percent';amount.type='number';amount.min='0.01';amount.step='0.01';amount.placeholder='0.00';
+    if(r.value)amount.value=(r.value/100).toFixed(2);
+    enabled.type='checkbox';enabled.checked=r.enabled??true;enabled.style.cssText='width:20px;min-height:20px;vertical-align:middle;margin-left:10px';
+    const entry={name,type,amount,enabled};entries.push(entry);
+    for(const [title,control] of [['Charge name',name],['Type',type],['Rate or amount',amount],['Enabled',enabled]]){
+     const label=el('label',title);label.append(control);card.append(label);
+    }
+    card.append(button('Remove',()=>{entries.splice(entries.indexOf(entry),1);card.remove();preview()}));
+    list.append(card);preview();
+   }
+   list.oninput=()=>{feedback.textContent='Unsaved changes';preview()};
+   const add=button('Add charge',()=>row()),apply=button('Save bill charges',async()=>{
+    try{
+     const rules=read();
+     if(!confirm('Apply '+rules.filter(r=>r.enabled).length+' enabled charges once per new table visit? Existing visits keep their original rates.'))return;
+     const saved=await call({action:'save-charges',revision,rules});revision=saved.revision;
+     feedback.textContent='Saved for new visits.';
+    }catch(e){feedback.textContent=e.message}
+   });
+   add.disabled=apply.disabled=true;
+   fees.append(el('summary','Bill charges · Fixed & percentage'),el('p','Enabled charges appear before ordering and apply once per bill. Each percentage uses the item subtotal. Only add lawful, disclosed amounts that are not already included in prices. No automatic service charges or tips.'),list,add,example,apply,feedback);
+   root.append(fees,panel);
+   call({action:'settings'}).then(s=>{revision=s.revision||0;(s.rules||[]).forEach(row);preview();add.disabled=apply.disabled=false;upi.value=s.upi;ad.value=s.ad;save.disabled=upi.disabled=ad.disabled=false}).catch(e=>notice.textContent=e.message);
   }
   tables.className=bills.className='visitGrid';
   root.append(el('h3','Table visits'),el('p','Give the group code only to diners at the same visit. Start a new visit between groups. Idle visits pause orders after 30 minutes.'),tables,el('h3','Payments to check'),notice,bills);
   const deliveryLabel=state=>({
+   daily_pending:'Scheduled in daily statement',daily_sent:'Daily statement accepted by provider',daily_failed:'Daily statement needs review',
    sent:'Accepted by provider',delivered:'Delivered',pending:'Pending',sending:'Sending',
    delivery_unknown:'Unconfirmed. Check the provider before retrying.',failed:'Failed',
    domain_required:'Sending domain required',skipped_no_consent:'Customer did not opt in',
    missing_destination:'Missing contact details',not_configured:'Automatic delivery unavailable'
   }[state]||'Awaiting status');
   const receipts=el('div');receipts.className='visitGrid';
-  root.append(el('h3','Paid receipts & delivery'),receipts);
+  root.append(el('h3','Paid receipts & delivery'),el('p','Owner email combines settled bills once per day after midnight IST. Individual PDFs are available here.'),receipts);
   const endpoint='/api/bills/retry-delivery';
   function renderReceipts(snapshot){
    const docs=snapshot.docs.filter(d=>d.data().paymentStatus==='paid')
@@ -125,8 +175,12 @@
    db.collection('bills').where('restaurantId','==',restaurantId).where('status','==','outstanding').onSnapshot(snapshot=>{
     bills.replaceChildren();if(snapshot.empty)bills.textContent='No outstanding payments.';
     for(const d of snapshot.docs){
-     const b=d.data(),c=b.claim,card=el('article'),remaining=b.total*100-(b.paidPaise||0),amount=c?.amount||remaining;
+     const b=d.data(),c=b.claim,card=el('article'),remaining=(b.totalPaise??Math.round(b.total*100))-(b.paidPaise||0),amount=c?.amount||remaining;
      card.append(el('strong',(b.detached?'Earlier visit ':'Visit ')+b.tableSessionId),el('p','Due '+money(remaining)+' of '+money(b.total*100)));
+     if(b.charges?.length){
+      card.append(el('p','Items · ₹'+b.subtotal));
+      for(const r of b.charges)card.append(el('p',r.name+(r.kind==='percent'?' '+r.value/100+'%':'')+' · '+money(r.amountPaise)));
+     }
      const data={billId:d.id,version:b.version||0,claimId:c?.id};
      const method=el('select');method.setAttribute('aria-label','Payment method');
      for(const v of c?['upi']:['cash','card','upi','other']){const option=el('option',v.toUpperCase());option.value=v;method.append(option)}

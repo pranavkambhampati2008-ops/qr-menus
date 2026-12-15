@@ -4,7 +4,7 @@ const admin = require("../lib/firebase-admin");
 const { acceptsGuests } = require("../lib/pilot-access");
 const { targetConfig, printedQrOrigin } = require("../lib/firebase-target");
 const { protectGuest, logFailure } = require("../lib/guest-controls");
-const { guestPresentation } = require("../lib/menu-presentation");
+const { readPresentation } = require("../lib/menu-presentation");
 const { projectPublicProfile } = require("../lib/public-profile");
 const { guestGreeting } = require("../lib/festival-calendar");
 const { readVenueReport } = require("../lib/venue-reports");
@@ -114,7 +114,8 @@ module.exports = async (req, res) => {
       let visitData={};
       if(req.body.visitInfo===true){
         const [s,c]=await store.getAll(ref.collection("tableSessions").doc(tableId),ref.collection("privateSettings").doc("checkout"));
-        visitData={whatsappReady:Boolean(process.env.WHATSAPP_ACCESS_TOKEN&&process.env.WHATSAPP_PHONE_NUMBER_ID&&process.env.WHATSAPP_BILL_TEMPLATE_NAME),visit:require("../lib/visit").visit(tableId,s.data()),ad:c.data()?.ad||""};
+        const policy=require("../lib/charges").policy(!s.exists||s.data().status==="closed"?c.data():s.data());
+        visitData={policy,whatsappReady:Boolean(process.env.WHATSAPP_ACCESS_TOKEN&&process.env.WHATSAPP_PHONE_NUMBER_ID&&process.env.WHATSAPP_BILL_TEMPLATE_NAME),visit:require("../lib/visit").visit(tableId,s.data()),ad:c.data()?.ad||""};
       }
       const publicProfile=projectPublicProfile(r,restaurantId);
       const label=tt.data()?.displayLabel;
@@ -132,7 +133,7 @@ module.exports = async (req, res) => {
         name: typeof r.name === "string" ? r.name : "Restaurant",
         propertyType: typeof r.propertyType === "string" ? r.propertyType : "Restaurant",
         brandColor: /^#[0-9a-f]{6}$/i.test(r.brandColor || "") ? r.brandColor : "#c9a84c",
-        ...guestPresentation(r)
+        ...await readPresentation(store,r)
       });
     }
     if (action !== undefined && action !== "create") return json(res, 400, { error: "Unsupported order action." });
@@ -201,6 +202,8 @@ module.exports = async (req, res) => {
       }
       if (!createSession && current.status !== "open") throw new Error("BILL_ALREADY_REQUESTED");
       require("../lib/visit").guard(req.body,current,true);
+      const policy=require("../lib/charges").policy(createSession?(await tx.get(restaurantRef.collection("privateSettings").doc("checkout"))).data():current);
+      if((req.body.chargeRevision??0)!==policy.revision)throw new Error("CHARGES_CHANGED");
       const menu = await Promise.all(items.map(item => tx.get(restaurantRef.collection("menuItems").doc(item.id))));
       const normalized = items.map((item, i) => {
         const product = menu[i].data();
@@ -213,7 +216,7 @@ module.exports = async (req, res) => {
       const total = normalized.reduce((sum, item) => sum + item.lineTotal, 0);
       if (!Number.isSafeInteger(total) || total < 1 || total > 200000) throw new Error("TOTAL_INVALID");
       const now = admin.FieldValue.serverTimestamp();
-      if (createSession) tx.set(sessionRef, { restaurantId, tableId, sessionId, sequence, joinCode:req.body.joinCode, status: "open", createdAt: now, updatedAt: now });
+      if (createSession) tx.set(sessionRef, { restaurantId, tableId, sessionId, sequence, chargeRevision:policy.revision,chargeRules:policy.rules,joinCode:req.body.joinCode, status: "open", createdAt: now, updatedAt: now });
       else tx.update(sessionRef,{updatedAt:now,joinCode:current.joinCode||req.body.joinCode});
       const order = { restaurantId, restaurantName: restaurant.name || "Restaurant", tableId, tableSessionId: sessionId,
         items: normalized, subtotal: total, total, currency: "INR", paymentMethod: "unselected",
@@ -229,6 +232,7 @@ module.exports = async (req, res) => {
   } catch (error) {
     if(error.status===409||error.status===403)return json(res,error.status,{error:error.message});
     const errors = {
+      CHARGES_CHANGED: [409,"Bill charges changed. Review the updated charges before ordering."],
       TABLE_INACTIVE: [404, "This table QR is inactive."],
       RESTAURANT_UNAVAILABLE: [404, "This restaurant menu is unavailable."],
       BILL_ALREADY_REQUESTED: [409, "The bill has already been requested. Ask staff before adding another order."],
