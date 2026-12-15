@@ -111,6 +111,11 @@ module.exports = async (req, res) => {
       const [rr, tt] = await Promise.all([ref.get(), ref.collection("tables").doc(tableId).get()]);
       const r = rr.data();
       if (!acceptsGuests(r) || tt.data()?.active !== true) return json(res, 404, { error: "This table QR is unavailable." });
+      let visitData={};
+      if(req.body.visitInfo===true){
+        const [s,c]=await store.getAll(ref.collection("tableSessions").doc(tableId),ref.collection("privateSettings").doc("checkout"));
+        visitData={visit:require("../lib/visit").visit(tableId,s.data()),ad:c.data()?.ad||""};
+      }
       const publicProfile=projectPublicProfile(r,restaurantId);
       const label=tt.data()?.displayLabel;
       const tableLabel=typeof label==="string"&&label.length<=60&&!/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/.test(label)?label.trim():"";
@@ -120,6 +125,7 @@ module.exports = async (req, res) => {
         catch { console.warn("venue_greeting_unavailable"); greeting=null; }
       }
       return json(res, 200, {
+        ...visitData,
         ...(greeting !== undefined ? {greeting} : {}),
         ...(publicProfile ? {publicProfile} : {}),
         ...(tableLabel?{tableLabel}:{}),
@@ -194,6 +200,7 @@ module.exports = async (req, res) => {
         }
       }
       if (!createSession && current.status !== "open") throw new Error("BILL_ALREADY_REQUESTED");
+      require("../lib/visit").guard(req.body,current,true);
       const menu = await Promise.all(items.map(item => tx.get(restaurantRef.collection("menuItems").doc(item.id))));
       const normalized = items.map((item, i) => {
         const product = menu[i].data();
@@ -206,7 +213,8 @@ module.exports = async (req, res) => {
       const total = normalized.reduce((sum, item) => sum + item.lineTotal, 0);
       if (!Number.isSafeInteger(total) || total < 1 || total > 200000) throw new Error("TOTAL_INVALID");
       const now = admin.FieldValue.serverTimestamp();
-      if (createSession) tx.set(sessionRef, { restaurantId, tableId, sessionId, sequence, status: "open", createdAt: now, updatedAt: now });
+      if (createSession) tx.set(sessionRef, { restaurantId, tableId, sessionId, sequence, joinCode:req.body.joinCode, status: "open", createdAt: now, updatedAt: now });
+      else tx.update(sessionRef,{updatedAt:now,joinCode:current.joinCode||req.body.joinCode});
       const order = { restaurantId, restaurantName: restaurant.name || "Restaurant", tableId, tableSessionId: sessionId,
         items: normalized, subtotal: total, total, currency: "INR", paymentMethod: "unselected",
         paymentStatus: "unpaid", status: "new", requestFingerprint, createdAt: now, updatedAt: now };
@@ -219,6 +227,7 @@ module.exports = async (req, res) => {
     });
     return json(res, outcome.alreadySubmitted ? 200 : 201, outcome);
   } catch (error) {
+    if(error.status===409||error.status===403)return json(res,error.status,{error:error.message});
     const errors = {
       TABLE_INACTIVE: [404, "This table QR is inactive."],
       RESTAURANT_UNAVAILABLE: [404, "This restaurant menu is unavailable."],

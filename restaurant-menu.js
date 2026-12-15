@@ -89,6 +89,83 @@
   applyPresentation(null);applyPublicProfile(null);clearGreeting();
   menuReady=false; stopMenuListener(); setServiceVisible(false); drawCart();
  }
+ let visitId='',joinCode= '',payerKey=newKey(),ended=false;
+ const node=(tag,txt)=>{const el=document.createElement(tag);el.textContent=txt;return el};
+ function arrive(r){
+  const d=$('arrival');
+  $('arrivalName').textContent=r.name;
+  $('arrivalTable').textContent='Table '+tableId+' · Menu opens in 10 seconds';
+  $('adCopy').textContent=r.ad||'Discover QR dining with TableReach';
+  d.oncancel=event=>event.preventDefault();
+  if(d.showModal)d.showModal();else d.setAttribute('open','');
+  setTimeout(()=>{if(d.close)d.close();d.remove()},10000);
+ }
+ function saveVisit(){
+  try{sessionStorage.setItem(sessionKeyName+':access',JSON.stringify({visitId,joinCode,payerKey}))}catch{}
+ }
+ function showVisit(){
+  $('visitBox').replaceChildren(node('strong','Group code · '+joinCode),node('p','Share only with diners joining your bill.'));
+ }
+ function askCode(){
+  const box=$('visitBox'),input=node('input',''),button=node('button','Join visit');
+  input.inputMode='numeric';input.placeholder='8-digit visit code';input.maxLength=8;
+  input.setAttribute('aria-label','Group visit code');button.className='add';button.type='button';
+  button.onclick=()=>{if(!/^\d{8}$/.test(input.value))return input.focus();joinCode=input.value;saveVisit();showVisit();$('serviceMsg').textContent='Try your request again with this code.';if(billRequested)checkout()};
+  box.replaceChildren(node('p','An existing group is here. Ask them for their code or ask staff for a new visit.'),input,button);
+ }
+ function bindVisit(r){
+  const v=r.visit;if(!v)return false;
+  if(visitId&&v.id!==visitId){
+   ended=true;cart.clear();rotateKey();unavailable('ended');$('checkoutBox').replaceChildren();
+   $('menu').textContent='This visit has ended. Scan the table QR again for a new visit.';return false;
+  }
+  if(!visitId){ 
+   visitId=v.id;
+   let previous;try{previous=JSON.parse(sessionStorage.getItem(sessionKeyName+':access'))}catch{}
+   if(previous?.visitId===visitId){joinCode=previous.joinCode;payerKey=previous.payerKey}
+   else{cart.clear();rotateKey();receipt=null;$('receiptStatus').textContent='';try{sessionStorage.removeItem(receiptKeyName)}catch{}}
+   if(v.state==='available'&&!joinCode){joinCode=String(10000000+crypto.getRandomValues(new Uint32Array(1))[0]%90000000);saveVisit()}
+   arrive(r);
+   if(v.state!=='available'){if(joinCode)showVisit();else askCode()}
+  }
+  if(v.idle)$('serviceMsg').textContent='Visit paused after 30 minutes. Ask staff to resume or request the bill.';
+  if(v.state==='bill_requested'&&!billRequested){billRequested=true;render();if(joinCode)checkout()}
+  return true;
+ }
+ async function checkout(action='checkout',extra={}){
+  const box=$('checkoutBox');box.textContent='Checking bill…';
+  const refresh=node('button','Refresh bill');refresh.onclick=()=>checkout();
+  try{
+   const response=await fetch('/api/service-requests',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({restaurantId,tableId,visitId,joinCode,action,payerKey,...extra})});
+   const b=await response.json();if(ended)return;
+   if(response.status===403)askCode();
+   if(!response.ok)throw Error(b.error||'Ask staff for your bill.');
+   const money=n=>'₹'+(n/100).toFixed(2);
+   box.replaceChildren(node('h3','Balance '+money(b.remaining)),node('p','Combined bill ₹'+b.total+' · Table '+tableId));
+   if(b.pending){
+    if(b.reference){
+     const params={pa:b.upi,pn:b.name,tr:b.reference,am:(b.amount/100).toFixed(2),cu:'INR',tn:'Table '+tableId};
+     const link=node('a','Open UPI · '+money(b.amount));
+     link.href='upi://pay?'+Object.entries(params).map(([k,v])=>k+'='+encodeURIComponent(v)).join('&');
+     link.onclick=()=>setTimeout(()=>link.remove(),50);
+     box.append(node('p','Pay '+b.upi+' · '+b.reference),link,node('p','Check the payee in your app. If already sent, do not pay again. Ask staff to verify the transfer.'));
+    }else box.append(node('p','Another diner is paying. Wait for staff confirmation.'));
+   }else{
+    box.append(node('p','Pay at the counter with staff.'));
+    if(b.upi){
+     const select=node('select','');select.setAttribute('aria-label','Split bill');
+     for(let i=1;i<=Math.min(20,b.remaining);i++){if(b.sharesLeft&&b.sharesLeft!==i)continue;
+      const option=node('option',i===1?'Full balance':i+' shares · next '+money(Math.ceil(b.remaining/i)));option.value=i;select.append(option)}
+     const pay=node('button','Prepare UPI payment');
+     pay.onclick=()=>checkout('reserve',{shares:Number(select.value),version:b.version,upi:b.upi});
+     box.append(node('p','Or pay '+b.upi+' by UPI. Split payments are verified one at a time.'),select,pay);
+    }
+   }
+  }catch(error){box.textContent=error.message}
+  if(!ended)box.append(refresh);
+ }
+
  function validateTable(){
   if(!active||checking)return;
   const check=new AbortController();checking=check;
@@ -97,12 +174,13 @@
   (async()=>{
    try{
     const response=await fetch('/api/orders',{method:'POST',signal:check.signal,headers:{'Content-Type':'application/json'},
-     body:JSON.stringify({action:'menu-info',restaurantId,tableId,includeGreeting})});
+     body:JSON.stringify({action:'menu-info',restaurantId,tableId,visitInfo:true,includeGreeting})});
     if(!active||checking!==check)return;
     if(!response.ok){unavailable(response.status===404?'table':response.status===429?'limited':'connection');return;}
     const restaurant=await response.json();
     if(!active||checking!==check)return;
     if(typeof restaurant?.name!=='string'||typeof restaurant?.propertyType!=='string'){unavailable('connection');return;}
+    if(!bindVisit(restaurant))return;
     menuReady=true;
     $('hotelName').textContent=restaurant.name;
     $('tableLabel').textContent='DINE-IN · TABLE '+tableId.toUpperCase()+(restaurant.tableLabel?' · '+restaurant.tableLabel:'');
@@ -240,16 +318,17 @@
   const btn=$('submit');submitting=true;drawCart();btn.textContent='Submitting…';
   try{
    const r=await fetch('/api/orders',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
-    restaurantId,tableId,items:[...cart.values()].map(x=>({id:x.id,quantity:x.qty,expectedUnitPrice:x.price})),idempotencyKey})});
+    restaurantId,tableId,visitId,joinCode,items:[...cart.values()].map(x=>({id:x.id,quantity:x.qty,expectedUnitPrice:x.price})),idempotencyKey})});
    const data=await r.json();
    if(!r.ok){
+    if(r.status===403){askCode();$('visitBox').scrollIntoView()}
     if(['ITEM_UNAVAILABLE','PRICE_CHANGED'].includes(data.code)){
      await refreshCartPrices();
      throw Error('The menu changed. Review the updated items and total, then submit again if you still want to order.');
     }
     throw Error(data.error||'Order failed');
    }
-   sessionId=data.sessionId;
+   sessionId=data.sessionId;showVisit();
    if(data.receiptToken){receipt={orderId:data.orderId,receiptToken:data.receiptToken,status:data.status,paymentStatus:data.paymentStatus};showReceipt(data);}
    try{
     sessionStorage.setItem(sessionKeyName,sessionId);
@@ -261,8 +340,8 @@
   }catch(e){$('msg').textContent=e.message;btn.textContent='Place order';}
   finally{submitting=false;drawCart();}
  };
- function serviceKey(type){const name='qr-service-key:'+restaurantId+':'+tableId+':'+type;try{let value=sessionStorage.getItem(name);if(!value){value=newKey();sessionStorage.setItem(name,value);}return value;}catch(e){return newKey();}}
- function clearServiceKey(type){try{sessionStorage.removeItem('qr-service-key:'+restaurantId+':'+tableId+':'+type);}catch(e){}}
+ function serviceKey(type){const name='qr-service-key:'+restaurantId+':'+visitId+':'+type;try{let value=sessionStorage.getItem(name);if(!value){value=newKey();sessionStorage.setItem(name,value);}return value;}catch(e){return newKey();}}
+ function clearServiceKey(type){try{sessionStorage.removeItem('qr-service-key:'+restaurantId+':'+visitId+':'+type);}catch(e){}}
  const serviceLabels={waiter:'Call waiter',water:'Request water',assistance:'Request assistance',bill:'Request final bill'};
  const serviceNouns={waiter:'Waiter',water:'Water',assistance:'Assistance'};
  async function request(type,button){if(!menuReady||(type==='bill'&&billRequested))return;let customerPhone=null,whatsappConsent=false;if(type==='bill'&&window.confirm('Would you like the final paid receipt on WhatsApp? You can press Cancel to request the bill without a message.')){
@@ -274,6 +353,6 @@
   whatsappConsent=window.confirm('Send this table visit’s final paid receipt to '+customerPhone+' after payment?');
   if(!whatsappConsent)customerPhone=null;
  }
-}button.disabled=true;button.textContent='Sending…';try{const r=await fetch('/api/service-requests',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({restaurantId,tableId,type,idempotencyKey:serviceKey(type),customerPhone,whatsappConsent})});const data=await r.json();if(!r.ok)throw Error(data.error||'Request failed');clearServiceKey(type);if(type==='bill'){billRequested=true;render();$('serviceMsg').textContent='Bill requested. Current unpaid total: ₹'+Number(data.billTotal||0).toLocaleString('en-IN')+'. Staff will bring your final bill. Online payment is not enabled yet.';button.textContent='Bill requested';}else{$('serviceMsg').textContent=data.alreadyRequested?serviceNouns[type]+' is already requested for your table.':serviceNouns[type]+' requested for your table.';button.textContent='Request sent';setTimeout(()=>{button.disabled=false;button.textContent=serviceLabels[type];},3000);}}catch(e){$('serviceMsg').textContent=e.message;button.disabled=false;button.textContent=serviceLabels[type];}}
+}button.disabled=true;button.textContent='Sending…';try{const r=await fetch('/api/service-requests',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({restaurantId,tableId,visitId,joinCode,type,idempotencyKey:serviceKey(type),customerPhone,whatsappConsent})});const data=await r.json();if(r.status===403)askCode();if(!r.ok)throw Error(data.error||'Request failed');clearServiceKey(type);if(type==='bill'){billRequested=true;render();$('serviceMsg').textContent='Bill requested. Current unpaid total: ₹'+Number(data.billTotal||0).toLocaleString('en-IN')+'.';checkout();button.textContent='Bill requested';}else{$('serviceMsg').textContent=data.alreadyRequested?serviceNouns[type]+' is already requested for your table.':serviceNouns[type]+' requested for your table.';button.textContent='Request sent';setTimeout(()=>{button.disabled=false;button.textContent=serviceLabels[type];},3000);}}catch(e){$('serviceMsg').textContent=e.message;button.disabled=false;button.textContent=serviceLabels[type];}}
  $('waiterBtn').onclick=()=>request('waiter',$('waiterBtn'));$('waterBtn').onclick=()=>request('water',$('waterBtn'));$('helpBtn').onclick=()=>request('assistance',$('helpBtn'));$('billBtn').onclick=()=>request('bill',$('billBtn'));drawCart();
 })();

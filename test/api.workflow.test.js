@@ -11,6 +11,7 @@ const createOrder = require("../api/orders");
 const createServiceRequest = require("../api/service-requests");
 
 async function invoke(handler, body) {
+  if(body.tableId)body={visitId:body.tableId+"-1",joinCode:"12345678",...body};
   const req = { method: "POST", body, socket: { remoteAddress: "127.0.0.1" } };
   const res = {
     statusCode: 200,

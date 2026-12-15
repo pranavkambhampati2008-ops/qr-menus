@@ -47,23 +47,24 @@ module.exports = async (req, res) => {
     if (!match) return json(res, 401, { error: "Staff sign-in is required." });
 
     const db = store();
+    if(req.body?.action)return json(res,200,await require("../../lib/visit").operate(db,req));
     const decoded = await admin.getAuth().verifyIdToken(match[1], true);
     const { billId, paymentMethod } = req.body || {};
     if (!safeId(billId) || !["cash", "card", "upi", "other"].includes(paymentMethod)) {
       return json(res, 400, { error: "Select a valid payment method and bill." });
     }
-    if (decoded.staff !== true || typeof decoded.restaurantId !== "string" || !decoded.restaurantId) {
-      return json(res, 403, { error: "This account is not authorised to settle bills." });
-    }
-
-    const restaurantId = decoded.restaurantId;
-    const membership = await db.doc("restaurants/" + restaurantId + "/members/" + decoded.uid).get();
-    if (!membership.exists || !["staff", "manager"].includes(membership.data().role)) return json(res, 403, { error: "Your restaurant team access has been removed or is inactive." });
+    const restaurantId=req.body.restaurantId||decoded.restaurantId;
+    if(!safeId(restaurantId))return json(res,403,{error:"Restaurant access required."});
+    const memberRef=db.doc("restaurants/"+restaurantId+"/members/"+decoded.uid);
     const billRef = db.collection("bills").doc(billId);
     const invoiceRef = db.collection("invoices").doc(billId);
     const outboxRef = db.collection("invoiceDeliveryOutbox").doc(billId);
     let result;
     await db.runTransaction(async tx => {
+      const member=(await tx.get(memberRef)).data();
+      const {check}=require("../../lib/visit");
+      check(require("../../lib/pilot-access").memberSessionCurrent(member,decoded)&&
+        (["owner","manager"].includes(member.role)||(member.role==="staff"&&decoded.staff===true&&decoded.restaurantId===restaurantId)),"Restaurant team access required.",403);
       const billSnap = await tx.get(billRef);
       if (!billSnap.exists || billSnap.data().restaurantId !== restaurantId) throw new Error("BILL_NOT_FOUND");
       const bill = billSnap.data();
@@ -77,10 +78,10 @@ module.exports = async (req, res) => {
         result = { invoiceId: invoiceRef.id, invoiceNumber: invoiceSnap.data().invoiceNumber, alreadySettled: true };
         return;
       }
-      if (bill.status !== "outstanding" || !sessionSnap.exists ||
+      if (bill.status !== "outstanding" || (!bill.detached && (!sessionSnap.exists ||
           sessionSnap.data().status !== "bill_requested" ||
           sessionSnap.data().billId !== billId ||
-          sessionSnap.data().sessionId !== bill.tableSessionId) throw new Error("BILL_STATE_INVALID");
+          sessionSnap.data().sessionId !== bill.tableSessionId))) throw new Error("BILL_STATE_INVALID");
       if (!restaurantSnap.exists || restaurantSnap.data().status !== "active" ||
           (restaurantSnap.data().subscriptionStatus && restaurantSnap.data().subscriptionStatus !== "active")) {
         throw new Error("RESTAURANT_INACTIVE");
@@ -98,7 +99,7 @@ module.exports = async (req, res) => {
         if (!live.exists) throw new Error("ORDER_MISSING");
         const order = live.data();
         if (order.restaurantId !== restaurantId || order.tableSessionId !== bill.tableSessionId ||
-            order.paymentStatus !== "unpaid" || order.status === "cancelled" ||
+            order.paymentStatus !== (bill.detached?"billed":"unpaid") || order.status === "cancelled" ||
             Number(order.total) !== Number(line.total)) throw new Error("ORDER_NOT_SETTLEABLE");
         const lineTotal = (line.items || []).reduce((sum, item) => {
           if (!Number.isSafeInteger(item.quantity) || !Number.isSafeInteger(item.unitPrice) ||
@@ -112,17 +113,24 @@ module.exports = async (req, res) => {
       }
       if (reconciledTotal !== Number(bill.total) || reconciledTotal < 1) throw new Error("BILL_TOTAL_MISMATCH");
 
+      const paid=require("../../lib/visit").payment(bill,req.body,decoded.uid);
+      if(paid.paidPaise<reconciledTotal*100){
+        tx.update(billRef,{...paid,sharesLeft:bill.claim.shares-1});
+        result={partial:true,remaining:reconciledTotal*100-paid.paidPaise};
+        return;
+      }
+      const method=paid.payments.some(p=>p.method!==paymentMethod)?"mixed":paymentMethod;
       const counterSnap = await tx.get(counterRef);
       const nextNumber = (counterSnap.exists ? Number(counterSnap.data().lastNumber) || 0 : 0) + 1;
       const invoiceNumber = "TR-" + restaurantId.toUpperCase().slice(0, 8) + "-" + String(nextNumber).padStart(6, "0");
       const timestamp = admin.FieldValue.serverTimestamp();
       const restaurant = restaurantSnap.data();
 
-      tx.update(billRef, { status: "settled", settledAt: timestamp, paymentMethod, settledBy: decoded.uid, invoiceId: billId });
-      tx.update(sessionRef, { status: "closed", closedAt: timestamp, updatedAt: timestamp });
+      tx.update(billRef, { ...paid,sharesLeft:0,status: "settled", settledAt: timestamp, paymentMethod:method, settledBy: decoded.uid, invoiceId: billId });
+      if(!bill.detached)tx.update(sessionRef, { status: "closed", closedAt: timestamp, updatedAt: timestamp });
       tx.set(counterRef, { lastNumber: nextNumber, updatedAt: timestamp }, { merge: true });
       for (let i = 0; i < orderRefs.length; i++) {
-        tx.update(orderRefs[i], { paymentStatus: "paid", paymentMethod, paidAt: timestamp, updatedAt: timestamp });
+        tx.update(orderRefs[i], { paymentStatus: "paid", paymentMethod:method, paidAt: timestamp, updatedAt: timestamp });
       }
       tx.create(invoiceRef, {
         invoiceId: billId, invoiceNumber, restaurantId, restaurantName: restaurant.name || "Restaurant",
@@ -130,7 +138,7 @@ module.exports = async (req, res) => {
         tableId: bill.tableId, tableSessionId: bill.tableSessionId,
         currency: "INR", subtotal: reconciledTotal, total: reconciledTotal,
         orderCount: invoiceOrders.length, orders: invoiceOrders,
-        paymentMethod, paymentStatus: "paid", settledAt: timestamp, createdAt: timestamp,
+        paymentMethod:method, payments:paid.payments, paymentStatus: "paid", settledAt: timestamp, createdAt: timestamp,
         customerPhone: bill.customerPhone || null, whatsappConsent: bill.whatsappConsent === true,
         documentStatus: "ready_to_generate"
       });
@@ -142,11 +150,13 @@ module.exports = async (req, res) => {
       });
       result = { invoiceId: billId, invoiceNumber, alreadySettled: false };
     });
+    if(result.partial)return json(res,200,result);
     let delivery = null;
     try { delivery = await dispatchInvoice(db, result.invoiceId); }
     catch (deliveryError) { console.error("invoice_delivery_pipeline_failed", deliveryError); delivery = { status: "failed", error: "Invoice created, but delivery processing needs retry." }; }
     return json(res, 200, { success: true, ...result, delivery });
   } catch (error) {
+    if([400,401,403,409].includes(error.status))return json(res,error.status,{error:error.message});
     const map = {
       BILL_NOT_FOUND: [404, "Bill not found for this restaurant."],
       BILL_STATE_INVALID: [409, "This bill is not awaiting settlement."],

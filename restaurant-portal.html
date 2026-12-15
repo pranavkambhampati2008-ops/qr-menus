@@ -8,7 +8,16 @@
   <title>TableReach · Property Console</title>
   <link rel="stylesheet" href="/hotel-portal.css?v=3">
 <script src="/monitor.js" defer></script>
-</head>
+<style>
+.visitDesk{margin:20px 0;line-height:1.5;overflow-wrap:anywhere}
+.visitDesk details,.visitGrid article,.managerTerms{padding:18px;border:1px solid #9a8b7059;border-radius:16px;margin:12px 0}
+.visitDesk summary,.managerTerms summary{cursor:pointer;font-weight:650}
+.visitGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(215px,100%),1fr));gap:10px}
+.visitDesk :is(input,select,button){width:100%;padding:10px;border-radius:10px;margin:5px 0;min-height:42px}
+.visitDesk button{background:#19493c;color:white;border:none;cursor:pointer}
+.visitDesk button:disabled{opacity:.6}
+.visitDesk label{display:block;margin-top:10px}
+</style><script src="/table-desk.js"></script></head>
 <body>
   <a class="skip-link" href="#main">Skip to workspace</a>
   <header class="site-header">
@@ -217,6 +226,14 @@
         <div class="eyebrow">Share with your team</div><h2 id="menu-link-heading">Restaurant menu link</h2><p class="muted" id="menuLink"></p><button class="secondary" id="copyMenu" type="button">Go to table QR codes</button>
       </section>
     </section>
+    <details class="managerTerms" id="management-terms">
+      <summary>Management portal · Terms and conditions</summary>
+      <p>Use this workspace only for a restaurant you are authorised to manage. Keep sign-in details private and remove access when team members leave.</p>
+      <p>Keep prices, taxes, availability, allergen information and promotions accurate. Publish only advertising you have permission to display. The restaurant handles fulfilment, complaints and refunds.</p>
+      <p>Check the merchant UPI ID before enabling mobile payments. Diners pay the restaurant directly. Verify actual credit in your bank before confirming each share. A payment screen or screenshot does not confirm receipt.</p>
+      <p>Close each visit before seating another group. Moving a visit keeps its unpaid balance outstanding. Protect customer details and obtain consent before sending receipts.</p>
+      <p>Review the plan, price and access dates in Subscription &amp; billing. Contact TableReach support for access, corrections or billing issues.</p>
+    </details>
   </main>
   <footer class="site-footer"><span>TableReach</span><span>Property console</span></footer>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>

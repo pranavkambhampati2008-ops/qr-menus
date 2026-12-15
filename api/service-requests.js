@@ -31,7 +31,7 @@ async function confirmedBill(store, restaurantRef, tableRef, sessionRef, billRef
  return {duplicate:true,billTotal:b.total};
 }
 const outstanding = status => status==="open" || status==="accepted";
-async function requestAssistance(store,venueRef,tableRef,sessionRef,restaurantId,tableId,type,idempotencyKey){
+async function requestAssistance(store,venueRef,tableRef,sessionRef,restaurantId,tableId,type,idempotencyKey,body){
  const slot=store.collection("guestServiceSlots").doc(digest(JSON.stringify([restaurantId,tableId,type])));
  const requestId=digest(JSON.stringify(["table-service",restaurantId,tableId,type,idempotencyKey]));
  const requests=store.collection("serviceRequests"),ref=requests.doc(requestId);
@@ -39,10 +39,11 @@ async function requestAssistance(store,venueRef,tableRef,sessionRef,restaurantId
   const [venue,table,visit,pointer,previous]=await tx.getAll(venueRef,tableRef,sessionRef,slot,ref);
   if(!acceptsGuests(venue.data())||table.data()?.active!==true)throw new Error("TABLE_UNAVAILABLE");
   const session=visit.data();
+  require("../lib/visit").guard(body,session);
   const sessionId=session?.status==="open"||session?.status==="bill_requested"?session.sessionId||null:null;
   if(previous.exists)return {requestId,sessionId:previous.data().tableSessionId??null,type,alreadyRequested:true,status:previous.data().status};
   const priorId=pointer.data()?.requestId;
-  const matchingTicket=data=>data?.restaurantId===restaurantId&&data.tableId===tableId&&data.type===type&&outstanding(data.status);
+  const matchingTicket=data=>data?.restaurantId===restaurantId&&data.tableId===tableId&&data.type===type&&(data.tableSessionId??null)===sessionId&&outstanding(data.status);
   let open;
   if(typeof priorId==="string"&&/^[a-f0-9]{64}$/.test(priorId)){
    const candidate=await tx.get(requests.doc(priorId));
@@ -66,6 +67,11 @@ module.exports=async(req,res)=>{
  if(req.method!=="POST")return json(res,405,{error:"Method not allowed"});
  try{
   const {restaurantId,tableId,type,idempotencyKey,customerPhone,whatsappConsent}=req.body||{};
+  if(["checkout","reserve"].includes(req.body?.action)&&safeId(restaurantId)&&safeId(tableId)){
+    const store=db();
+    if(!await protectGuest(store,req,res,json,"service",restaurantId,tableId))return;
+    return json(res,200,await require("../lib/visit").checkout(store,req.body));
+  }
   if(!safeId(restaurantId)||!safeId(tableId)||!["waiter","water","bill","assistance"].includes(type))
    return json(res,400,{error:"Invalid table or service request."});
   const consent=type==="bill"&&whatsappConsent===true;
@@ -80,7 +86,7 @@ module.exports=async(req,res)=>{
   const tableRef=restaurantRef.collection("tables").doc(tableId);
   const sessionRef=restaurantRef.collection("tableSessions").doc(tableId);
   if(type!=="bill"){
-   const result=await requestAssistance(store,restaurantRef,tableRef,sessionRef,restaurantId,tableId,type,idempotencyKey);
+   const result=await requestAssistance(store,restaurantRef,tableRef,sessionRef,restaurantId,tableId,type,idempotencyKey,req.body);
    return json(res,result.alreadyRequested?200:201,result);
   }
   const [restaurant,table,session]=await Promise.all([restaurantRef.get(),tableRef.get(),sessionRef.get()]);
@@ -88,6 +94,7 @@ module.exports=async(req,res)=>{
    return json(res,404,{error:"This restaurant table is unavailable."});
   if(!session.exists||!session.data().sessionId||session.data().status==="closed")
    return json(res,409,{error:"Place an order before requesting a bill."});
+  require("../lib/visit").guard(req.body,session.data());
   const sessionId=session.data().sessionId;
   if(session.data().status==="bill_requested"){
    const existingBillId=digest(restaurantId+"|"+sessionId+"|final-bill");
@@ -137,6 +144,7 @@ module.exports=async(req,res)=>{
    ({duplicate,billTotal}=outcome);
   return json(res,duplicate?200:201,{requestId,sessionId,type,billTotal,billId,alreadyRequested:duplicate});
  }catch(error){
+  if([400,403,404,409].includes(error.status))return json(res,error.status,{error:error.message});
   if(error.message==="BILL_TEMPORARILY_UNVERIFIED"){
    logFailure("bill_confirmation_unavailable",error);
    return json(res,503,{error:"The bill could not be confirmed. Try the same request again or ask staff for help."});

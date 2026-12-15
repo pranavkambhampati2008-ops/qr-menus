@@ -317,7 +317,7 @@ async function restoreWorkspace(account,force=false){
   if(!snap.exists)throw Error('Restaurant profile was not found.');
   restaurantId=target;restaurant=snap.data();
   setMsg('accountRole',role.toUpperCase());showVerification(account);showGoogleLink(account,role);renderProfile();
-  hydrateMenuDesign();listenItems();listenOrders();listenTables();mountOperations();loadSubscription();
+  hydrateMenuDesign();listenItems();listenOrders();listenTables();mountOperations();loadSubscription();window.startVisitDesk?.(db,account,restaurantId,$('billingList'),role==='owner');
   $('authView').classList.add('hidden');$('appView').classList.remove('hidden');
   return current;
  }catch(e){
@@ -877,7 +877,7 @@ async function startSubscription(planId){
 }
 
 let stopRequests=null,stopBills=null,stopMembers=null,operationMounted=false;
-function stopWorkspaceListeners(){stopReports();[stopItems,stopOrders,stopTables,stopSubscription,stopInvoices,stopRequests,stopBills,stopMembers,stopOrderHistory,stopBillHistory].forEach(stop=>{if(typeof stop==='function')stop();});stopItems=stopOrders=stopTables=stopSubscription=stopInvoices=stopRequests=stopBills=stopMembers=stopOrderHistory=stopBillHistory=null;document.querySelectorAll('.workspace-nav,#tableReachOpsStyle,#ops-service,#ops-billing,#ops-team,#ops-reports').forEach(node=>node.remove());operationMounted=false;}
+function stopWorkspaceListeners(){window.stopVisitDesk?.();stopReports();[stopItems,stopOrders,stopTables,stopSubscription,stopInvoices,stopRequests,stopBills,stopMembers,stopOrderHistory,stopBillHistory].forEach(stop=>{if(typeof stop==='function')stop();});stopItems=stopOrders=stopTables=stopSubscription=stopInvoices=stopRequests=stopBills=stopMembers=stopOrderHistory=stopBillHistory=null;document.querySelectorAll('.workspace-nav,#tableReachOpsStyle,#ops-service,#ops-billing,#ops-team,#ops-reports').forEach(node=>node.remove());operationMounted=false;}
 function mountOperations(){
  if(operationMounted)return;operationMounted=true;
  const nav=document.createElement('nav');nav.className='workspace-nav';

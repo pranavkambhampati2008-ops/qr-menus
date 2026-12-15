@@ -7,7 +7,25 @@
   <title>Dining menu</title>
   <link rel="stylesheet" href="/menu-designs.css">
 <script src="/monitor.js" defer></script>
-</head>
+<style>
+#arrival{position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;border:0;margin:0;padding:0;color:#f6ecd9;background:radial-gradient(ellipse at 50% 38%,#31483d,#10241f 67%);text-align:center;overflow:auto}
+#arrival[open]{display:grid;grid-template-rows:1fr auto}
+#arrival::backdrop{background:#10241f}
+#arrival section{align-self:center;padding:2rem 6vw}
+#arrival small{font:600 11px/1.6 system-ui;letter-spacing:.24em;color:#e0c699;text-transform:uppercase}
+#arrival h1{font:normal clamp(42px,9vw,108px)/1.05 Georgia,serif;margin:24px auto;overflow-wrap:anywhere;color:inherit;animation:unfold 2.4s ease-out both}
+#arrival .seal{display:block;margin:0 auto 36px;width:60px;height:60px;border:1px solid #ceb183;transform:rotate(45deg);box-shadow:inset 0 0 0 6px #20362d,inset 0 0 0 7px #ceb183;animation:seal-in 3s ease-out both}
+#arrival footer{padding:22px 7vw max(24px,env(safe-area-inset-bottom));background:#081d19;display:block;color:inherit}
+#arrival p{font:normal 19px/1.4 Georgia,serif;overflow-wrap:anywhere;margin:.5em auto;max-width:42ch}
+#arrival footer:before{content:"";display:block;height:2px;background:#dec392;transform-origin:left;animation:elapsed 10s linear both;margin:-22px -7vw 20px}
+@keyframes elapsed{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+@keyframes unfold{from{opacity:0;transform:translateY(16px);letter-spacing:.07em}to{opacity:1;transform:none;letter-spacing:normal}}
+@keyframes seal-in{from{opacity:0;transform:rotate(-45deg) scale(.65)}to{opacity:1;transform:rotate(45deg)}}
+@media(prefers-reduced-motion:reduce){#arrival *,#arrival footer:before{animation:none!important}}
+#visitBox,#checkoutBox{padding:14px 0;overflow-wrap:anywhere}
+#visitBox input,#checkoutBox select,#checkoutBox button,#checkoutBox a{padding:12px;border:1px solid currentColor;border-radius:10px;margin:5px 4px;display:inline-block;font-size:16px;max-width:100%}
+#checkoutBox a{background:#193c32;color:white}
+</style></head>
 <body>
   <a class="guest-skip" href="#menu">Skip to the menu</a>
   <header class="guest-header">
@@ -69,6 +87,7 @@
         <button id="helpBtn" class="add" type="button" hidden>Request assistance</button>
         <button id="billBtn" class="add" type="button" hidden>Request final bill</button>
       </div>
+      <div id="visitBox"></div><div id="checkoutBox" aria-live="polite"></div>
       <div id="serviceMsg" class="msg" role="status"></div>
     </section>
   </div>
@@ -135,6 +154,7 @@
   <script src="/api/orders?publicConfig=1"></script>
   <script src="/greeting-clock.js"></script>
   <script src="/customer-greetings.js"></script>
+  <dialog id="arrival" aria-labelledby="arrivalName"><section><span class="seal"></span><small>Welcome to</small><h1 id="arrivalName"></h1><small id="arrivalTable"></small></section><footer><small>Advertisement</small><p id="adCopy"></p></footer></dialog>
   <script src="/restaurant-menu.js"></script>
 </body>
 </html>
