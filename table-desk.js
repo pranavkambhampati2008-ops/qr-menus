@@ -61,6 +61,7 @@
       try{
        const result=await call({invoiceId:d.id,channel:'email'},endpoint);
        msg.textContent='Owner email · '+deliveryLabel(result.delivery.email);
+       if(useServer)await loadReceipts();
        return msg.textContent;
       }catch(err){msg.textContent=err.message;throw err}
      }));
@@ -83,10 +84,22 @@
     card.append(msg);window.addPaidReceiptActions?.(card,inv,()=>current);receipts.append(card);
    }
   }
+  let useServer=false,loading=false;
+  async function loadReceipts(){
+   if(!current||loading)return;
+   loading=true;
+   try{
+    const {rows}=await call({action:'recent'},endpoint);
+    if(current)renderReceipts({docs:rows.map(row=>({id:row.id,data:()=>row}))});
+   }catch(error){if(current)receipts.textContent='Receipt list unavailable. '+error.message}
+   finally{loading=false}
+  }
+  root.append(button('Refresh paid receipts',loadReceipts));
   const ledger=db.collection('invoices').where('restaurantId','==',restaurantId);
   unsub.push(ledger.orderBy('settledAt','desc').limit(20).onSnapshot(renderReceipts,()=>{
    if(!current)return;
-   unsub.push(ledger.limit(50).onSnapshot(renderReceipts,()=>{receipts.textContent='Receipts unavailable. Check team permissions and refresh.'}));
+   useServer=true;
+   void loadReceipts();
   }));
   function draw(){
    tables.replaceChildren();
@@ -124,6 +137,7 @@
      card.append(method,button('Confirm '+money(amount),async()=>{
       if(!confirm('Have you verified receipt of '+money(amount)+' by '+method.value.toUpperCase()+' for visit '+b.tableSessionId+'?'))return;
       const result=await call({...data,paymentMethod:method.value});
+      if(!result.partial&&useServer)await loadReceipts();
       return result.partial?'Share recorded. Balance '+money(result.remaining):'Paid · '+result.invoiceNumber+' · Email — '+deliveryLabel(result.delivery?.email)+' · WhatsApp — '+deliveryLabel(result.delivery?.whatsapp);
      }));
      bills.append(card);

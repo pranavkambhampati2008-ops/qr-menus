@@ -25,6 +25,26 @@ module.exports=async(req,res)=>{
   const staff=user.staff===true&&user.restaurantId===restaurantId&&["staff","manager"].includes(membership?.role);
   const management=["owner","manager"].includes(membership?.role);
   if(!memberSessionCurrent(membership,user)||(!staff&&!management))return json(res,403,{error:"Current restaurant access required."});
+  if(req.body?.action==="recent"){
+    const query=db.collection("invoices").where("restaurantId","==",restaurantId);
+    let snap;
+    try{snap=await query.orderBy("settledAt","desc").limit(20).get();}
+    catch(err){
+      if(err.code!==9&&err.code!=="failed-precondition")throw err;
+      snap=await query.limit(50).get();
+    }
+    const rows=[];
+    for(const doc of snap.docs){
+      const i=doc.data();
+      if(i.restaurantId!==restaurantId||i.paymentStatus!=="paid")continue;
+      const {invoiceNumber,restaurantName,tableId,total,subtotal,paymentMethod,paymentStatus,orders,
+        deliveryEmailStatus,deliveryWhatsAppStatus,whatsappConsent}=i;
+      rows.push({id:doc.id,invoiceNumber,restaurantName,tableId,total,subtotal,paymentMethod,paymentStatus,orders,
+       deliveryEmailStatus,deliveryWhatsAppStatus,whatsappConsent,settledMs:i.settledAt?.toMillis?.()||0,
+       restaurantEmail:management?i.restaurantEmail:undefined,customerPhone:whatsappConsent===true?i.customerPhone:undefined});
+    }
+    return json(res,200,{rows:rows.sort((a,b)=>b.settledMs-a.settledMs).slice(0,20)});
+  }
   const channel=req.body?.channel;
   if(channel!==undefined&&!["email","whatsapp"].includes(channel))return json(res,400,{error:"Select email or WhatsApp."});
   const invoiceId=req.body?.invoiceId;
