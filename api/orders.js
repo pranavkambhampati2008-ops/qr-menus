@@ -114,7 +114,7 @@ module.exports = async (req, res) => {
       let visitData={};
       if(req.body.visitInfo===true){
         const [s,c]=await store.getAll(ref.collection("tableSessions").doc(tableId),ref.collection("privateSettings").doc("checkout"));
-        visitData={visit:require("../lib/visit").visit(tableId,s.data()),ad:c.data()?.ad||""};
+        visitData={whatsappReady:Boolean(process.env.WHATSAPP_ACCESS_TOKEN&&process.env.WHATSAPP_PHONE_NUMBER_ID&&process.env.WHATSAPP_BILL_TEMPLATE_NAME),visit:require("../lib/visit").visit(tableId,s.data()),ad:c.data()?.ad||""};
       }
       const publicProfile=projectPublicProfile(r,restaurantId);
       const label=tt.data()?.displayLabel;

@@ -18,14 +18,26 @@ module.exports=async(req,res)=>{
   const match=/^Bearer (.+)$/.exec(req.headers?.authorization||"");
   if(!match)return json(res,401,{error:"Staff sign-in is required."});
   const db=database(),user=await admin.getAuth().verifyIdToken(match[1],true);
-  if(user.staff!==true||typeof user.restaurantId!=="string")return json(res,403,{error:"This account cannot retry invoice delivery."});
-  const membership=await db.doc("restaurants/"+user.restaurantId+"/members/"+user.uid).get();
-  if(!membership.exists||!["staff","manager"].includes(membership.data().role))return json(res,403,{error:"Your restaurant team access has been removed or is inactive."});
+  const restaurantId=req.body?.restaurantId||user.restaurantId;
+  if(typeof restaurantId!=="string"||!/^[A-Za-z0-9_-]{1,80}$/.test(restaurantId))return json(res,403,{error:"Restaurant access required."});
+  const membership=(await db.doc("restaurants/"+restaurantId+"/members/"+user.uid).get()).data();
+  const {memberSessionCurrent}=require("../../lib/pilot-access");
+  const staff=user.staff===true&&user.restaurantId===restaurantId&&["staff","manager"].includes(membership?.role);
+  const management=["owner","manager"].includes(membership?.role);
+  if(!memberSessionCurrent(membership,user)||(!staff&&!management))return json(res,403,{error:"Current restaurant access required."});
+  const channel=req.body?.channel;
+  if(channel!==undefined&&!["email","whatsapp"].includes(channel))return json(res,400,{error:"Select email or WhatsApp."});
   const invoiceId=req.body?.invoiceId;
   if(typeof invoiceId!=="string"||!/^[A-Za-z0-9_-]{1,80}$/.test(invoiceId))return json(res,400,{error:"Invalid invoice."});
   const invoice=await db.collection("invoices").doc(invoiceId).get();
-  if(!invoice.exists||invoice.data().restaurantId!==user.restaurantId)return json(res,404,{error:"Invoice not found."});
-  const delivery=await dispatchInvoice(db,invoiceId);
+  if(!invoice.exists||invoice.data().restaurantId!==restaurantId||invoice.data().paymentStatus!=="paid")return json(res,404,{error:"Invoice not found."});
+  if(req.body?.action==="receipt-link"){
+    const bill=invoice.data();
+    if(!bill.whatsappConsent||!/^\+[1-9]\d{7,14}$/.test(bill.customerPhone||""))return json(res,403,{error:"Customer consent and WhatsApp number required."});
+    return json(res,200,{url:require("../../lib/receipt-link").linkFor(invoiceId)});
+  }
+  if(req.body?.action)return json(res,400,{error:"Unknown action."});
+  const delivery=await dispatchInvoice(db,invoiceId,channel);
   return json(res,200,{success:true,delivery});
  }catch(error){
   if(["auth/argument-error","auth/id-token-expired","auth/invalid-id-token"].includes(error.code))return json(res,401,{error:"Staff session expired. Sign in again."});

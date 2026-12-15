@@ -89,6 +89,7 @@
   applyPresentation(null);applyPublicProfile(null);clearGreeting();
   menuReady=false; stopMenuListener(); setServiceVisible(false); drawCart();
  }
+ let whatsappReady=false;
  let visitId='',joinCode= '',payerKey=newKey(),ended=false;
  const node=(tag,txt)=>{const el=document.createElement(tag);el.textContent=txt;return el};
  function arrive(r){
@@ -114,6 +115,7 @@
   box.replaceChildren(node('p','An existing group is here. Ask them for their code or ask staff for a new visit.'),input,button);
  }
  function bindVisit(r){
+  whatsappReady=r.whatsappReady===true;
   const v=r.visit;if(!v)return false;
   if(visitId&&v.id!==visitId){
    ended=true;cart.clear();rotateKey();unavailable('ended');$('checkoutBox').replaceChildren();
@@ -344,7 +346,7 @@
  function clearServiceKey(type){try{sessionStorage.removeItem('qr-service-key:'+restaurantId+':'+visitId+':'+type);}catch(e){}}
  const serviceLabels={waiter:'Call waiter',water:'Request water',assistance:'Request assistance',bill:'Request final bill'};
  const serviceNouns={waiter:'Waiter',water:'Water',assistance:'Assistance'};
- async function request(type,button){if(!menuReady||(type==='bill'&&billRequested))return;let customerPhone=null,whatsappConsent=false;if(type==='bill'&&window.confirm('Would you like the final paid receipt on WhatsApp? You can press Cancel to request the bill without a message.')){
+ async function request(type,button){if(!menuReady||(type==='bill'&&billRequested))return;let customerPhone=null,whatsappConsent=false;if(type==='bill'&&window.confirm((whatsappReady?'':'Automatic WhatsApp delivery is unavailable. Staff can share your receipt manually. ')+ 'Would you like the final paid receipt on WhatsApp? You can press Cancel to request the bill without a message.')){
  customerPhone=window.prompt('WhatsApp number with country code (example: +919876543210):');
  if(customerPhone){
   customerPhone=customerPhone.replace(/[\s().-]/g,'');
@@ -353,6 +355,6 @@
   whatsappConsent=window.confirm('Send this table visit’s final paid receipt to '+customerPhone+' after payment?');
   if(!whatsappConsent)customerPhone=null;
  }
-}button.disabled=true;button.textContent='Sending…';try{const r=await fetch('/api/service-requests',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({restaurantId,tableId,visitId,joinCode,type,idempotencyKey:serviceKey(type),customerPhone,whatsappConsent})});const data=await r.json();if(r.status===403)askCode();if(!r.ok)throw Error(data.error||'Request failed');clearServiceKey(type);if(type==='bill'){billRequested=true;render();$('serviceMsg').textContent='Bill requested. Current unpaid total: ₹'+Number(data.billTotal||0).toLocaleString('en-IN')+'.';checkout();button.textContent='Bill requested';}else{$('serviceMsg').textContent=data.alreadyRequested?serviceNouns[type]+' is already requested for your table.':serviceNouns[type]+' requested for your table.';button.textContent='Request sent';setTimeout(()=>{button.disabled=false;button.textContent=serviceLabels[type];},3000);}}catch(e){$('serviceMsg').textContent=e.message;button.disabled=false;button.textContent=serviceLabels[type];}}
+}button.disabled=true;button.textContent='Sending…';try{const r=await fetch('/api/service-requests',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({restaurantId,tableId,visitId,joinCode,type,idempotencyKey:serviceKey(type),customerPhone,whatsappConsent})});const data=await r.json();if(r.status===403)askCode();if(!r.ok)throw Error(data.error||'Request failed');clearServiceKey(type);if(type==='bill'){billRequested=true;render();$('serviceMsg').textContent='Bill requested. Current unpaid total: ₹'+Number(data.billTotal||0).toLocaleString('en-IN')+'.'+(whatsappConsent&&!whatsappReady?' Ask staff to share your paid receipt on WhatsApp.':'');checkout();button.textContent='Bill requested';}else{$('serviceMsg').textContent=data.alreadyRequested?serviceNouns[type]+' is already requested for your table.':serviceNouns[type]+' requested for your table.';button.textContent='Request sent';setTimeout(()=>{button.disabled=false;button.textContent=serviceLabels[type];},3000);}}catch(e){$('serviceMsg').textContent=e.message;button.disabled=false;button.textContent=serviceLabels[type];}}
  $('waiterBtn').onclick=()=>request('waiter',$('waiterBtn'));$('waterBtn').onclick=()=>request('water',$('waterBtn'));$('helpBtn').onclick=()=>request('assistance',$('helpBtn'));$('billBtn').onclick=()=>request('bill',$('billBtn'));drawCart();
 })();

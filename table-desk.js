@@ -10,9 +10,9 @@
   let current=true,rows=[],sessions=new Map();
   const timer=setInterval(draw,30000);
   stop=()=>{current=false;clearInterval(timer);unsub.forEach(f=>f());root.remove()};
-  async function call(data){
+  async function call(data,path='/api/bills/settle'){
    const token=await user.getIdToken();if(!current)throw Error('Session ended.');
-   const r=await fetch('/api/bills/settle',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({restaurantId,...data})});
+   const r=await fetch(path,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({restaurantId,...data})});
    const result=await r.json();if(!r.ok)throw Error(result.error||'Please refresh.');return result;
   }
   function button(label,fn){
@@ -36,6 +36,58 @@
   }
   tables.className=bills.className='visitGrid';
   root.append(el('h3','Table visits'),el('p','Give the group code only to diners at the same visit. Start a new visit between groups. Idle visits pause orders after 30 minutes.'),tables,el('h3','Payments to check'),notice,bills);
+  const deliveryLabel=state=>({
+   sent:'Accepted by provider',delivered:'Delivered',pending:'Pending',sending:'Sending',
+   delivery_unknown:'Unconfirmed. Check the provider before retrying.',failed:'Failed',
+   domain_required:'Sending domain required',skipped_no_consent:'Customer did not opt in',
+   missing_destination:'Missing contact details',not_configured:'Automatic delivery unavailable'
+  }[state]||'Awaiting status');
+  const receipts=el('div');receipts.className='visitGrid';
+  root.append(el('h3','Paid receipts & delivery'),receipts);
+  const endpoint='/api/bills/retry-delivery';
+  function renderReceipts(snapshot){
+   const docs=snapshot.docs.filter(d=>d.data().paymentStatus==='paid')
+    .sort((a,b)=>b.data().settledAt?.toMillis()-a.data().settledAt?.toMillis());
+   receipts.replaceChildren();
+   if(!docs.length)receipts.textContent='No paid receipts yet.';
+   for(const d of docs){
+    const inv=d.data(),card=el('article'),msg=el('p'),email=inv.deliveryEmailStatus,wa=inv.deliveryWhatsAppStatus;
+    msg.setAttribute('role','status');
+    card.append(el('strong',inv.invoiceNumber+' · Table '+inv.tableId),el('p','Paid '+money(inv.total*100)),
+     el('p','Owner email · '+deliveryLabel(email)),el('p','Customer WhatsApp · '+deliveryLabel(wa)));
+    if(inv.restaurantEmail&&['not_configured','failed','domain_required'].includes(email)){
+     card.append(button('Retry owner email',async()=>{
+      if(!confirm('Email the receipt '+inv.invoiceNumber+' to '+inv.restaurantEmail+'?'))return;
+      try{
+       const result=await call({invoiceId:d.id,channel:'email'},endpoint);
+       msg.textContent='Owner email · '+deliveryLabel(result.delivery.email);
+       return msg.textContent;
+      }catch(err){msg.textContent=err.message;throw err}
+     }));
+    }
+    if(inv.whatsappConsent===true&&/^\+[1-9]\d{7,14}$/.test(inv.customerPhone||'')&&
+       !['sent','delivered','sending','delivery_unknown'].includes(wa)){
+     card.append(button('Prepare WhatsApp copy',async()=>{
+      if(!confirm('Prepare a private PDF link for the customer number ending '+inv.customerPhone.slice(-4)+'? It expires in 15 minutes.'))return;
+      try{
+       const result=await call({invoiceId:d.id,action:'receipt-link'},endpoint);
+       if(!current||!card.isConnected)return;
+       const link=el('a','Open WhatsApp and review');
+       link.href='https://wa.me/'+inv.customerPhone.slice(1)+'?text='+encodeURIComponent('Payment receipt '+inv.invoiceNumber+' · '+money(inv.total*100)+' paid. Download within 15 minutes: '+result.url);
+       link.target='_blank';link.rel='noopener noreferrer';link.referrerPolicy='no-referrer';
+       msg.replaceChildren(link,el('p','Check the recipient and press Send in WhatsApp. Automatic status stays separate.'));
+       setTimeout(()=>link.remove(),900000);
+      }catch(err){msg.textContent=err.message;throw err}
+     }));
+    }
+    card.append(msg);window.addPaidReceiptActions?.(card,inv,()=>current);receipts.append(card);
+   }
+  }
+  const ledger=db.collection('invoices').where('restaurantId','==',restaurantId);
+  unsub.push(ledger.orderBy('settledAt','desc').limit(20).onSnapshot(renderReceipts,()=>{
+   if(!current)return;
+   unsub.push(ledger.limit(50).onSnapshot(renderReceipts,()=>{receipts.textContent='Receipts unavailable. Check team permissions and refresh.'}));
+  }));
   function draw(){
    tables.replaceChildren();
    for(const d of rows){
@@ -72,7 +124,7 @@
      card.append(method,button('Confirm '+money(amount),async()=>{
       if(!confirm('Have you verified receipt of '+money(amount)+' by '+method.value.toUpperCase()+' for visit '+b.tableSessionId+'?'))return;
       const result=await call({...data,paymentMethod:method.value});
-      return result.partial?'Share recorded. Balance '+money(result.remaining):'Paid · '+result.invoiceNumber;
+      return result.partial?'Share recorded. Balance '+money(result.remaining):'Paid · '+result.invoiceNumber+' · Email — '+deliveryLabel(result.delivery?.email)+' · WhatsApp — '+deliveryLabel(result.delivery?.whatsapp);
      }));
      bills.append(card);
     }
