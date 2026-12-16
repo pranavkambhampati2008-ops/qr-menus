@@ -21,6 +21,88 @@
     catch(e){notice.textContent=e.message}finally{b.disabled=false}};
    return b;
   }
+  async function counter(tableId,session){
+   const [info,menu]=await Promise.all([
+    call({action:'menu-info',visitInfo:true,tableId},'/api/orders'),
+    venue.collection('menuItems').get()
+   ]);
+   if(!current)return;
+   if(info.visit.id!==(session?.sessionId||info.visit.id)||info.visit.state!==(session?'open':'available')||info.visit.idle)
+    throw Error('Table changed. Reopen the table.');
+   const joinCode=session?.joinCode||String(10000000+crypto.getRandomValues(new Uint32Array(1))[0]%90000000);
+   const context={restaurantId,tableId,visitId:info.visit.id,joinCode};
+   const panel=el('dialog'),search=el('input'),catalog=el('div'),lines=el('div'),message=el('p');
+   panel.style.cssText='width:min(580px,90vw);max-height:88dvh;border:0;border-radius:20px;padding:20px;color:#123931;background:white';
+   catalog.style.cssText='display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:6px;max-height:32vh;overflow:auto;margin:12px 0';
+   search.placeholder='Search dishes';search.type='search';search.setAttribute('aria-label',search.placeholder);
+   message.setAttribute('role','status');
+   const products=menu.docs.map(d=>({...d.data(),id:d.id})).filter(p=>p.available!==false&&Number.isSafeInteger(p.price)&&p.price>0);
+   const cart=new Map();
+   let pending=null,busy=false,hasOrder=!!session;
+   function control(label,fn){
+    const b=el('button',label);b.type='button';b.onclick=()=>{if(current&&!busy)return fn()};return b;
+   }
+   function change(p,by){
+    if(pending)return;
+    const qty=(cart.get(p)||0)+by;
+    if(qty>20||(!cart.has(p)&&cart.size>=30)){message.textContent='Maximum 20 per dish and 30 dishes per order.';return}
+    if(qty>0)cart.set(p,qty);else cart.delete(p);
+    message.textContent='';drawCart();
+   }
+   search.oninput=()=>{
+    catalog.replaceChildren();
+    for(const p of products.filter(p=>p.name.toLowerCase().includes(search.value.trim().toLowerCase())))
+     catalog.append(control(p.name+' · '+money(p.price*100),()=>change(p,1)));
+    if(!catalog.childElementCount)catalog.append(el('p','No matching dishes.'));
+   };
+   const submit=control('Send order',()=>send(false)),bill=control('Request bill',()=>send(true));
+   const ticket=el('section'),print=control('Print last kitchen ticket',()=>{
+    const paper=window.open('','_blank','width=400,height=600');
+    if(!paper){message.textContent='Allow pop-ups to print a kitchen ticket.';return}
+    paper.opener=null;
+    const style=el('style','@page{margin:3mm} body{font:14px monospace;margin:0;overflow-wrap:anywhere} p{border-top:1px dashed;padding-top:6px}');
+    paper.document.head.append(style);paper.document.body.append(ticket.cloneNode(true));
+    paper.focus();paper.print();
+   });
+   print.hidden=true;
+   const close=control('Close',()=>panel.close());
+   function drawCart(){
+    lines.replaceChildren();let subtotal=0;
+    for(const [p,q] of cart){
+     subtotal+=q*p.price;
+     const row=el('p');row.append(control('−',()=>change(p,-1)),el('span',' '+q+' × '+p.name+' '),control('+',()=>change(p,1)),el('strong',' '+money(q*p.price*100)));lines.append(row);
+    }
+    lines.append(el('h3','New items · '+money(subtotal*100)));
+    submit.disabled=busy||!cart.size;bill.disabled=busy||cart.size>0||!hasOrder;
+    submit.textContent=pending&&!pending.type?'Retry order':'Send order';
+    bill.textContent=pending?.type?'Retry bill':'Request bill';
+    close.disabled=busy;
+   }
+   async function send(final){
+    if(final&&!pending&&!confirm('Request the combined bill for table '+tableId+'? This stops further orders.'))return;
+    pending??={...context,idempotencyKey:crypto.randomUUID(),...(final?{type:'bill'}:{
+     chargeRevision:info.policy.revision,items:[...cart].map(([p,quantity])=>({id:p.id,quantity,expectedUnitPrice:p.price}))
+    })};
+    busy=true;drawCart();message.textContent='Sending…';
+    try{
+     const result=await call(pending,final?'/api/service-requests':'/api/orders');
+     if(!current)return;
+     pending=null;
+     if(final){panel.close();notice.textContent='Table '+tableId+' · Bill requested. Review in Payments to check.';return}
+     ticket.replaceChildren(el('h2','Kitchen · Table '+tableId),el('strong','Order '+result.orderId.slice(0,10)),
+      el('p',new Date().toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})+' IST'));
+     for(const [product,qty] of cart)ticket.append(el('p',qty+' × '+product.name));
+     print.hidden=false;
+     hasOrder=true;cart.clear();message.textContent='Order recorded. Group code '+joinCode;
+    }catch(e){message.textContent=e.message+' Check the table before starting another order. Retry uses the same request.'}
+    finally{busy=false;drawCart()}
+   }
+   panel.oncancel=e=>{if(busy)e.preventDefault()};
+   panel.onclose=()=>panel.remove();
+   panel.append(el('h2','Table '+tableId+' · Take order'),search,catalog,lines,
+    el('p','Table charges apply once to the combined bill.'),message,submit,bill,print,close);
+   root.append(panel);search.oninput();drawCart();panel.showModal();search.focus();
+  }
   if(owner){
    const panel=el('details'),upi=el('input'),ad=el('input'),u=el('label','Merchant UPI ID'),a=el('label','10-second advertisement');
    upi.placeholder='merchant@bank';ad.placeholder='Leave blank for TableReach promotion';ad.maxLength=120;
@@ -157,6 +239,7 @@
     const s=sessions.get(d.id),open=s&&s.status!=='closed',late=open&&s.status==='open'&&Date.now()-s.updatedAt?.toMillis()>=1800000;
     const card=el('article'),label=!open?(s&&!s.turnedOver?'Paid · Available':'Available'):late?'Idle · Review':s.status==='open'?'Occupied':'Bill requested';
     card.append(el('strong','Table '+d.id),el('p',label));
+    if(!open||(!late&&s.status==='open'))card.append(button('Take order',()=>counter(d.id,open?s:null)));
     if(open){
      const data={tableId:d.id,visitId:s.sessionId};
      if(s.joinCode)card.append(el('p','Code '+s.joinCode));

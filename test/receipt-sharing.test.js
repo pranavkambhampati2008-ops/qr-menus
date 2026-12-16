@@ -29,3 +29,52 @@ test('QR diagnostics distinguish venue eligibility from registration',()=>{
  assert.equal(check(venue).length,0);
  assert.equal(check({...venue,billingMode:'manual'}).length,1);
 });
+
+test('guest bill accounts for partial settlement without claiming payment',()=>{
+ const bill={...invoice,paymentStatus:'outstanding',remaining:6525};
+ const pdf=buildInvoicePdf(bill).toString('ascii');
+ assert.match(pdf,/Balance due: INR 65.25/);
+ assert.match(pdf,/Received: INR 34.75/);
+ assert.match(pdf,/Bill total: INR 100.00/);
+ assert.match(pdf,/Not proof of payment/);
+ assert.doesNotMatch(pdf,/P A I D|Total paid|Payment method/);
+ assert.match(pdf,/Dish 99/);
+});
+test('guest menu loads PDF support and never asks for phone details',()=>{
+ const html=fs.readFileSync(require.resolve('../restaurant-menu.html'),'utf8');
+ const js=fs.readFileSync(require.resolve('../restaurant-menu.js'),'utf8');
+ assert.ok(html.includes('/lib/invoice-pdf.js')&&html.indexOf('/lib/invoice-pdf.js')<html.indexOf('/restaurant-menu.js'));
+ assert.doesNotMatch(js,/whatsapp|customerPhone/i);
+ assert.match(js,/Download bill/);
+});
+test('desk retries the identical order and bills only after successful submission',async()=>{
+ const src=fs.readFileSync(require.resolve('../table-desk.js'),'utf8');
+ const nodes=[],calls=[];
+ const el=(tag,textContent='')=>{
+  const x={tag,textContent,value:'',style:{},append(){},replaceChildren(){},setAttribute(){},showModal(){},focus(){},close(){},childElementCount:1};
+  nodes.push(x);return x;
+ };
+ const get=name=>nodes.find(n=>n.textContent===name);
+ const call=async data=>{
+  if(data.action==='menu-info')return {visit:{id:'01-1',state:'available'},policy:{revision:3}};
+  calls.push(JSON.stringify(data));
+  if(calls.length===1)throw Error('Network error');
+  return {orderId:'abcdef1234567890'};
+ };
+ const fn=vm.runInNewContext('('+src.slice(src.indexOf('async function counter'),src.indexOf('  if(owner){'))+')',{
+  el,call,crypto:require('node:crypto').webcrypto,current:true,restaurantId:'venue',money:String,root:el(),notice:el(),confirm:()=>true,
+  venue:{collection:()=>({get:async()=>({docs:[{id:'tea',data:()=>({name:'Tea',price:20})}]})})}
+ });
+ await fn('01',null);
+ get('Tea · 2000').onclick();
+ assert.equal(get('Request bill').disabled,true);
+ await get('Send order').onclick();
+ await get('Retry order').onclick();
+ assert.equal(calls[0],calls[1]);
+ assert.equal(JSON.parse(calls[1]).items[0].expectedUnitPrice,20);
+ assert.equal(get('Print last kitchen ticket').hidden,false);
+ assert.equal(get('Request bill').disabled,false);
+ await get('Request bill').onclick();
+ assert.equal(JSON.parse(calls[2]).type,'bill');
+ assert.equal(JSON.parse(calls[2]).joinCode,JSON.parse(calls[0]).joinCode);
+});
