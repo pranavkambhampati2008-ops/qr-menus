@@ -320,12 +320,12 @@ async function restoreWorkspace(account,force=false){
   hydrateMenuDesign();listenItems();listenOrders();listenTables();mountOperations();
   if(role==='owner'&&window.openOperations){
    const tools=document.createElement('section');tools.className='card';tools.id='ops-owner';
-   tools.innerHTML='<div class="eyebrow">Owner tools · Pilot</div><h2>Counter and operations</h2><p>Counter records are separate from daily table statements. Use the Insights tab for a combined estimate.</p><div id="ownerOps"></div>';
+   tools.innerHTML='<div class="eyebrow">Owner tools · Pilot</div><h2>Counter and operations</h2><p>New paid tickets appear in daily receipts. Earlier pilot payments are shown separately in Reports.</p><div id="ownerOps"></div>';
    $('workspace-overview').after(tools);
    const link=document.createElement('a');link.href='#ops-owner';link.textContent='Counter & stock';document.querySelector('.workspace-nav').prepend(link);
    stopOwnerOperations=window.openOperations({db,user:account,restaurantId,root:$('ownerOps')});
   }
-  loadSubscription();window.startVisitDesk?.(db,account,restaurantId,$('billingList'),role==='owner');
+  loadSubscription();window.startVisitDesk?.(db,account,restaurantId,$('billingList'),role==='owner',(date,rows)=>{legacySales={date,rows};renderReports()},count=>{counterOpen=count;renderOpenCount()});
   $('authView').classList.add('hidden');$('appView').classList.remove('hidden');
   return current;
  }catch(e){
@@ -663,7 +663,12 @@ const openOrderStatuses=['awaiting_payment','new','accepted','preparing','ready'
 const orderLabels={awaiting_payment:'Awaiting payment',new:'Pending',accepted:'Accepted',preparing:'Preparing',ready:'Ready',completed:'Served',cancelled:'Cancelled'};
 const newest=(a,b)=>(b.createdAt?.toMillis?.()||0)-(a.createdAt?.toMillis?.()||0)||(a.id<b.id?-1:a.id>b.id?1:0);
 let stopOrderHistory=null,stopBillHistory=null;
+let tableOpen=null,counterOpen=null;
+function renderOpenCount(){
+ setMsg('shiftOrders',tableOpen===null||counterOpen===null?'—':String(tableOpen+counterOpen));
+}
 function listenOrders(){
+ tableOpen=counterOpen=null;
  let lane="";
  function showQueue(rows,cached){
   const controls=$('orderLanes');
@@ -672,7 +677,7 @@ function listenOrders(){
    const b=document.createElement("button");
    b.type="button";b.className="secondary";
    b.setAttribute("aria-pressed",String(lane===state));
-   b.textContent=(orderLabels[state]||"All open")+" · "+(state?rows.filter(x=>x.status===state).length:rows.length);
+   b.textContent=(orderLabels[state]||"All open tables")+" · "+(state?rows.filter(x=>x.status===state).length:rows.length);
    b.onclick=()=>{lane=state;showQueue(rows,cached)};
    controls.append(b);
   }
@@ -684,11 +689,11 @@ function listenOrders(){
  stopOrders=watchWorkspace(orders.where('status','in',openOrderStatuses),snapshot=>{
   const cached=snapshot.metadata.fromCache;
   setMsg('orderFeedNotice',cached?'Reconnecting. Showing last available open orders.':'');
-  setMsg('shiftOrders',cached?'—':String(snapshot.size));
+  tableOpen=cached?null:snapshot.size;renderOpenCount();
   showQueue(snapshot.docs.map(d=>({...d.data(),id:d.id})).sort(newest),cached);
   if(!cached)queueOrderReport();
  },()=>{
-  setMsg('shiftOrders','—');
+  tableOpen=null;renderOpenCount();
   setMsg('orderFeedNotice','Open orders could not connect. Reopen the workspace to try again.');
   $('orderLanes').replaceChildren();$('ordersList').replaceChildren();
  },{includeMetadataChanges:true});
@@ -698,7 +703,7 @@ function renderOrders(root,orders,isOpen,cached=false){
  root.replaceChildren();
  if(!orders.length){
   const empty=document.createElement('p');empty.className='ops-empty';
-  empty.textContent=isOpen?(cached?'Waiting for an online update.':'No open orders right now.'):'No matching orders.';
+  empty.textContent=isOpen?(cached?'Waiting for an online update.':'No open table orders right now.'):'No matching orders.';
   root.append(empty);return;
  }
  for(const o of orders){
@@ -994,18 +999,42 @@ function istDay(now=Date.now()){
  const start=Date.UTC(local.getUTCFullYear(),local.getUTCMonth(),local.getUTCDate())-istOffset;
  return {start,end:start+reportDayLength};
 }
-let dailyReceipts=[];
+let dailyReceipts=[],legacySales=null;
+function tenderTotals(receipts,legacy){
+ const amounts={cash:0,upi:0,card:0,other:0};
+ function add(method,value){
+  const k=String(method).toLowerCase();
+  if(Number.isSafeInteger(value)&&value>=0)amounts[['cash','upi','card'].includes(k)?k:'other']+=value;
+ }
+ for(const r of receipts){
+  if(r.payments?.length)for(const p of r.payments)add(p.method,p.amount);
+  else add(r.paymentMethod,Math.round(r.total*100));
+ }
+ for(const p of legacy)add(p.method,p.amount);
+ return amounts;
+}
 function renderReports(){
  setMsg('shiftRequests',String(reportOpen??'—'));
- setMsg('shiftPaid',reportPaid==null?'—':reportInr.format(reportPaid));
+ const date=reportDay&&new Date(reportDay.start+istOffset).toISOString().slice(0,10);
+ const legacy=legacySales?.date===date?legacySales.rows:[];
+ const prior=legacy.reduce((sum,p)=>sum+p.amount,0);
+ const gross=reportPaid==null?null:(Math.round(reportPaid*100)+prior)/100;
+ const tender=tenderTotals(dailyReceipts,legacy);
+ setMsg('shiftPaid',gross==null?'—':reportInr.format(gross));
  setMsg('orderCount',String(reportOrders?.total??'—'));
  const root=$('reportsList');if(!root)return;
  const label=reportDay?new Intl.DateTimeFormat('en-IN',{dateStyle:'medium',timeZone:'Asia/Kolkata'}).format(new Date(reportDay.start))+' (IST)':'Today (IST)';
- const values=[['Recorded orders',reportOrders?.total],['Orders placed today',reportOrders?.today],
+ const values=[['Recorded table orders',reportOrders?.total],['Table orders placed today',reportOrders?.today],
   ['Pending from today',reportOrders?.pending],['Completed from today',reportOrders?.completed],
   ['Active QR tables',reportActive],['Outstanding service requests',reportOpen],
-  ['Paid venue revenue today',reportPaid===null?null:reportInr.format(reportPaid)]];
- const note=document.createElement('p');note.className='muted';note.textContent=label+' · Paid revenue counts settled INR guest bills only, not unpaid orders or TableReach subscription payments. A dash means the figure is not verified yet.';
+  ['Paid venue revenue today',gross===null?null:reportInr.format(gross)],
+  ['Cash collected',gross===null?null:reportInr.format(tender.cash/100)],
+  ['UPI collected',gross===null?null:reportInr.format(tender.upi/100)],
+  ['Card collected',gross===null?null:reportInr.format(tender.card/100)],
+  ['Other payments',gross===null?null:reportInr.format(tender.other/100)],
+  ['Paid counter, delivery and takeaway tickets',gross===null?null:dailyReceipts.filter(i=>i.source==='counter').length+legacy.length],
+  ['Included earlier pilot payments without invoices',legacySales?.date===date?reportInr.format(prior/100):null]];
+ const note=document.createElement('p');note.className='muted';note.textContent=label+' · Collected amounts include settled table and counter sales. Earlier pilot payments are included here only, outside invoice statements. A dash means the figure is not verified yet.';
  root.replaceChildren(note);
  for(const [key,value] of values){
   const row=document.createElement('div');row.className='ops-row';
@@ -1018,7 +1047,7 @@ function renderReports(){
   heading.textContent='Paid receipts today';group.append(heading);
   for(const invoice of dailyReceipts){
    const card=document.createElement('article'),title=document.createElement('strong');
-   title.textContent=invoice.invoiceNumber+' · Table '+invoice.tableId+' · '+reportInr.format(invoice.total);
+   title.textContent=invoice.invoiceNumber+' · '+(invoice.source==='counter'?invoice.tableId+' '+invoice.counterTicket.slice(0,8):'Table '+invoice.tableId)+' · '+String(invoice.paymentMethod||'').toUpperCase()+' · '+reportInr.format(invoice.total);
    card.append(title);window.addPaidReceiptActions?.(card,invoice,current);group.append(card);
   }
   root.append(group);
@@ -1092,7 +1121,7 @@ function stopReports(){
  if(stopPaidInvoices)stopPaidInvoices();
  clearInterval(reportClock);clearTimeout(orderReportTimer);orderReportRequest?.abort();
  stopPaidInvoices=reportClock=orderReportTimer=orderReportRequest=null;reportStartAt=0;reportDirty=false;
- dailyReceipts=[];reportDay=null;reportOrders=null;reportPaid=null;reportOpen=null;reportActive=null;
+ dailyReceipts=[];legacySales=null;reportDay=null;reportOrders=null;reportPaid=null;reportOpen=null;reportActive=null;
 }
 
 })();

@@ -22,10 +22,11 @@ test('invalid entries, missing recipes, dates and shifts',()=>{
 });
 function setup(){
  const docs=new Map([['menuItems/t',menu.get('t')],['privateSettings/checkout',{chargeRevision:1,chargeRules:policy.rules}]]);
- const r={collection:c=>({doc:id=>c+'/'+id,where:(field,op,value)=>({field,value})})};
+ const r={id:'testplace',collection:c=>({doc:id=>c+'/'+id,where:(field,op,value)=>({field,value})})};
+ r.firestore=r;
  const snap=k=>({data:()=>docs.get(k),exists:docs.has(k),id:k.split('/')[1]});
- const tx={get:k=>typeof k==='string'?snap(k):{docs:[...docs.keys()].filter(i=>docs.get(i)[k.field]===k.value).map(snap)},getAll:(...keys)=>keys.map(snap),set:(k,v)=>docs.set(k,v),create:(k,v)=>{assert.ok(!docs.has(k));docs.set(k,v)},update:(k,v)=>docs.set(k,{...docs.get(k),...v})};
- return {docs,go:entry=>operations(tx,r,{uid:'owner'},{action:'ops-write',entry:{id:randomUUID(),...entry}})};
+ const tx={get:k=>typeof k==='string'?snap(k):{docs:[...docs.keys()].filter(i=>k.field==='paidAt'?docs.get(i).paidAt>=k.value:docs.get(i)[k.field]===k.value).map(snap)},getAll:(...keys)=>keys.map(snap),set:(k,v)=>docs.set(k,v),create:(k,v)=>{assert.ok(!docs.has(k));docs.set(k,v)},update:(k,v)=>docs.set(k,{...docs.get(k),...v})};
+ return {docs,tx,r,go:(entry,action='ops-write')=>operations(tx,r,{uid:'owner'},{action,entry:{id:randomUUID(),...entry}},{name:'Test cafe'})};
 }
 test('retries are idempotent, sequence and double payment are enforced',async()=>{
  const {go,docs}=setup(),id=randomUUID();await go({...sale,id});await go({...sale,id});
@@ -84,4 +85,55 @@ context.window=context;
 vm.createContext(context);vm.runInContext(fs.readFileSync(require.resolve('../operations.js'),'utf8'),context);
 await vm.runInContext("\nconst root=document.getElementById('ownerOps'),events=[];\nwindow.confirm=()=>true;\nwindow.fetch=async(_,opt)=>{\n const {action,entry}=JSON.parse(opt.body);\n if(entry?.kind==='sale')events.push({...entry,at:Date.now(),subtotal:40,charges:[],items:[{id:'tea',name:'Tea',quantity:2,lineTotal:40}]});\n if(entry?.kind==='advance')events[0].state=entry.state;\n return {ok:true,json:async()=>action==='settings'?{revision:0,rules:[]}:action==='ops-read'?{events,bills:[]}:{saved:true}};\n};\nconst db={collection:()=>db,doc:()=>db,get:async()=>({docs:[{id:'tea',data:()=>({name:'Tea',price:20})}]})};\nopenOperations({db,restaurantId:'demo',root,user:{uid:'test',getIdToken:async()=>'test'}});\nconst tap=async name=>{const b=[...document.querySelectorAll('button')].find(n=>n.textContent===name);if(!b)throw Error(name+' missing '+root.innerText);b.click();await new Promise(r=>setTimeout(r,40))};\n(async()=>{await tap('Load owner tools');root.querySelectorAll('select')[1].value='tea';root.querySelector('input[type=number]').value='2';\nfor(const k of ['Add dish','Create ticket','Kitchen','Preparing','Ready','Confirm paid','Stock','Expenses','Shifts','Bookings','Insights'])await tap(k);\nif(!root.innerText.includes('40.00')||events[0].state!=='Paid')throw Error(root.innerText);document.title='PASS';})().catch(e=>document.title='FAIL '+e.message);\n",context);
 assert.equal(document.title,'PASS');
+});
+const {kitchen}=require('../lib/operations');
+test('staff kitchen shows old and new tickets across the history cutoff without exposing member data',async()=>{
+ const {docs,go,r,tx}=setup(),prior=randomUUID(),id=randomUUID();
+ docs.set('operationEvents/'+prior,{...entry(sale,menu,policy),at:10});
+ for(let i=0;i<405;i++)docs.set('operationEvents/'+i,{kind:'expense',at:i+11});
+ const start=await kitchen(tx,r,{},false);
+ assert.equal(start.tickets[0].id,prior);
+ await go({...sale,id});
+ const result=await kitchen(tx,r,{revision:start.revision},false);
+ assert.equal(result.tickets.length,2);assert.ok(!JSON.stringify(result).includes('C09'));
+ assert.ok(!('totalPaise' in result.tickets[1]));
+ assert.equal((await kitchen(tx,r,{revision:result.revision},false)).tickets,undefined);
+ await go({kind:'advance',target:id,state:'Preparing'},'kitchen-step');
+ await go({kind:'advance',target:id,state:'Ready'},'kitchen-step');
+ await assert.rejects(go({kind:'advance',target:id,state:'Paid',method:'Cash'},'kitchen-step'));
+ await assert.rejects(go({kind:'advance',target:id,state:'Cancelled'},'kitchen-step'));
+ assert.equal((await kitchen(tx,r,{},false)).tickets[1].state,'Ready');
+});
+test('cash settlement issues one shared invoice and leaves kitchen exactly once on retry',async()=>{
+ const {docs,go,r,tx}=setup(),id=randomUUID();
+ docs.set('counters/invoices',{lastNumber:9});
+ await go({...sale,id});
+ for(const state of ['Preparing','Ready'])await go({kind:'advance',target:id,state});
+ const pay={id:randomUUID(),kind:'advance',target:id,state:'Paid',method:'Cash'};
+ const receipt=await go(pay);await go(pay);
+ assert.equal(receipt.invoiceNumber,'TR-TESTPLAC-000010');
+ const inv=docs.get('invoices/'+receipt.invoiceId);
+ assert.equal(inv.totalPaise,4200);assert.equal(inv.paymentMethod,'cash');
+ assert.equal(inv.payments[0].amount,4200);assert.equal(inv.restaurantId,'testplace');
+ assert.equal(docs.get('counters/invoices').lastNumber,10);
+ const board=await kitchen(tx,r,{},true);
+ assert.deepEqual(board.tickets,[]);assert.deepEqual(board.legacy,[]);
+ assert.equal([...docs.keys()].filter(k=>k.startsWith('invoices/')).length,1);
+});
+test('cash breakdown includes historical pilot payments and mixed tenders once',async()=>{
+ const {docs,tx,r}=setup();
+ docs.set('operationEvents/legacy',{kind:'sale',state:'Paid',paidAt:Date.now(),method:'Cash',totalPaise:5000});
+ const {legacy}=await kitchen(tx,r,{},true);
+ assert.equal(legacy.length,1);
+ const source=require('fs').readFileSync(require.resolve('../restaurant-portal.js'),'utf8');
+ const totals=require('vm').runInNewContext('('+source.slice(source.indexOf('function tenderTotals'),source.indexOf('function renderReports()'))+')');
+ const split=totals([{payments:[{method:'cash',amount:2000},{method:'upi',amount:2200}]},{paymentMethod:'card',total:20}],legacy);
+ assert.equal(split.cash,7000);assert.equal(split.upi,2200);assert.equal(split.card,2000);
+});
+test('counter receipt is excluded from recipe replay to avoid double deduction',async()=>{
+ const q={where(){return this},orderBy(){return this},limit(){return this}};
+ const r={id:'a',collection:()=>q,firestore:{collection:()=>q}};
+ const rows=[[],[{source:'counter',restaurantId:'a',paymentStatus:'paid',currency:'INR'}]];
+ const result=await operations({get:async()=>({docs:rows.shift().map(x=>({data:()=>x}))})},r,{uid:'u'},{action:'ops-read',history:true});
+ assert.deepEqual(result.bills,[]);
 });

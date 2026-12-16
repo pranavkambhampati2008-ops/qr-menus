@@ -3,7 +3,7 @@
  const money=n=>'₹'+(n/100).toFixed(2);
  let stop=()=>{};
  window.stopVisitDesk=()=>stop();
- window.startVisitDesk=(db,user,restaurantId,anchor,owner)=>{
+ window.startVisitDesk=(db,user,restaurantId,anchor,owner,onLegacy,onCount)=>{
   stop();
   const root=el('section'),tables=el('div'),bills=el('div'),notice=el('p'),venue=db.collection('restaurants').doc(restaurantId),unsub=[];
   anchor.before(root);root.className='visitDesk';notice.setAttribute('role','status');
@@ -12,7 +12,7 @@
   stop=()=>{current=false;clearInterval(timer);unsub.forEach(f=>f());root.remove()};
   async function call(data,path='/api/bills/settle'){
    const token=await user.getIdToken();if(!current)throw Error('Session ended.');
-   const r=await fetch(path,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({restaurantId,...data})});
+   const r=await fetch(path,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({restaurantId,...data}),signal:AbortSignal.timeout(20000)});
    const result=await r.json();if(!r.ok)throw Error(result.error||'Please refresh.');return result;
   }
   function button(label,fn){
@@ -21,6 +21,65 @@
     catch(e){notice.textContent=e.message}finally{b.disabled=false}};
    return b;
   }
+  // Both staff and management already mount this desk. Only the kitchen projection crosses roles.
+  const lane=el('section'),list=el('div'),live=el('p'),heading=el('h3','Counter kitchen'),actionNote=el('p');
+  lane.className='visitDesk';lane.id='counterKitchen';live.setAttribute('role','status');
+  lane.append(heading,live,actionNote,list);
+  const queueAnchor=document.getElementById('orderLanes')||document.getElementById('orders')||anchor;
+  queueAnchor.before(lane);
+  let revision,day,reading=false,again=false,tickets=[],lastMinute=-1;
+  function paint(){
+   heading.textContent='Counter kitchen · '+tickets.length+' open';
+   list.replaceChildren();
+   if(!tickets.length)list.append(el('p','No open counter, takeaway or delivery tickets.'));
+   for(const t of tickets){
+    const wait=Math.max(0,Math.floor((Date.now()-t.at)/60000));
+    const card=el('article');
+    card.style.cssText='padding:14px;border:1px solid #779b9366;border-radius:14px;margin:10px 0';
+    card.append(el('strong',t.channel+' · '+t.id.slice(0,8)+' · '+t.state),
+     el('p',t.items.map(i=>i.quantity+' × '+i.name).join(' / ')),
+     el('small',(wait>=15&&t.state!=='Ready'?'Check delay · ':'')+wait+' min since order'));
+    if(t.state!=='Ready'){
+     const next=t.state==='New'?'Preparing':'Ready';
+     card.append(button(next==='Ready'?'Mark ready':'Start preparing',async()=>{
+      try{
+       await call({action:'kitchen-step',entry:{id:crypto.randomUUID(),kind:'advance',target:t.id,state:next}});
+       if(current)actionNote.textContent=t.id.slice(0,8)+' · '+next;
+      }catch(e){if(current)actionNote.textContent=e.message}
+      finally{await sync()}
+     }));
+    }else{
+     card.append(el('p','Ready for collection · Confirm payment at the counter.'));
+     if(owner)card.append(button('Open checkout',()=>window.focusCounterPayment?.(t.id)));
+    }
+    list.append(card);
+   }
+  }
+  async function sync(){
+   if(!current||document.hidden)return;
+   if(reading){again=true;return}
+   reading=true;
+   try{
+    const result=await call({action:'kitchen-list',revision,day});
+    if(!current)return;
+    if(result.tickets){
+     tickets=result.tickets;revision=result.revision;
+     window.counterQueueChanged?.(restaurantId,revision);
+    }
+    if(result.legacy)onLegacy?.(result.day,result.legacy);
+    day=result.day;
+    const minute=Math.floor(Date.now()/60000);
+    if(result.tickets||minute!==lastMinute){paint();lastMinute=minute}
+    live.textContent='Checked '+new Date().toLocaleTimeString('en-IN')+' · Auto-refresh every 15 seconds';
+    list.inert=false;onCount?.(tickets.length);
+   }catch(e){if(current){onCount?.(null);list.inert=true;live.textContent='Kitchen out of date · '+e.message}}
+   finally{reading=false;if(again){again=false;sync()}}
+  }
+  lane.append(button('Refresh kitchen',sync));
+  const poll=setInterval(sync,15000);
+  document.addEventListener('visibilitychange',sync);window.refreshCounterKitchen=sync;
+  unsub.push(()=>{clearInterval(poll);document.removeEventListener('visibilitychange',sync);lane.remove();if(window.refreshCounterKitchen===sync)delete window.refreshCounterKitchen});
+  sync();
   async function counter(tableId,session){
    const [info,menu]=await Promise.all([
     call({action:'menu-info',visitInfo:true,tableId},'/api/orders'),

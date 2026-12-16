@@ -59,6 +59,23 @@
  }
  window.openOperations=({db,user,restaurantId,root})=>{
   let bills=null,active=true,menu=[],events=[],limited=false,policy,tab='Counter',busy=false;
+  const methods=new Map(),basket=new Map();
+  window.focusCounterPayment=id=>run(async()=>{
+   tab='Counter';await refresh();
+   const card=document.getElementById('checkout-'+id);
+   if(!card)return 'Ticket already closed or unavailable. Check Reports before taking payment.';
+   card.scrollIntoView({block:'center'});card.querySelector('select')?.focus({preventScroll:true});
+   return 'Verify the payment method and amount before confirming.';
+  });
+  let channelChoice='Counter',memberCode='';
+  let queueRevision;
+  window.counterQueueChanged=(venue,revision)=>{
+   if(!active||venue!==restaurantId||queueRevision===revision)return;
+   queueRevision=revision;
+   if(busy||!policy)return;
+   if(tab==='Kitchen')run(refresh);
+   else if(tab==='Counter')status.textContent='Kitchen updated. Refresh tickets before confirming payment.';
+  };
   const key='tr-counter:'+user.uid+':'+restaurantId+':';
   const msg=el('p'),tabs=el('div'),view=el('div'),status=el('small');
   msg.setAttribute('role','status');
@@ -91,9 +108,10 @@
   async function save(entry){
    const r=await api('ops-write',entry);
    if(!r.saved)throw Error('Check the record before retrying.');
+   if(['sale','advance'].includes(entry.kind))window.refreshCounterKitchen?.();
    if(entry.kind==='sale')localStorage.removeItem(key+entry.id);
    try{await refresh()}catch{view.replaceChildren();return 'Saved. Refresh before continuing.'}
-   return 'Saved.';
+   return entry.state==='Paid'?entry.method+' confirmed · '+(r.invoiceNumber||entry.target.slice(0,8)):entry.kind==='sale'?'Sent to kitchen · '+entry.id.slice(0,8):'Saved.';
   }
   function form(title,kind,fields,extra=()=>({})){
    const f=el('form'),id=crypto.randomUUID();
@@ -122,16 +140,21 @@
    return s;
   }
   function counter(){
-   const cart=new Map(),dish=products(),count=qty(),channel=select(['Counter','Takeaway','Delivery']),member=field('Member code (optional)'),lines=el('div');
+   const cart=basket,dish=products(),count=qty(),channel=select(['Counter','Takeaway','Delivery']),member=field('Member code (optional)'),lines=el('div');
+   channel.value=channelChoice;channel.onchange=()=>channelChoice=channel.value;
+   member.value=memberCode;member.oninput=()=>memberCode=member.value;
    count.value=1;count.max=100;member.required=false;
    const add=button('Add dish',()=>{
     const p=menu.find(p=>p.id===dish.value);
     if(!p||!count.reportValidity())return;
-    const q=(cart.get(p)||0)+Number(count.value);
+    const existing=[...cart.keys()].find(i=>i.id===p.id);
+    if(existing&&existing.price!==p.price){msg.textContent='Dish price changed. Remove the older line before adding it again.';return}
+    const q=(cart.get(existing)||0)+Number(count.value);
     if(q>100||(!cart.has(p)&&cart.size>=30)){msg.textContent='Maximum 30 dishes and 100 of each.';return}
-    cart.set(p,q);render();
+    cart.set(existing||p,q);render();
    });
    group(el('h3','New order'),row(channel,member),row(dish,count,add),lines,el('small','Offline drafts stay on this browser until submitted. Verify payment separately. No customer names or phone numbers in member codes.'));
+   render();
    function render(){
     lines.replaceChildren();let subtotal=0;
     const items=[];
@@ -148,7 +171,7 @@
     }
     lines.append(el('h3',money(totalPaise)),button('Create ticket',()=>run(async()=>{
      const entry={id:crypto.randomUUID(),kind:'sale',channel:channel.value,member:member.value.trim(),items,totalPaise,revision:policy.revision};
-     localStorage.setItem(key+entry.id,JSON.stringify(entry));draw();
+     localStorage.setItem(key+entry.id,JSON.stringify(entry));cart.clear();memberCode='';channelChoice='Counter';draw();
      if(!navigator.onLine)return 'Draft saved offline. Submit when connected.';
      return save(entry);
     })));
@@ -170,23 +193,29 @@
    if(!active)return;
    tabs.replaceChildren();view.replaceChildren();
    for(const name of ['Counter','Kitchen','Stock','Expenses','Shifts','Bookings','Insights']){
-    const b=button(name,()=>{tab=name;msg.textContent='';if(['Stock','Insights'].includes(tab))return run(refresh);draw()});b.setAttribute('aria-pressed',String(name===tab));tabs.append(b);
+    const b=button(name,()=>{tab=name;msg.textContent='';if(['Counter','Kitchen','Stock','Insights'].includes(tab))return run(refresh);draw()});b.setAttribute('aria-pressed',String(name===tab));tabs.append(b);
    }
    tabs.append(button('Refresh',()=>run(refresh)));
    status.textContent=(limited?'Latest 400 records only. ':'')+'Updated '+new Date().toLocaleTimeString()+' · Refresh for changes from other devices.';
    const data=analyse(events,(bills||[]).map(b=>({paymentStatus:'paid',currency:'INR',settledAt:{toMillis:()=>b.time},subtotal:b.subtotal,orders:[{items:b.items}]})),day(Date.now()));
    if(tab==='Counter')counter();
    if(tab==='Kitchen'||tab==='Counter'){
-    const orders=events.filter(x=>x.kind==='sale'&&x.state!=='Cancelled'&&(tab==='Kitchen'?x.state!=='Paid':true));
+    const open=events.filter(x=>x.kind==='sale'&&!['Paid','Cancelled'].includes(x.state)).sort((a,b)=>a.at-b.at);
+    const settled=events.filter(x=>x.kind==='sale'&&x.state==='Paid').sort((a,b)=>b.paidAt-a.paidAt);
+    const orders=tab==='Kitchen'?open:open.concat(settled.slice(0,20));
+    if(tab==='Kitchen')group(el('strong',open.length+' open · '+open.filter(x=>x.state==='Ready').length+' ready for collection'));
     if(!orders.length)group(el('p','No counter, takeaway or delivery tickets here yet.'));
-    for(const x of orders.slice(0,tab==='Kitchen'?400:20)){
+    for(const x of orders){
      const state=x.state||'New',method=select(['Cash','UPI','Card']);
+     method.value=methods.get(x.id)||'Cash';
+     method.onchange=()=>methods.set(x.id,method.value);
      const controls=row(button('Print',()=>run(()=>printTicket(x,'TableReach'))));
      if(state==='New')controls.append(transition(x,'Preparing'));
      if(state==='Preparing')controls.append(transition(x,'Ready'));
      if(state==='Ready')controls.append(method,transition(x,'Paid',method));
      if(state!=='Paid')controls.append(transition(x,'Cancelled'));
-     group(el('strong',x.channel+' · '+x.id.slice(0,8)+' · '+state+' · '+money(x.totalPaise)),el('p',x.items.map(p=>p.quantity+' × '+p.name).join(' / ')),el('small',new Date(x.at).toLocaleString('en-IN')),controls);
+     const ticketCard=group(el('strong',x.channel+' · '+x.id.slice(0,8)+' · '+state+(x.method?' by '+x.method+' · '+(x.invoiceNumber||'Pilot payment'):'')+' · '+money(x.totalPaise)),el('p',x.items.map(p=>p.quantity+' × '+p.name).join(' / ')),el('small',new Date(x.at).toLocaleString('en-IN')),controls);
+     if(state==='Ready')ticketCard.id='checkout-'+x.id;
     }
    }
    if(tab==='Stock'){
@@ -227,6 +256,6 @@
    }
   }
   tabs.append(button('Load owner tools',()=>run(refresh)));
-  return ()=>{active=false;root.replaceChildren()};
+  return ()=>{active=false;delete window.counterQueueChanged;delete window.focusCounterPayment;root.replaceChildren()};
  };
 })();
