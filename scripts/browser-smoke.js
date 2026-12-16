@@ -346,6 +346,8 @@ async function run(){
   await page.locator("#password").fill("emulator-only-password2");
   await page.locator("#signIn").click();
   const water=page.locator("#requests .order").filter({hasText:"WATER · Table 01"});
+  await water.waitFor();
+  await page.screenshot({path:'qa-shots/staff-open.png'});
   await water.getByRole("button",{name:"Accept request",exact:true}).click();
   await page.locator("#serviceNotice").getByText("Request accepted.",{exact:true}).waitFor();
   await water.getByText(/Accepted/).waitFor();
