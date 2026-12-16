@@ -68,3 +68,20 @@ test('owner history includes earlier dine-in receipts and strips guest details',
  assert.equal(+start,1);assert.equal(result.bills[0].items[0].quantity,1);
  assert.ok(!JSON.stringify(result.bills).includes('private'));
 });
+test('simulated counter through kitchen and insights',async()=>{
+class El{
+ constructor(tag){this.tag=tag;this.children=[];this.textContent='';this.value=''}
+ append(...args){this.children.push(...args)}
+ replaceChildren(...args){this.children=args}
+ get innerText(){return this.textContent+this.children.map(n=>n.innerText||'').join(' ')}
+ querySelectorAll(t){return this.children.flatMap(c=>[...(c.tag===t?[c]:[]),...c.querySelectorAll(t)])}
+ querySelector(){return this.querySelectorAll('input').find(n=>n.type==='number')}
+ setAttribute(){} reportValidity(){return true} click(){this.onclick()}
+}
+const vm=require('vm'),fs=require('fs'),rootElement=new El('div'),document={getElementById:()=>rootElement,createElement:t=>new El(t),querySelectorAll:t=>rootElement.querySelectorAll(t)};
+const context={document,navigator:{onLine:true},crypto:require('node:crypto').webcrypto,AbortSignal,setTimeout,localStorage:{setItem(k,v){this[k]=v},removeItem(k){delete this[k]}}};
+context.window=context;
+vm.createContext(context);vm.runInContext(fs.readFileSync(require.resolve('../operations.js'),'utf8'),context);
+await vm.runInContext("\nconst root=document.getElementById('ownerOps'),events=[];\nwindow.confirm=()=>true;\nwindow.fetch=async(_,opt)=>{\n const {action,entry}=JSON.parse(opt.body);\n if(entry?.kind==='sale')events.push({...entry,at:Date.now(),subtotal:40,charges:[],items:[{id:'tea',name:'Tea',quantity:2,lineTotal:40}]});\n if(entry?.kind==='advance')events[0].state=entry.state;\n return {ok:true,json:async()=>action==='settings'?{revision:0,rules:[]}:action==='ops-read'?{events,bills:[]}:{saved:true}};\n};\nconst db={collection:()=>db,doc:()=>db,get:async()=>({docs:[{id:'tea',data:()=>({name:'Tea',price:20})}]})};\nopenOperations({db,restaurantId:'demo',root,user:{uid:'test',getIdToken:async()=>'test'}});\nconst tap=async name=>{const b=[...document.querySelectorAll('button')].find(n=>n.textContent===name);if(!b)throw Error(name+' missing '+root.innerText);b.click();await new Promise(r=>setTimeout(r,40))};\n(async()=>{await tap('Load owner tools');root.querySelectorAll('select')[1].value='tea';root.querySelector('input[type=number]').value='2';\nfor(const k of ['Add dish','Create ticket','Kitchen','Preparing','Ready','Confirm paid','Stock','Expenses','Shifts','Bookings','Insights'])await tap(k);\nif(!root.innerText.includes('40.00')||events[0].state!=='Paid')throw Error(root.innerText);document.title='PASS';})().catch(e=>document.title='FAIL '+e.message);\n",context);
+assert.equal(document.title,'PASS');
+});
