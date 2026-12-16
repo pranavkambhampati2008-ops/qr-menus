@@ -8,7 +8,7 @@
 <link rel="canonical" href="https://qr-menus-private-preview.vercel.app/"><meta property="og:url" content="https://qr-menus-private-preview.vercel.app/"><meta property="og:type" content="website">
 <meta property="og:site_name" content="TableReach"><meta property="og:title" content="TableReach · QR menus and table ordering">
 <meta property="og:description" content="From a guest’s first scan to the final bill. Explore a café demo and manage your restaurant.">
-<link rel="icon" href="/reach.svg" type="image/svg+xml"><link rel="stylesheet" href="/welcome.css">
+<link rel="icon" href="/reach.svg" type="image/svg+xml"><link rel="stylesheet" href="/welcome.css?v=2">
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebSite","name":"TableReach","url":"https://qr-menus-private-preview.vercel.app/"}</script>
 <script src="/monitor.js" defer></script>
 </head><body>
@@ -20,9 +20,9 @@
 <section class="hero">
 <div class="pitch">
 <p class="label"><i></i> For restaurants &amp; cafés</p>
-<h1>TableReach: QR menus and <em>table ordering</em> for restaurants</h1>
-<p class="lead">From the first scan to the final bill. Give every table a QR menu. Guests order from their phones, and your team sees orders, service requests and bills in one place.</p>
-<div class="buttons"><a class="cta" href="/restaurant-portal.html#signup">Register your restaurant <span aria-hidden="true">→</span></a><a href="#demo">Try the demo ↓</a></div>
+<h1>TableReach: <em>table ordering</em> and billing for restaurants</h1>
+<p class="lead">Take orders at the counter or by QR. Print a kitchen ticket, combine the table’s orders and let guests download their bill on their phone.</p>
+<div class="buttons"><a class="cta" href="/restaurant-portal.html#signup">Register your restaurant <span aria-hidden="true">→</span></a><a href="#demo">Try the demo ↓</a><a href="#plans">See pricing</a></div>
 </div>
 <div id="demo" class="stage">
 <div class="stamp" aria-hidden="true">TABLE<br><b>07</b></div>
@@ -37,14 +37,18 @@
 <div class="sampleFoot"><span id="feedback" role="status">Sample only. No live orders.</span><button id="reset">Reset</button></div>
 </section>
 </div></section>
-<section id="how" class="band"><p class="label">How TableReach works</p><h2>One QR for each table.</h2>
+<section id="how" class="band"><p class="label">How TableReach works</p><h2>One visit, one bill.</h2>
 <div class="cols">
 <article><span>01 / Menu</span><h3>Update dishes as you go</h3><p>Add photos, change prices or mark a dish unavailable. The same printed code opens the updated menu.</p></article>
-<article><span>02 / Service</span><h3>See what each table needs</h3><p>Guests can order, ask for water, call a waiter or request the bill without installing an app.</p></article>
-<article><span>03 / Billing</span><h3>Bring the bill together</h3><p>Combine unpaid orders for one visit. Confirm payment, then download the receipt or share the PDF from a supported device.</p></article>
+<article><span>02 / Service</span><h3>Take orders with or without a scan</h3><p>Staff can add dishes to a table and print the latest kitchen ticket from the browser. Diners can order from the same table or call for service.</p></article>
+<article><span>03 / Billing</span><h3>Download a bill on the spot</h3><p>Guests can request an itemised bill, see the balance and save a PDF before the visit closes. No phone number needed. Staff can issue a paid receipt after settlement.</p></article>
 </div></section>
-<section id="plans"><p class="label">Subscription plans</p><h2>Choose by table count.</h2>
-<div id="publicPlans" class="cols plans" aria-live="polite">Loading plans…</div>
+<section id="plans"><p class="label">Subscription plans</p><h2>Monthly and annual plans.</h2>
+<div id="publicPlans" class="cols plans" aria-live="polite"><article><h3>Basic</h3><b>₹399</b> / month<p>7 active tables</p></article>
+<article><h3>Standard</h3><b>₹699</b> / month<p>11 active tables</p></article>
+<article><h3>Premium</h3><b>₹999</b> / month<p>Unlimited active tables</p></article>
+<article><h3>Saver</h3><b>₹6,000</b> / year<p>Unlimited active tables</p></article></div>
+<p id="priceStatus" role="status">Prices last checked 16 December 2026. Confirm current terms before subscribing.</p>
 <p>Registration does not take payment.</p>
 <a class="cta" href="/restaurant-portal.html#signup">Create a restaurant account →</a></section>
 <section id="help" class="band"><p class="label">Getting started</p><h2>Restaurant help</h2>
@@ -79,4 +83,4 @@
   location.replace("/restaurant-menu.html?" + canonical.toString());
 })();
 </script>
-<script src="/sample.js" defer></script></body></html>
+<script src="/sample.js?v=2" defer></script></body></html>

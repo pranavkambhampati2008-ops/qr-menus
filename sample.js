@@ -32,11 +32,18 @@
  return billingInterval===1?unit:billingInterval+' '+unit+'s';
 }
 
+ const status=document.getElementById('priceStatus');
+ let sequence=0;
  async function refresh(){
+  const version=++sequence, controller=new AbortController();
+  const timer=setTimeout(()=>controller.abort(),8000);
   try{
-   const res=await fetch('/api/billing/create-subscription',{cache:'no-store'});
+   const res=await fetch('/api/billing/create-subscription',{cache:'no-store',signal:controller.signal});
    if(!res.ok)throw Error();
    const {plans}=await res.json();
+   if(version!==sequence)return;
+   if(!Array.isArray(plans)||plans.some(p=>!p.name||!Number.isFinite(p.baseAmount)))throw Error();
+   if(status)status.textContent='';
    if(!plans.length){root.textContent='Contact TableReach for current pricing.';return;}
    root.replaceChildren(...plans.map(plan=>{
     const card=document.createElement('article'),title=document.createElement('h3');
@@ -48,10 +55,11 @@
     return card;
    }));
   }catch{
+   if(version!==sequence||!status)return;
    const retry=document.createElement('button');
    retry.textContent='Retry pricing';retry.onclick=refresh;
-   root.replaceChildren('Pricing is temporarily unavailable.',retry);
-  }
+   status.replaceChildren('Showing previously published prices. Confirm current terms before subscribing.',retry);
+  }finally{clearTimeout(timer)}
  }
  refresh();
  window.addEventListener('pageshow',event=>{if(event.persisted)refresh();});

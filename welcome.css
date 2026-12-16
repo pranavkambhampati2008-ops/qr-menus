@@ -4,3 +4,10 @@
 @media(max-width:375px){.login{padding:8px;font-size:12px}header .brand{font-size:21px}.dish{font-size:13px}.stamp{width:64px;padding-top:8px}.menu h2{font-size:29px}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 #contact{background:var(--ink);color:var(--paper);padding:clamp(24px,5vw,72px);border-radius:26px;overflow-wrap:anywhere}#contact .label,#contact a{color:var(--gold)}#contact a{display:inline-block;max-width:100%;padding:9px 0}footer{margin-top:32px} @media(max-width:950px){nav{display:none}}
+
+#publicPlans{grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:14px}
+#publicPlans article{padding:22px;overflow-wrap:anywhere}
+#publicPlans b{color:inherit;font-size:clamp(32px,3vw,40px);white-space:nowrap}
+#plans #priceStatus:empty{display:none}
+#priceStatus button{margin-left:10px;padding:8px 14px;border:1px solid currentColor;border-radius:20px;background:transparent;color:inherit;cursor:pointer}
+.buttons{flex-wrap:wrap}
