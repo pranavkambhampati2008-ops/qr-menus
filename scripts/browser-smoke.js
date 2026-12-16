@@ -219,6 +219,10 @@ async function run(){
   const page=await ctx.newPage();
   const pageErrors=[];
   page.on("pageerror",e=>pageErrors.push(e.message));
+  await fs.mkdir('qa-shots',{recursive:true});
+  page.setDefaultTimeout(17000);
+  page.on('load',()=>console.log('Screen',new URL(page.url()).pathname));
+  page.on('pageerror',e=>console.log('UI error',e.message));
   const menuUrl=origin+"/restaurant-menu.html?restaurant=browsersmoke&table=01";
   await page.goto(origin+"/");
   await page.locator("#demo [data-price]").first().click();
@@ -326,9 +330,10 @@ async function run(){
   await page.locator("#receiptPanel").waitFor({state:"visible"});
   await page.locator("#refreshOrder").click();
   await page.waitForFunction(()=>document.querySelector("#receiptStatus")?.textContent.includes("Not yet paid"));
-  page.once("dialog",d=>d.dismiss());
   await page.locator("#billBtn").click();
-  await page.getByText(/Bill requested. Current unpaid total/).waitFor();
+  await page.getByText("Download bill (PDF)",{exact:true}).waitFor();
+  await page.screenshot({path:'qa-shots/guest-bill.png'});
+  await page.getByText(/Bill requested. Download your copy/).waitFor();
   assert.equal((await db.collection("bills").where("restaurantId","==","browsersmoke").get()).size,1);
   const orders=await db.collection("orders").where("restaurantId","==","browsersmoke").get();
   assert.equal(orders.size,1);
@@ -378,6 +383,10 @@ async function run(){
   try { await page.getByText(/APPROVAL PENDING/).waitFor(); }
   catch (error) { console.error("Owner signup fixture:", await page.locator("#authMsg").textContent()); throw error; }
   await page.getByText(/Verification email sent/).waitFor();
+  await page.screenshot({path:'qa-shots/owner-mobile.png'});
+  await page.setViewportSize({width:1440,height:900});
+  await page.screenshot({path:'qa-shots/owner-desktop.png'});
+  await page.setViewportSize({width:390,height:844});
   const ownerVenue=(await db.collection("restaurants").where("name","==","Linden Court").get()).docs[0];
   assert.equal(ownerVenue.data().status,"pending");
   await page.locator("#menuDesign").selectOption("botanical");
@@ -523,7 +532,7 @@ async function run(){
    await row.getByText(value,{exact:true}).waitFor();
   }
   await report("Paid venue revenue today","₹260");
-  await report("Orders placed today","2");await report("Pending from today","1");
+  await report("Table orders placed today","2");await report("Pending from today","1");
   await report("Completed from today","1");await report("Outstanding service requests","1");
   await report("Active QR tables","1");
   console.log("PASS restaurant operations: public profile, public label with unchanged QR, PNG and print flow, and paid INR revenue excluding unpaid, subscription and other tenant records.");
@@ -543,7 +552,7 @@ async function run(){
   assert.equal(await page.locator("#ordersList [data-record-id]").count(),2);
   assert.equal(await page.locator("#billingList [data-record-id]").count(),1);
   assert.equal(await page.locator("#ordersHistory [data-record-id],#ops-billing .history-records [data-record-id]").count(),0);
-  await report("Recorded orders","56");await report("Orders placed today","2");await report("Paid venue revenue today","₹260");
+  await report("Recorded table orders","56");await report("Table orders placed today","2");await report("Paid venue revenue today","₹260");
   const history=page.locator("#ordersHistory"),rows=history.locator("[data-record-id]");
   await history.getByRole("button",{name:"Load history",exact:true}).click();
   await page.waitForFunction(()=>document.querySelectorAll("#ordersHistory [data-record-id]").length===24);

@@ -3,6 +3,7 @@ name: QR Menus tests
 on:
   push:
     branches:
+      - work/tablereach-restaurant-qa*
       - work/functional-mvp-hardening
       - feature/super-admin-portal
       - work/production-readiness
@@ -38,3 +39,11 @@ jobs:
       - run: node scripts/admin-layout.js
       - run: node scripts/service-layout.js
       - run: npm run test:browser
+
+      - name: Save emulator screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: restaurant-viewports
+          path: qa-shots/*.png
+          retention-days: 1
