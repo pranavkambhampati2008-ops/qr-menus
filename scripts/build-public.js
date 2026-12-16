@@ -8,7 +8,7 @@ const publicFiles=Object.freeze([
   "lib/invoice-pdf.js","index.html","welcome.css","reach.svg","sample.js","monitor.js","robots.txt","sitemap.xml","restaurant-menu.html","restaurant-portal.html","staff.html","staff-join.html","qr-codes.html","admin.html",
   "admin.js","admin-sw.js","admin-icon.svg","admin.webmanifest","control-room.css","customer-greetings.js","firebase-config.js",
   "greeting-clock.js","greetings-portal.js","hotel-portal.css","menu-designs.css","ordering.js","record-history.js",
-  "table-desk.js","operations.js","restaurant-menu.js","restaurant-portal.js","staff-join.js","venue-photos.js","vendor/qrcode.min.js","vendor/qrcode-LICENSE.txt"
+  "table-desk.js","operations.js","workplace.js","restaurant-menu.js","restaurant-portal.js","staff-join.js","venue-photos.js","vendor/qrcode.min.js","vendor/qrcode-LICENSE.txt"
 ]);
 function buildPublic(){
   const config=JSON.parse(fs.readFileSync(path.join(root,"vercel.json"),"utf8"));

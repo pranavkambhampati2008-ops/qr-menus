@@ -13,7 +13,7 @@
 .visitDesk button{background:#19493c;color:white;border:none;cursor:pointer}
 .visitDesk button:disabled{opacity:.6}
 .visitDesk label{display:block;margin-top:10px}
-</style><script src="/table-desk.js"></script></head><body><header><h1>TableReach · Order desk</h1><span class="muted">Staff dashboard</span></header><main>
+</style><script src="/workplace.js"></script><script src="/table-desk.js"></script></head><body><header><h1>TableReach · Order desk</h1><span class="muted">Staff dashboard</span></header><main>
 <section class="panel" id="login"><h2>Staff sign in</h2><p class="muted">Use the staff account created in Firebase Authentication.</p><div class="grid"><input id="email" type="email" placeholder="Staff email"><input id="password" type="password" placeholder="Password"></div><p><button id="signIn">Sign in</button></p><div id="error"></div></section>
 <section id="desk" hidden><p id="orderEscalation" class="panel" role="status" hidden></p><div class="panel"><strong id="who"></strong> <button id="signOut" style="float:right">Sign out</button><p class="muted">Live dine-in orders. Mark each order as accepted, preparing, ready or served.</p>
 <nav class="desk-shortcuts" aria-label="Staff desk sections"><a href="#open-orders">Orders</a><a href="#staff-service">Service</a><a href="#staff-bills">Bills</a></nav></div>
@@ -53,7 +53,7 @@ auth?.onAuthStateChanged(async account=>{
  for(const id of ['orders','closedOrders','requests','billSessions','invoiceList','deskConnection','serviceNotice','who'])deskEl(id).replaceChildren();
  deskEl('closedOrderSection').ontoggle=null;deskEl('closedOrderSection').open=false;deskEl('deskNotice').replaceChildren();deskEl('deskNotice').hidden=true;
  deskEl('desk').hidden=true;deskEl('login').hidden=false;
- window.stopVisitDesk?.();if(!account)return;
+ window.closePersonalDesk?.();window.stopVisitDesk?.();if(!account)return;
  let token;
  try{token=await account.getIdTokenResult(true);}
  catch{if(current())err.textContent='Still signed in, but the staff assignment could not be checked. Retry when connected.';return;}
@@ -63,6 +63,7 @@ auth?.onAuthStateChanged(async account=>{
   const link=document.createElement('a');link.href='/restaurant-portal.html';link.textContent='Open restaurant management';err.append(link);return;
  }
  assignedRestaurantId=token.claims.restaurantId;deskEl('login').hidden=true;deskEl('desk').hidden=false;deskEl('who').textContent=account.email;
+ window.personalDesk?.(account,assignedRestaurantId,deskEl('open-orders'));
  window.startVisitDesk?.(db,account,assignedRestaurantId,deskEl('staff-bills'),false);
  const orders=db.collection('orders').where('restaurantId','==',assignedRestaurantId);
  const listen=(query,success,failure,options)=>options?query.onSnapshot(options,s=>{if(current())success(s);},()=>{if(current())failure();}):

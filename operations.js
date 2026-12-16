@@ -87,6 +87,8 @@
   const group=(...nodes)=>{const n=el('article');n.append(...nodes);view.append(n);return n};
   const css=el('style','#ownerOps article{padding:16px;margin:10px 0;border:1px solid #78958766;border-radius:14px}#ownerOps .tr-row,#ownerOps>div:first-child{display:flex;flex-wrap:wrap;gap:9px;align-items:center;margin:8px 0}#ownerOps :is(input,select){width:auto;max-width:100%;min-width:0;flex:1 1 130px}#ownerOps button{width:auto;padding:10px 14px}#ownerOps button[aria-pressed=false]{background:transparent;color:inherit;border:1px solid #79978f}#ownerOps small{display:block;line-height:1.5}#ownerOps{overflow-wrap:anywhere}');
   root.append(css);
+  const tools=window.TableReachWork,work=tools?.desk(user,restaurantId,root);
+  const extraTabs=tools?.sections||[];
   async function api(action,entry,page={}){
    const token=await user.getIdToken();if(!active)throw Error('Workspace changed.');
    const r=await fetch('/api/bills/settle',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({restaurantId,action,entry,...page,history:['Insights','Stock'].includes(tab)}),signal:AbortSignal.timeout(16000)});
@@ -107,17 +109,17 @@
    const more=()=>{if(!active||section!==tab)throw Error('Workspace changed.')};
    do{
     more();
-    const page=await api('ops-read',undefined,{section,after});
+    const page=await api('ops-read',undefined,{section:section==='Reorder'?'Stock':section,after});
     events.push(...page.events);
     start=page.start;after=page.next;
     if(after)msg.textContent='Loading records · '+events.length;
    }while(after);
    events.sort((a,b)=>b.at-a.at);
-   if(['Stock','Insights'].includes(section)){
+   if(['Stock','Insights','Reorder'].includes(section)){
     const from=Math.min(start,events.at(-1)?.at||start);
     do{
      more();
-     const page=await api('ops-read',undefined,{section,receipts:true,from,after});
+     const page=await api('ops-read',undefined,{section:section==='Reorder'?'Stock':section,receipts:true,from,after});
      bills.push(...page.bills);after=page.next;
      if(after)msg.textContent='Loading table receipts · '+bills.length;
     }while(after);
@@ -125,6 +127,7 @@
    return {events,bills,limited:false};
   }
   async function refresh(){
+   if(extraTabs.includes(tab)&&tab!=='Reorder'){loadedTab=tab;draw();return}
    const needsMenu=!policy||tab==='Counter'||tab==='Stock';
    const [result,settings,items]=await Promise.all([history(tab),needsMenu?api('settings'):policy,needsMenu?db.collection('restaurants').doc(restaurantId).collection('menuItems').get():null]);
    if(!active)return;
@@ -280,12 +283,19 @@
   function draw(){
    if(!active)return;
    tabs.replaceChildren();view.replaceChildren();
-   for(const name of ['Counter','Kitchen','Stock','Expenses','Employees','Shifts','Bookings','Loyalty','Insights']){
-    const b=button(name,()=>{if(name==='Counter'&&!navigator.onLine&&policy){tab=name;events=[];draw();return}tab=name;msg.textContent='';return run(async()=>{try{await refresh()}catch(error){tab=loadedTab||'Counter';throw error}})});b.setAttribute('aria-pressed',String(name===tab));tabs.append(b);
+   const sections=[['Service',['Counter','Kitchen','Bookings','Loyalty']],['Team',['Employees','Access','Shifts','Leave','Payroll']],['Supplies',['Stock','Suppliers','Reorder','Expiry']],['Office',['Expenses','Petty','Checklist','Insights','Alerts','Branches']]];
+   const allowed=new Set(['Counter','Kitchen','Stock','Expenses','Employees','Shifts','Bookings','Loyalty','Insights',...extraTabs]);
+   for(const [category,choices] of sections){
+    const line=row(el('strong',category));line.setAttribute('style','width:100%;margin:1px 0');
+    for(const name of choices.filter(key=>allowed.has(key))){
+    const b=button(name,()=>{if(name==='Counter'&&!navigator.onLine&&policy){tab=name;events=[];draw();return}tab=name;msg.textContent='';return run(async()=>{try{await refresh()}catch(error){tab=loadedTab||'Counter';throw error}})});b.setAttribute('aria-pressed',String(name===tab));line.append(b);
+    }
+    tabs.append(line);
    }
    tabs.append(button('Refresh',()=>run(refresh)));
    status.textContent=(limited?'Latest 400 records only. ':'')+'Updated '+new Date().toLocaleTimeString()+' · Refresh for changes from other devices.';
    const data=analyse(events,(bills||[]).map(b=>({paymentStatus:'paid',currency:'INR',settledAt:{toMillis:()=>b.time},subtotal:b.subtotal,orders:[{items:b.items}]})),day(Date.now()));
+   if(extraTabs.includes(tab)){work.open(tab,view,data.stock);return}
    if(tab==='Counter')counter();
    if(tab==='Kitchen'||tab==='Counter'){
     const open=events.filter(x=>x.kind==='sale'&&!['Paid','Cancelled'].includes(x.state)).sort((a,b)=>a.at-b.at);
@@ -369,6 +379,6 @@
   window.addEventListener?.('offline',updateNetwork);
   tabs.append(button('Retry loading',()=>run(refresh)));
   run(refresh);
-  return ()=>{active=false;window.removeEventListener?.('online',updateNetwork);window.removeEventListener?.('offline',updateNetwork);delete window.counterQueueChanged;delete window.focusCounterPayment;root.replaceChildren()};
+  return ()=>{active=false;work?.close();window.removeEventListener?.('online',updateNetwork);window.removeEventListener?.('offline',updateNetwork);delete window.counterQueueChanged;delete window.focusCounterPayment;root.replaceChildren()};
  };
 })();
