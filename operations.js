@@ -16,13 +16,15 @@
    const now=day(x.t)===today;
    if(x.kind==='purchase'){
     const i=ingredient(x),old=Math.max(0,i.qty);
-    i.rate=(old*(i.rate||0)+x.paise)/(old+x.qty);i.qty+=x.qty;
+    i.rate=old&&i.rate===null?null:(old*(i.rate||0)+x.paise)/(old+x.qty);i.qty+=x.qty;
    }
-   if(x.kind==='waste'){const i=ingredient(x);i.qty-=x.qty;if(now&&i.rate!==null)cost+=Math.round(i.rate*x.qty);else if(now)unknown++}
+   if(x.kind==='count'){const i=ingredient(x);i.qty=x.qty;if(x.qty===0)i.rate=null}
+   if(x.kind==='waste'){const i=ingredient(x);i.qty-=x.qty;if(now&&i.rate!==null&&i.qty>=0)cost+=Math.round(i.rate*x.qty);else if(now)unknown++}
    if(x.kind==='expense'&&now)expense+=x.paise;
    if(x.kind==='recipe'){
     if(!recipes.has(x.dish))recipes.set(x.dish,new Map());
-    recipes.get(x.dish).set(x.name,{item:ingredient(x),qty:x.qty});
+    if(x.qty===0)recipes.get(x.dish).delete(x.name);
+    else recipes.get(x.dish).set(x.name,{item:ingredient(x),qty:x.qty});
    }
    if(x.kind!=='sale'||x.state!=='Paid')continue;
    if(x.member)members.set(x.member,(members.get(x.member)||0)+1);
@@ -30,10 +32,10 @@
    for(const p of x.items){
     if(now)sales.set(p.name,(sales.get(p.name)||0)+p.quantity);
     const recipe=recipes.get(p.id);
-    if(!recipe){if(now)unknown++;continue}
+    if(!recipe?.size){if(now)unknown++;continue}
     for(const {item,qty} of recipe.values()){
      item.qty-=qty*p.quantity;
-     if(now&&item.rate!==null)cost+=Math.round(item.rate*qty*p.quantity);
+     if(now&&item.rate!==null&&item.qty>=0)cost+=Math.round(item.rate*qty*p.quantity);
      else if(now)unknown++;
     }
    }
@@ -52,6 +54,7 @@
   w.opener=null;
   const body=w.document.body;body.style.cssText='font:14px monospace;overflow-wrap:anywhere';
   body.append(el('h2',venue),el('strong',x.channel+' / '+x.id.slice(0,8)),el('p',new Date(x.at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})+' IST'));
+  if(x.note)body.append(el('strong',x.note));
   for(const p of x.items)body.append(el('p',p.quantity+' × '+p.name+'  '+money(p.lineTotal*100)));
   for(const c of x.charges)body.append(el('p',c.name+' '+money(c.amountPaise)));
   body.append(el('h3',money(x.totalPaise)),el('strong',x.state==='Paid'?'Paid · '+x.method:'Kitchen ticket · Payment pending'),el('p','Order summary · Not a tax invoice'));
@@ -67,8 +70,8 @@
    card.scrollIntoView({block:'center'});card.querySelector('select')?.focus({preventScroll:true});
    return 'Verify the payment method and amount before confirming.';
   });
-  let channelChoice='Counter',memberCode='';
-  let queueRevision;
+  let channelChoice='Counter',memberCode='',noteText='';
+  let queueRevision,loadedTab;
   window.counterQueueChanged=(venue,revision)=>{
    if(!active||venue!==restaurantId||queueRevision===revision)return;
    queueRevision=revision;
@@ -84,9 +87,9 @@
   const group=(...nodes)=>{const n=el('article');n.append(...nodes);view.append(n);return n};
   const css=el('style','#ownerOps article{padding:16px;margin:10px 0;border:1px solid #78958766;border-radius:14px}#ownerOps .tr-row,#ownerOps>div:first-child{display:flex;flex-wrap:wrap;gap:9px;align-items:center;margin:8px 0}#ownerOps :is(input,select){width:auto;max-width:100%;min-width:0;flex:1 1 130px}#ownerOps button{width:auto;padding:10px 14px}#ownerOps button[aria-pressed=false]{background:transparent;color:inherit;border:1px solid #79978f}#ownerOps small{display:block;line-height:1.5}#ownerOps{overflow-wrap:anywhere}');
   root.append(css);
-  async function api(action,entry){
+  async function api(action,entry,page={}){
    const token=await user.getIdToken();if(!active)throw Error('Workspace changed.');
-   const r=await fetch('/api/bills/settle',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({restaurantId,action,entry,history:['Insights','Stock'].includes(tab)}),signal:AbortSignal.timeout(16000)});
+   const r=await fetch('/api/bills/settle',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({restaurantId,action,entry,...page,history:['Insights','Stock'].includes(tab)}),signal:AbortSignal.timeout(16000)});
    const data=await r.json();
    if(!r.ok)throw Error(data.error||'Unable to load operations.');
    return data;
@@ -95,17 +98,42 @@
    if(busy||!active)return;
    busy=true;view.inert=tabs.inert=true;msg.textContent='Working…';
    try{const result=await fn();if(active)msg.textContent=result||''}
-   catch(e){msg.textContent=e.message}
+   catch(e){msg.textContent=e.message+(e.name==='TimeoutError'||e.name==='TypeError'?' · Refresh and check saved records before retrying.':'')}
    finally{busy=false;view.inert=tabs.inert=false}
   }
+  async function history(section){
+   if(['Counter','Kitchen'].includes(section))return api('ops-read',undefined,{section});
+   let after=null,start,events=[],bills=[];
+   const more=()=>{if(!active||section!==tab)throw Error('Workspace changed.')};
+   do{
+    more();
+    const page=await api('ops-read',undefined,{section,after});
+    events.push(...page.events);
+    start=page.start;after=page.next;
+    if(after)msg.textContent='Loading records · '+events.length;
+   }while(after);
+   events.sort((a,b)=>b.at-a.at);
+   if(['Stock','Insights'].includes(section)){
+    const from=Math.min(start,events.at(-1)?.at||start);
+    do{
+     more();
+     const page=await api('ops-read',undefined,{section,receipts:true,from,after});
+     bills.push(...page.bills);after=page.next;
+     if(after)msg.textContent='Loading table receipts · '+bills.length;
+    }while(after);
+   }
+   return {events,bills,limited:false};
+  }
   async function refresh(){
-   const [result,settings,items]=await Promise.all([api('ops-read'),api('settings'),db.collection('restaurants').doc(restaurantId).collection('menuItems').get()]);
+   const needsMenu=!policy||tab==='Counter'||tab==='Stock';
+   const [result,settings,items]=await Promise.all([history(tab),needsMenu?api('settings'):policy,needsMenu?db.collection('restaurants').doc(restaurantId).collection('menuItems').get():null]);
    if(!active)return;
-   events=result.events;bills=result.bills||null;limited=result.limited;policy=settings;
-   menu=items.docs.map(d=>({...d.data(),id:d.id})).filter(p=>p.available!==false);
+   loadedTab=tab;events=result.events;bills=result.bills||null;limited=result.limited;policy=settings;
+   if(items)menu=items.docs.map(d=>({...d.data(),id:d.id})).filter(p=>p.available!==false);
    draw();
   }
   async function save(entry){
+   if(!navigator.onLine)throw Error('Offline. Reconnect before submitting.');
    const r=await api('ops-write',entry);
    if(!r.saved)throw Error('Check the record before retrying.');
    if(['sale','advance'].includes(entry.kind))window.refreshCounterKitchen?.();
@@ -125,14 +153,15 @@
     for(const [k,n] of Object.entries(fields))data[n.name||k]=n.value.trim();
     if(data.paise)data.paise=Math.round(Number(data.paise)*100);
     if(data.qty)data.qty=Number(data.qty);
-    if(data.time)data.time=Date.parse(data.time+':00+05:30');
+    if(data.duration)data.duration=Number(data.duration);
+    for(const k of ['time','start','end'])if(data[k])data[k]=Date.parse(data[k]+':00+05:30');
     submitted=data;return save(submitted);
    })};
-   group(el('strong',title),f);
+   return group(el('strong',title),f);
   }
   const named=(n,k)=>{n.name=k;return n};
   const price=()=>{const n=field('₹','number');n.min=n.step='0.01';return named(n,'paise')};
-  const qty=()=>named(field('Quantity','number'),'qty');
+  const qty=(min=1)=>{const n=named(field('Quantity','number'),'qty');n.min=String(min);return n};
   const name=()=>named(field('Short label'),'name');
   function products(){
    const s=el('select');s.required=true;s.append(option('Choose dish',''));
@@ -141,6 +170,8 @@
   }
   function counter(){
    const cart=basket,dish=products(),count=qty(),channel=select(['Counter','Takeaway','Delivery']),member=field('Member code (optional)'),lines=el('div');
+   const note=field('Kitchen note (optional)');
+   note.required=false;note.value=noteText;note.oninput=()=>noteText=note.value;
    channel.value=channelChoice;channel.onchange=()=>channelChoice=channel.value;
    member.value=memberCode;member.oninput=()=>memberCode=member.value;
    count.value=1;count.max=100;member.required=false;
@@ -153,7 +184,7 @@
     if(q>100||(!cart.has(p)&&cart.size>=30)){msg.textContent='Maximum 30 dishes and 100 of each.';return}
     cart.set(existing||p,q);render();
    });
-   group(el('h3','New order'),row(channel,member),row(dish,count,add),lines,el('small','Offline drafts stay on this browser until submitted. Verify payment separately. No customer names or phone numbers in member codes.'));
+   group(el('h3','New order'),row(channel,member),row(dish,count,add),row(note),lines,el('small','Offline drafts stay on this browser until submitted. Verify payment separately. No customer names or phone numbers in member codes.'));
    render();
    function render(){
     lines.replaceChildren();let subtotal=0;
@@ -170,30 +201,87 @@
      lines.append(el('p',r.name+' · '+money(value)));
     }
     lines.append(el('h3',money(totalPaise)),button('Create ticket',()=>run(async()=>{
-     const entry={id:crypto.randomUUID(),kind:'sale',channel:channel.value,member:member.value.trim(),items,totalPaise,revision:policy.revision};
-     localStorage.setItem(key+entry.id,JSON.stringify(entry));cart.clear();memberCode='';channelChoice='Counter';draw();
-     if(!navigator.onLine)return 'Draft saved offline. Submit when connected.';
+     const entry={id:crypto.randomUUID(),savedAt:Date.now(),kind:'sale',note:note.value.trim(),channel:channel.value,member:member.value.trim(),items,totalPaise,revision:policy.revision};
+     localStorage.setItem(key+entry.id,JSON.stringify(entry));cart.clear();noteText='';memberCode='';channelChoice='Counter';draw();
+     if(!navigator.onLine)return 'Draft saved on this device. Review and submit after reconnecting.';
      return save(entry);
     })));
    }
    for(const k of Object.keys(localStorage).filter(k=>k.startsWith(key))){
     let draft;try{draft=JSON.parse(localStorage.getItem(k))}catch{continue}
-    if(!draft||k!==key+draft.id||draft.kind!=='sale')continue;
-    group(el('strong','Pending · '+draft.channel+' · '+money(draft.totalPaise)),el('p',draft.items.map(i=>i.qty+' × '+(menu.find(p=>p.id===i.id)?.name||i.id)).join(', ')),
+    if(!draft||k!==key+draft.id||draft.kind!=='sale'||!Array.isArray(draft.items))continue;
+    if(events.some(x=>x.kind==='sale'&&x.id===draft.id)){localStorage.removeItem(k);continue}
+    group(el('strong','Pending · '+draft.channel+' · '+money(draft.totalPaise)),el('small',draft.savedAt?new Date(draft.savedAt).toLocaleString('en-IN'):'Saved on this device'),el('p',draft.note||''),el('p',draft.items.map(i=>i.qty+' × '+(menu.find(p=>p.id===i.id)?.name||i.id)).join(', ')),
      row(button('Submit or retry',()=>run(()=>save(draft))),button('Discard draft',()=>{if(confirm('Check the kitchen list first. This only clears the local copy.')){localStorage.removeItem(k);draw()}})));
    }
   }
   function transition(x,state,method){
-   return button(state==='Paid'?'Confirm paid':state,()=>run(async()=>{
+   return button(state==='Paid'?'Confirm paid':state==='Cancelled'?'Cancel':state==='Done'?'Mark done':state,()=>run(async()=>{
     if(['Cancelled','Paid'].includes(state)&&!confirm(state==='Paid'?'Verified receipt of '+money(x.totalPaise)+' via '+method.value+'?':'Cancel this record?'))return;
     return save({id:crypto.randomUUID(),kind:'advance',target:x.id,state,method:method?.value});
    }));
   }
+  function employees(){
+   const directory=new Map(),clock=new Map(),minutes=new Map();
+   const now=Date.now(),month=day(now).slice(0,7);
+   const format=ms=>new Date(ms).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',dateStyle:'medium',timeStyle:'short'});
+   for(const e of events){
+    const code=e.name.toUpperCase();
+    if(e.kind==='employee'&&(!directory.has(code)||directory.get(code).version<e.version))directory.set(code,e);
+    if(e.kind==='shift'){
+     if(!clock.has(code))clock.set(code,e);
+     if(e.direction==='Out'&&e.day.startsWith(month))minutes.set(code,(minutes.get(code)||0)+(e.minutes||0));
+    }
+   }
+   const activeStaff=[...directory.values()].filter(e=>e.status==='Active');
+   const jobs=events.filter(e=>e.kind==='task'&&e.state==='Open').sort((a,b)=>a.start-b.start);
+   const shifts=events.filter(e=>e.kind==='schedule'&&e.state==='Scheduled'&&e.end>now).sort((a,b)=>a.start-b.start);
+   group(el('h3',activeStaff.length+' active · '+activeStaff.filter(e=>clock.get(e.name)?.direction==='In').length+' on duty'),
+    el('p',jobs.filter(e=>e.start<now).length+' overdue tasks · '+shifts.filter(e=>day(e.start)===day(now)).length+' remaining shifts starting today'),
+    el('small','Owner-managed roster · India time. Use Team access separately to invite a login or revoke access. No employee notifications are sent.'));
+   const edit=(worker=null)=>{
+    const code=name(),display=named(field('Display name'),'display'),job=named(field('Job title'),'job'),status=named(select(['Active','Inactive']),'status');
+    if(worker){code.value=worker.name;code.readOnly=true;display.value=worker.display;job.value=worker.job;status.value=worker.status}
+    const record=form(worker?'Save employee':'Add employee','employee',{'Staff code':code,Name:display,Role:job,Status:status},()=>worker?{version:worker.version}:{});
+    if(worker){record.append(button('Close editor',()=>record.remove()));record.scrollIntoView({block:'center'});display.focus()}
+   };
+   edit();
+   if(activeStaff.length){
+    const picker=()=>{
+     const input=named(el('select'),'name');input.required=true;input.append(option('Select employee',''));
+     for(const e of activeStaff)input.append(option(e.display+' · '+e.name,e.name));
+     return input;
+    };
+    const when=key=>named(field('India time','datetime-local'),key);
+    form('Schedule shift','schedule',{Employee:picker(),Duty:named(field('Station or responsibility'),'title'),Start:when('start'),End:when('end')});
+    form('Assign task','task',{Employee:picker(),Task:named(field('Task description'),'title'),Due:when('start')});
+   }
+   const who=e=>(directory.get(e.name)?.display||e.name)+' · '+e.name;
+   view.append(el('h3','Team directory'));
+   for(const e of directory.values()){
+    const present=clock.get(e.name)?.direction==='In',time=minutes.get(e.name)||0;
+    const card=group(el('strong',who(e)+' · '+e.job),el('p',e.status==='Inactive'?'Inactive':present?'On duty since '+format(clock.get(e.name).at):'Off duty'),
+      el('small',Math.floor(time/60)+' h '+time%60+' min in shifts closed this month'));
+    const actions=row(button('Edit',()=>edit(e)));
+    if(e.status==='Active')actions.append(button(present?'Clock out':'Clock in',()=>run(()=>save({id:crypto.randomUUID(),kind:'shift',name:e.name,direction:present?'Out':'In'}))));
+    card.append(actions);
+   }
+   view.append(el('h3','Current and upcoming shifts'));
+   for(const x of shifts){
+    const warning=directory.get(x.name)?.status!=='Active'?'Reassign inactive employee':x.start<=now&&clock.get(x.name)?.direction!=='In'?'Check attendance':'';
+    group(el('strong',who(x)+' · '+x.title),el('p',format(x.start)+' – '+format(x.end)),el('strong',warning),row(transition(x,'Cancelled')));
+   }
+   view.append(el('h3','Open tasks'));
+   for(const x of jobs)group(el('strong',x.title),el('p',who(x)+' · '+(x.start<now?'Overdue · ':'Due · ')+format(x.start)),row(transition(x,'Done'),transition(x,'Cancelled')));
+   const done=events.filter(x=>x.kind==='task'&&x.state==='Done').sort((a,b)=>b.changed-a.changed);
+   if(done.length)view.append(el('h3','Recently completed'));
+   for(const x of done.slice(0,10))view.append(el('p',format(x.changed)+' · '+who(x)+' · '+x.title));
+  }
   function draw(){
    if(!active)return;
    tabs.replaceChildren();view.replaceChildren();
-   for(const name of ['Counter','Kitchen','Stock','Expenses','Shifts','Bookings','Insights']){
-    const b=button(name,()=>{tab=name;msg.textContent='';if(['Counter','Kitchen','Stock','Insights'].includes(tab))return run(refresh);draw()});b.setAttribute('aria-pressed',String(name===tab));tabs.append(b);
+   for(const name of ['Counter','Kitchen','Stock','Expenses','Employees','Shifts','Bookings','Loyalty','Insights']){
+    const b=button(name,()=>{if(name==='Counter'&&!navigator.onLine&&policy){tab=name;events=[];draw();return}tab=name;msg.textContent='';return run(async()=>{try{await refresh()}catch(error){tab=loadedTab||'Counter';throw error}})});b.setAttribute('aria-pressed',String(name===tab));tabs.append(b);
    }
    tabs.append(button('Refresh',()=>run(refresh)));
    status.textContent=(limited?'Latest 400 records only. ':'')+'Updated '+new Date().toLocaleTimeString()+' · Refresh for changes from other devices.';
@@ -214,33 +302,42 @@
      if(state==='Preparing')controls.append(transition(x,'Ready'));
      if(state==='Ready')controls.append(method,transition(x,'Paid',method));
      if(state!=='Paid')controls.append(transition(x,'Cancelled'));
-     const ticketCard=group(el('strong',x.channel+' · '+x.id.slice(0,8)+' · '+state+(x.method?' by '+x.method+' · '+(x.invoiceNumber||'Pilot payment'):'')+' · '+money(x.totalPaise)),el('p',x.items.map(p=>p.quantity+' × '+p.name).join(' / ')),el('small',new Date(x.at).toLocaleString('en-IN')),controls);
+     const ticketCard=group(el('strong',x.channel+' · '+x.id.slice(0,8)+' · '+state+(x.method?' by '+x.method+' · '+(x.invoiceNumber||'Earlier payment'):'')+' · '+money(x.totalPaise)),el('p',x.items.map(p=>p.quantity+' × '+p.name).join(' / ')),el('strong',x.note||''),el('small',new Date(x.at).toLocaleString('en-IN')),controls);
      if(state==='Ready')ticketCard.id='checkout-'+x.id;
     }
    }
    if(tab==='Stock'){
-    const ingredient=()=>({Ingredient:name(),Quantity:qty(),Unit:named(select(['g','ml','pieces']),'unit')});
+    const ingredient=(min=1)=>({Ingredient:name(),Quantity:qty(min),Unit:named(select(['g','ml','pieces']),'unit')});
     form('Receive stock','purchase',{...ingredient(),'Total cost':price()});
     form('Record waste','waste',ingredient());
-    form('Set ingredient per serving','recipe',{Dish:named(products(),'dish'),...ingredient()});
-    group(el('small','Each recipe entry replaces the same ingredient for future sales. Use the same unit for purchases and recipes. Estimates include settled dine-in receipts and paid counter tickets since the first stock record.'));
+    form('Record physical count','count',{...ingredient(0),Reason:named(field('Reason for count'),'reason')});
+    form('Set ingredient per serving','recipe',{Dish:named(products(),'dish'),...ingredient(0)});
+    group(el('small','A physical count resets the quantity on hand. Enter 0 in a recipe to remove an ingredient from future sales. Use the same unit for purchases and recipes. Estimates include settled dine-in receipts and paid counter tickets since the first stock record.'));
     if(limited||!bills){group(el('strong','Stock estimate withheld because the loaded history is incomplete.'));return}
-    for(const [k,i] of data.stock)group(el('strong',k+' · '+i.qty+' estimated'),el('p',i.qty<=0?'Check stock before accepting orders.':'Average per unit · '+money(i.rate||0)));
-    for(const x of events.filter(x=>x.kind==='recipe').slice(0,12))view.append(el('p',x.day+' · '+x.title+' · '+x.name+' '+x.qty+' '+x.unit));
+    for(const [k,i] of data.stock)group(el('strong',k+' · '+i.qty+' estimated'),el('p',i.qty<=0?'Check stock before accepting orders.':i.rate===null?'Unit cost unknown.':'Average per unit · '+money(i.rate)));
+    group(el('strong','Recent stock activity'));
+    for(const x of events.filter(x=>['purchase','waste','count','recipe'].includes(x.kind)).slice(0,30))view.append(el('p',x.day+' · '+(x.title||x.kind)+' · '+x.name+' '+x.qty+' '+x.unit+(x.reason?' · '+x.reason:'')));
    }
    if(tab==='Expenses'){
     form('Record expense','expense',{Category:name(),Amount:price()});
+    group(el('strong','Today · '+money(data.expense)));
     view.append(el('small','Record operating expenses here. Ingredients are costed separately.'));
     for(const x of events.filter(x=>x.kind==='expense'))view.append(el('p',x.day+' · '+x.name+' · '+money(x.paise)));
    }
+   if(tab==='Employees')employees();
    if(tab==='Shifts'){
     form('Log shift','shift',{'Staff code':name(),Action:named(select(['In','Out']),'direction')});
+    const latest=new Map();
+    for(const x of events)if(!latest.has(x.name.toLowerCase()))latest.set(x.name.toLowerCase(),x);
+    group(el('strong','On shift now'),el('p',[...latest.values()].filter(x=>x.direction==='In').map(x=>x.name).join(', ')||'Nobody clocked in'));
     for(const x of events.filter(x=>x.kind==='shift'))view.append(el('p',x.name+' · '+x.direction+' · '+new Date(x.at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})+' IST'+(x.minutes!=null?' · '+x.minutes+' min':'')));
    }
    if(tab==='Bookings'){
-    form('Reserve table','booking',{'Booking code':name(),Table:named(field('Table label'),'table'),Guests:qty(),'Arrival (IST)':named(field('Arrival','datetime-local'),'time')});
-    for(const x of events.filter(x=>x.kind==='booking').sort((a,b)=>a.time-b.time)){
-     const panel=group(el('strong',x.name+' · Table '+x.table+' · '+x.qty+' guests'),el('p',new Date(x.time).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})+' IST · '+(x.state||'Booked')));
+    const duration=named(select(['30','60','90','120','150','180','240']),'duration');duration.value='90';
+    form('Reserve table','booking',{'Booking code':name(),Table:named(field('Table label'),'table'),Guests:qty(),'Arrival (IST)':named(field('Arrival','datetime-local'),'time'),'Minutes':duration});
+    const now=Date.now(),past=x=>x.state==='Cancelled'||x.time+(x.duration||90)*60000<now;
+    for(const x of events.filter(x=>x.kind==='booking').sort((a,b)=>Number(past(a))-Number(past(b))||(past(a)?b.time-a.time:a.time-b.time))){
+     const panel=group(el('strong',x.name+' · Table '+x.table+' · '+x.qty+' guests'),el('p',new Date(x.time).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})+' IST · '+(x.duration||90)+' min · '+(x.state||'Booked')));
      if(!x.state)panel.append(row(transition(x,'Seated'),transition(x,'Cancelled')));
     }
    }
@@ -251,11 +348,27 @@
     if(limited||!bills){group(el('strong','History incomplete. Totals above are partial.'));return}
     for(const [k,i] of data.stock)if(i.qty<=0)view.append(el('p','Review stock · '+k+' · '+i.qty));
     for(const [name,q] of [...data.sales].sort((a,b)=>b[1]-a[1]))view.append(el('p',name+' · '+q+' sold'));
-    group(el('h3','Loyalty · paid visits by member code'),el('small','Counter, takeaway and delivery tickets in the loaded history.'));
-    for(const [member,n] of data.members)view.append(el('p',member+' · '+n+' visits'));
+   }
+   if(tab==='Loyalty'){
+    group(el('h3','Loyalty · '+data.members.size+' members'),el('small','Each paid counter, takeaway or delivery ticket with a member code counts as one visit. Use the same code each time.'));
+    const search=field('Find a member'),results=el('div');search.type='search';search.required=false;
+    search.oninput=()=>{
+     results.replaceChildren();
+     for(const [member,n] of [...data.members].sort((a,b)=>b[1]-a[1]))if(member.includes(search.value.trim().toUpperCase()))results.append(el('p',member+' · '+n+' visits'));
+    };
+    view.append(search,results);search.oninput();
    }
   }
-  tabs.append(button('Load owner tools',()=>run(refresh)));
-  return ()=>{active=false;delete window.counterQueueChanged;delete window.focusCounterPayment;root.replaceChildren()};
+  const updateNetwork=()=>{
+   if(!active)return;
+   if(!navigator.onLine){msg.textContent='Offline · Orders save as drafts on this device. Payment and kitchen updates require a connection.';return}
+   if(Object.keys(localStorage).some(k=>k.startsWith(key)))msg.textContent='Connected · Review your saved drafts under Counter before submitting.';
+   else msg.textContent='Connected · Refresh for current orders.';
+  };
+  window.addEventListener?.('online',updateNetwork);
+  window.addEventListener?.('offline',updateNetwork);
+  tabs.append(button('Retry loading',()=>run(refresh)));
+  run(refresh);
+  return ()=>{active=false;window.removeEventListener?.('online',updateNetwork);window.removeEventListener?.('offline',updateNetwork);delete window.counterQueueChanged;delete window.focusCounterPayment;root.replaceChildren()};
  };
 })();

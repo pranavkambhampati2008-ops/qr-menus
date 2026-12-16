@@ -37,7 +37,7 @@
     const card=el('article');
     card.style.cssText='padding:14px;border:1px solid #779b9366;border-radius:14px;margin:10px 0';
     card.append(el('strong',t.channel+' · '+t.id.slice(0,8)+' · '+t.state),
-     el('p',t.items.map(i=>i.quantity+' × '+i.name).join(' / ')),
+     el('p',t.items.map(i=>i.quantity+' × '+i.name).join(' / ')),el('strong',t.note||''),
      el('small',(wait>=15&&t.state!=='Ready'?'Check delay · ':'')+wait+' min since order'));
     if(t.state!=='Ready'){
      const next=t.state==='New'?'Preparing':'Ready';

@@ -22,10 +22,10 @@ test('invalid entries, missing recipes, dates and shifts',()=>{
 });
 function setup(){
  const docs=new Map([['menuItems/t',menu.get('t')],['privateSettings/checkout',{chargeRevision:1,chargeRules:policy.rules}]]);
- const r={id:'testplace',collection:c=>({doc:id=>c+'/'+id,where:(field,op,value)=>({field,value})})};
+ const r={id:'testplace',collection:c=>({doc:id=>c+'/'+id,where:(field,op,value)=>({field,value,where:(f,op2,upper)=>({field,value,upper})})})};
  r.firestore=r;
  const snap=k=>({data:()=>docs.get(k),exists:docs.has(k),id:k.split('/')[1]});
- const tx={get:k=>typeof k==='string'?snap(k):{docs:[...docs.keys()].filter(i=>k.field==='paidAt'?docs.get(i).paidAt>=k.value:docs.get(i)[k.field]===k.value).map(snap)},getAll:(...keys)=>keys.map(snap),set:(k,v)=>docs.set(k,v),create:(k,v)=>{assert.ok(!docs.has(k));docs.set(k,v)},update:(k,v)=>docs.set(k,{...docs.get(k),...v})};
+ const tx={get:k=>typeof k==='string'?snap(k):{docs:[...docs.keys()].filter(i=>['time','start'].includes(k.field)?docs.get(i)[k.field]>k.value&&docs.get(i)[k.field]<k.upper:k.field==='paidAt'?docs.get(i).paidAt>=k.value:docs.get(i)[k.field]===k.value).map(snap)},getAll:(...keys)=>keys.map(snap),set:(k,v)=>docs.set(k,v),create:(k,v)=>{assert.ok(!docs.has(k));docs.set(k,v)},update:(k,v)=>docs.set(k,{...docs.get(k),...v})};
  return {docs,tx,r,go:(entry,action='ops-write')=>operations(tx,r,{uid:'owner'},{action,entry:{id:randomUUID(),...entry}},{name:'Test cafe'})};
 }
 test('retries are idempotent, sequence and double payment are enforced',async()=>{
@@ -80,10 +80,10 @@ class El{
  setAttribute(){} reportValidity(){return true} click(){this.onclick()}
 }
 const vm=require('vm'),fs=require('fs'),rootElement=new El('div'),document={getElementById:()=>rootElement,createElement:t=>new El(t),querySelectorAll:t=>rootElement.querySelectorAll(t)};
-const context={document,navigator:{onLine:true},crypto:require('node:crypto').webcrypto,AbortSignal,setTimeout,localStorage:{setItem(k,v){this[k]=v},removeItem(k){delete this[k]}}};
+const context={document,navigator:{onLine:true},crypto:require('node:crypto').webcrypto,AbortSignal,setTimeout,localStorage:{getItem(k){return this[k]},setItem(k,v){this[k]=v},removeItem(k){delete this[k]}}};
 context.window=context;
 vm.createContext(context);vm.runInContext(fs.readFileSync(require.resolve('../operations.js'),'utf8'),context);
-await vm.runInContext("\nconst root=document.getElementById('ownerOps'),events=[];\nwindow.confirm=()=>true;\nwindow.fetch=async(_,opt)=>{\n const {action,entry}=JSON.parse(opt.body);\n if(entry?.kind==='sale')events.push({...entry,at:Date.now(),subtotal:40,charges:[],items:[{id:'tea',name:'Tea',quantity:2,lineTotal:40}]});\n if(entry?.kind==='advance')events[0].state=entry.state;\n return {ok:true,json:async()=>action==='settings'?{revision:0,rules:[]}:action==='ops-read'?{events,bills:[]}:{saved:true}};\n};\nconst db={collection:()=>db,doc:()=>db,get:async()=>({docs:[{id:'tea',data:()=>({name:'Tea',price:20})}]})};\nopenOperations({db,restaurantId:'demo',root,user:{uid:'test',getIdToken:async()=>'test'}});\nconst tap=async name=>{const b=[...document.querySelectorAll('button')].find(n=>n.textContent===name);if(!b)throw Error(name+' missing '+root.innerText);b.click();await new Promise(r=>setTimeout(r,40))};\n(async()=>{await tap('Load owner tools');root.querySelectorAll('select')[1].value='tea';root.querySelector('input[type=number]').value='2';\nfor(const k of ['Add dish','Create ticket','Kitchen','Preparing','Ready','Confirm paid','Stock','Expenses','Shifts','Bookings','Insights'])await tap(k);\nif(!root.innerText.includes('40.00')||events[0].state!=='Paid')throw Error(root.innerText);document.title='PASS';})().catch(e=>document.title='FAIL '+e.message);\n",context);
+await vm.runInContext("\nconst root=document.getElementById('ownerOps'),events=[];\nwindow.confirm=()=>true;\nwindow.fetch=async(_,opt)=>{\n const {action,entry}=JSON.parse(opt.body);\n if(entry?.kind==='sale')events.push({...entry,at:Date.now(),subtotal:40,charges:[],items:[{id:'tea',name:'Tea',quantity:2,lineTotal:40}]});\n if(entry?.kind==='advance')events[0].state=entry.state;\n return {ok:true,json:async()=>action==='settings'?{revision:0,rules:[]}:action==='ops-read'?{events,bills:[]}:{saved:true}};\n};\nconst db={collection:()=>db,doc:()=>db,get:async()=>({docs:[{id:'tea',data:()=>({name:'Tea',price:20})}]})};\nopenOperations({db,restaurantId:'demo',root,user:{uid:'test',getIdToken:async()=>'test'}});\nconst tap=async name=>{const b=[...document.querySelectorAll('button')].find(n=>n.textContent===name);if(!b)throw Error(name+' missing '+root.innerText);b.click();await new Promise(r=>setTimeout(r,40))};\n(async()=>{await new Promise(r=>setTimeout(r,40));root.querySelectorAll('select')[1].value='tea';root.querySelector('input[type=number]').value='2';\nnavigator.onLine=false;await tap('Add dish');await tap('Create ticket');if(events.length||!root.innerText.includes('Pending'))throw Error('Draft was not held offline');navigator.onLine=true;await tap('Submit or retry');if(events.length!==1)throw Error('Wrong ticket count');for(const k of ['Kitchen','Preparing','Ready','Confirm paid','Stock','Expenses','Employees','Shifts','Bookings','Loyalty','Insights'])await tap(k);\nif(!root.innerText.includes('40.00')||events[0].state!=='Paid')throw Error(root.innerText);document.title='PASS';})().catch(e=>document.title='FAIL '+e.message);\n",context);
 assert.equal(document.title,'PASS');
 });
 const {kitchen}=require('../lib/operations');
@@ -126,7 +126,7 @@ test('cash breakdown includes historical pilot payments and mixed tenders once',
  const {legacy}=await kitchen(tx,r,{},true);
  assert.equal(legacy.length,1);
  const source=require('fs').readFileSync(require.resolve('../restaurant-portal.js'),'utf8');
- const totals=require('vm').runInNewContext('('+source.slice(source.indexOf('function tenderTotals'),source.indexOf('function renderReports()'))+')');
+ const totals=require('vm').runInNewContext('('+source.slice(source.indexOf('function tenderTotals'),source.indexOf('let drawer=null;'))+')');
  const split=totals([{payments:[{method:'cash',amount:2000},{method:'upi',amount:2200}]},{paymentMethod:'card',total:20}],legacy);
  assert.equal(split.cash,7000);assert.equal(split.upi,2200);assert.equal(split.card,2000);
 });
@@ -136,4 +136,119 @@ test('counter receipt is excluded from recipe replay to avoid double deduction',
  const rows=[[],[{source:'counter',restaurantId:'a',paymentStatus:'paid',currency:'INR'}]];
  const result=await operations({get:async()=>({docs:rows.shift().map(x=>({data:()=>x}))})},r,{uid:'u'},{action:'ops-read',history:true});
  assert.deepEqual(result.bills,[]);
+});
+
+test('reservations prevent overlaps, allow adjacent slots and release a cancellation',async()=>{
+ const {go}=setup();
+ const first={id:randomUUID(),kind:'booking',name:'BB',qty:2,table:'Bay  2',time:Date.now()+3600000,duration:60};
+ await go(first);
+ const second={...first,id:randomUUID(),name:'AB',table:'bay 2',time:first.time+30*60000};
+ await assert.rejects(go(second),/already reserved/);
+ await go({...second,id:randomUUID(),time:first.time+60*60000});
+ await go({kind:'advance',target:first.id,state:'Cancelled'});
+ await go({...second,duration:30});
+ await assert.rejects(go({...second,id:randomUUID(),duration:-15}));
+});
+test('a physical count corrects stock and recipe removal stops deductions',()=>{
+ const rows=[{kind:'purchase',name:'milk',unit:'ml',qty:500,paise:4000},
+ {kind:'recipe',dish:'t',name:'milk',unit:'ml',qty:100},
+ {kind:'count',name:'milk',unit:'ml',qty:440,reason:'Closing check'},
+ {kind:'recipe',dish:'t',name:'milk',unit:'ml',qty:0}].map((x,at)=>({...entry(x,menu,policy),at}));
+ rows.push({...entry(sale,menu,policy),at:10,state:'Paid'});
+ const result=analyse(rows,[],day(0));
+ assert.equal(result.stock.get('milk / ml').qty,440);
+ assert.equal(result.unknown,1);
+ assert.throws(()=>entry({kind:'count',name:'milk',unit:'ml',qty:-2,reason:'Audit'},menu,policy));
+});
+test('owner history follows snapshot cursors past 400 events with matching times',async()=>{
+ const docs=Array.from({length:451},(_,i)=>({id:String(i),exists:true,data:()=>({at:1,kind:'expense',paise:100,by:'sensitive'})}));
+ const log={doc:id=>docs[+id],orderBy(){let start=0;return {startAfter(d){start=+d.id+1;return this},limit(n){return {docs:docs.slice(start,start+n)}}}}};
+ const tx={get:async ref=>ref},r={collection:()=>log};
+ const rows=[];let after;
+ do{
+ const result=await operations(tx,r,{}, {action:'ops-read',section:'Insights',after});
+ rows.push(...result.events);after=result.next;
+ }while(after);
+ assert.equal(new Set(rows.map(d=>d.id)).size,451);
+ assert.ok(rows.every(d=>!d.by));
+});
+test('receipt cursor must belong to the same venue',async()=>{
+ const ref={where(){return this},orderBy(){return this},doc(){return {exists:true,data:()=>({restaurantId:'elsewhere'})}}};
+ const r={id:'abc',collection:()=>ref,firestore:{collection:()=>ref}};
+ await assert.rejects(operations({get:async d=>d},r,{}, {action:'ops-read',section:'Stock',receipts:true,from:10,after:'abc'}),/Records changed/);
+});
+test('kitchen notes are validated and remain visible on the shared ticket',async()=>{
+ const {go,tx,r}=setup();
+ await go({...sale,note:'No sugar'});
+ const result=await kitchen(tx,r,{},false);
+ assert.equal(result.tickets[0].note,'No sugar');
+ assert.throws(()=>entry({...sale,note:'x'.repeat(66)},menu,policy));
+});
+
+test('cashier reads open tickets and recent receipts without reading the full event history',async()=>{
+ const {tx,r,go}=setup();
+ await go(sale);
+ const collection=r.collection;
+ r.collection=name=>({...collection(name),orderBy(field,direction){assert.equal(field,'paidAt');assert.equal(direction,'desc');return {limit:n=>{assert.equal(n,20);return {docs:[]}}}}});
+ const get=tx.get;
+ tx.get=q=>q.docs?q:get(q);
+ for(const section of ['Kitchen','Counter']){
+  const result=await operations(tx,r,{}, {action:'ops-read',section});
+  assert.equal(result.events.length,1);
+  assert.equal(result.events[0].channel,'Delivery');
+  assert.ok(!('digest' in result.events[0]));
+ }
+});
+test('stock shortage prevents a confident profit estimate',()=>{
+ const items=[{at:1,kind:'purchase',qty:5,unit:'g',name:'tea',paise:50},{at:2,kind:'recipe',dish:'t',name:'tea',qty:5,unit:'g'},{...entry(sale,menu,policy),at:3,state:'Paid'}];
+ assert.equal(analyse(items,[],day(0)).unknown,1);
+});
+
+test('directory, active employee checks, attendance and editing preserve separate account access',async()=>{
+ const {go,docs}=setup();
+ const person={kind:'employee',name:'c01',display:'Kiran',job:'Barista',status:'Active'};
+ await go(person);
+ await assert.rejects(go(person));
+ await go({kind:'shift',name:'C01',direction:'In'});
+ await assert.rejects(go({...person,version:1,status:'Inactive'}),/Clock/);
+ await go({kind:'shift',name:'C01',direction:'Out'});
+ await go({...person,version:1,status:'Inactive'});
+ await assert.rejects(go({kind:'shift',name:'C01',direction:'In'}),/inactive/);
+ await assert.rejects(go({...person,version:1}),/changed/);
+ assert.ok(![...docs.keys()].some(k=>k.startsWith('members/')||k.startsWith('userProfiles/')));
+});
+test('employee shifts can cross midnight, cannot overlap and can be cancelled',async()=>{
+ const {go}=setup();
+ const first={id:randomUUID(),kind:'schedule',name:'aa',title:'Kitchen',start:Date.parse(day(Date.now()+86400000)+'T23:00:00+05:30')};
+ first.end=first.start+3*3600000;
+ await assert.rejects(go(first),/active employee/);
+ await go({kind:'employee',name:'AA',display:'Sim',job:'Cook',status:'Active'});
+ await go(first);
+ const next={...first,id:randomUUID(),start:first.start+3600000};
+ await assert.rejects(go(next),/overlapping/);
+ await go({kind:'advance',target:first.id,state:'Cancelled'});
+ await go(next);
+ await assert.rejects(go({...first,id:randomUUID(),end:first.start}));
+});
+test('assigned tasks can only be completed once',async()=>{
+ const {go,docs}=setup();
+ await go({kind:'employee',name:'AA',display:'Sam',job:'Host',status:'Active'});
+ const id=randomUUID();
+ await go({kind:'task',id,name:'aa',title:'Prepare terrace',start:Date.now()+60000});
+ await assert.rejects(go({kind:'advance',target:id,state:'Done'},'kitchen-step'));
+ await go({kind:'advance',target:id,state:'Done'});
+ assert.equal(docs.get('operationEvents/'+id).state,'Done');
+ await assert.rejects(go({kind:'advance',target:id,state:'Done'}));
+});
+test('drawer uses paise, handles removals and rejects missing or invalid counted cash',()=>{
+ const src=require('fs').readFileSync(require.resolve('../restaurant-portal.js'),'utf8');
+ const calc=require('vm').runInNewContext('('+src.slice(src.indexOf('function drawerDifference'),src.indexOf('function cashCheck('))+')');
+ assert.equal(calc(10005,['50','10','5','155.05']).difference,0);
+ assert.equal(calc(25000,['50','','10','280']).difference,-1000);
+ assert.equal(calc(10000,['','','','105']).difference,500);
+ assert.equal(calc(5000,['','','','']),null);assert.equal(calc(5000,['','','','-1']),null);
+});
+test('homepage explains all operations tabs, payments and offline limits',()=>{
+ const page=require('fs').readFileSync(require.resolve('../index.html'),'utf8');
+ for(const text of ['Employees','Shifts','Bookings','Loyalty','Insights','kitchen notes','cash','UPI','physical count','draft','Team access'])assert.ok(page.includes(text),text);
 });

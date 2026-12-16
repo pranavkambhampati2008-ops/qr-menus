@@ -320,9 +320,9 @@ async function restoreWorkspace(account,force=false){
   hydrateMenuDesign();listenItems();listenOrders();listenTables();mountOperations();
   if(role==='owner'&&window.openOperations){
    const tools=document.createElement('section');tools.className='card';tools.id='ops-owner';
-   tools.innerHTML='<div class="eyebrow">Owner tools · Pilot</div><h2>Counter and operations</h2><p>New paid tickets appear in daily receipts. Earlier pilot payments are shown separately in Reports.</p><div id="ownerOps"></div>';
+   tools.innerHTML='<div class="eyebrow">Restaurant operations</div><h2>Counter and operations</h2><p>Open Employees for staff, schedules and tasks. Find paid tickets and the cash drawer check in Reports.</p><div id="ownerOps"></div>';
    $('workspace-overview').after(tools);
-   const link=document.createElement('a');link.href='#ops-owner';link.textContent='Counter & stock';document.querySelector('.workspace-nav').prepend(link);
+   const link=document.createElement('a');link.href='#ops-owner';link.textContent='Counter & employees';document.querySelector('.workspace-nav').prepend(link);
    stopOwnerOperations=window.openOperations({db,user:account,restaurantId,root:$('ownerOps')});
   }
   loadSubscription();window.startVisitDesk?.(db,account,restaurantId,$('billingList'),role==='owner',(date,rows)=>{legacySales={date,rows};renderReports()},count=>{counterOpen=count;renderOpenCount()});
@@ -1013,6 +1013,28 @@ function tenderTotals(receipts,legacy){
  for(const p of legacy)add(p.method,p.amount);
  return amounts;
 }
+let drawer=null;
+function drawerDifference(cash,inputs){
+ const values=inputs.map(x=>x===''?0:Math.round(Number(x)*100));
+ if(inputs[3]===''||values.some((x,i)=>!Number.isSafeInteger(x)||x<0||!/^\d*(?:\.\d{1,2})?$/.test(inputs[i])))return null;
+ const expected=cash+values[0]+values[1]-values[2];
+ return {expected,difference:values[3]-expected};
+}
+function cashCheck(date,cash){
+ if(!drawer||drawer.date!==date){
+  const node=document.createElement('article');node.className='card';
+  node.innerHTML='<h3>Cash drawer check</h3><p>Enter today’s cash movements in rupees. Include all cash removed, even if recorded as an expense. This calculator does not save entries.</p><div class="grid"></div><p role="status"></p>';
+  const fields=['Opening cash','Other cash added','Cash removed','Counted cash'].map(label=>{
+   const l=document.createElement('label'),i=document.createElement('input');l.textContent=label;i.type='number';i.min='0';i.step='0.01';i.inputMode='decimal';l.append(i);node.querySelector('.grid').append(l);return i;
+  });
+  drawer={date,node,fields,cash};
+  node.oninput=()=>{
+   const result=drawerDifference(drawer.cash,fields.map(x=>x.value));
+   node.lastElementChild.textContent=result?'Expected '+reportInr.format(result.expected/100)+' · '+(result.difference===0?'Balanced':(result.difference>0?'Over by ':'Short by ')+reportInr.format(Math.abs(result.difference)/100)):'Enter counted cash to compare with collected cash of '+reportInr.format(drawer.cash/100)+'.';
+  };
+ }
+ drawer.cash=cash;drawer.node.oninput();return drawer.node;
+}
 function renderReports(){
  setMsg('shiftRequests',String(reportOpen??'—'));
  const date=reportDay&&new Date(reportDay.start+istOffset).toISOString().slice(0,10);
@@ -1033,8 +1055,8 @@ function renderReports(){
   ['Card collected',gross===null?null:reportInr.format(tender.card/100)],
   ['Other payments',gross===null?null:reportInr.format(tender.other/100)],
   ['Paid counter, delivery and takeaway tickets',gross===null?null:dailyReceipts.filter(i=>i.source==='counter').length+legacy.length],
-  ['Included earlier pilot payments without invoices',legacySales?.date===date?reportInr.format(prior/100):null]];
- const note=document.createElement('p');note.className='muted';note.textContent=label+' · Collected amounts include settled table and counter sales. Earlier pilot payments are included here only, outside invoice statements. A dash means the figure is not verified yet.';
+  ['Earlier payments without invoices',legacySales?.date===date?reportInr.format(prior/100):null]];
+ const note=document.createElement('p');note.className='muted';note.textContent=label+' · Collected amounts include settled table and counter sales. Earlier payments without invoices are included here only, outside invoice statements. A dash means the figure is not verified yet.';
  root.replaceChildren(note);
  for(const [key,value] of values){
   const row=document.createElement('div');row.className='ops-row';
@@ -1042,6 +1064,7 @@ function renderReports(){
   const result=document.createElement('b');result.textContent=String(value??'—');
   row.append(title,result);root.appendChild(row);
  }
+ if(reportPaid!==null&&legacySales?.date===date)root.append(cashCheck(date,tender.cash));
  if(reportPaid!==null&&dailyReceipts.length){
   const current=workspaceGuard(),group=document.createElement('div'),heading=document.createElement('h3');
   heading.textContent='Paid receipts today';group.append(heading);
@@ -1121,7 +1144,7 @@ function stopReports(){
  if(stopPaidInvoices)stopPaidInvoices();
  clearInterval(reportClock);clearTimeout(orderReportTimer);orderReportRequest?.abort();
  stopPaidInvoices=reportClock=orderReportTimer=orderReportRequest=null;reportStartAt=0;reportDirty=false;
- dailyReceipts=[];legacySales=null;reportDay=null;reportOrders=null;reportPaid=null;reportOpen=null;reportActive=null;
+ drawer=null;dailyReceipts=[];legacySales=null;reportDay=null;reportOrders=null;reportPaid=null;reportOpen=null;reportActive=null;
 }
 
 })();
