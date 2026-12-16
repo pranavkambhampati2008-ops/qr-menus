@@ -1,0 +1,70 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict'),{randomUUID}=require('node:crypto');
+const {entry,operations,day}=require('../lib/operations'),{analyse}=require('../operations');
+const menu=new Map([['t',{price:20,name:'Tea'}]]),policy={revision:1,rules:[{name:'Tax',kind:'percent',value:500,enabled:true}]};
+const sale={kind:'sale',channel:'Delivery',items:[{id:'t',price:20,qty:2}],totalPaise:4200,revision:1,member:'c09'};
+test('counter verifies current menu prices and fee revision',()=>{
+ assert.equal(entry(sale,menu,policy).total,42);
+ for(const patch of [{revision:0},{totalPaise:4000},{items:[...sale.items,...sale.items]},{items:[{id:'t',qty:2,price:19}]},{channel:'Unknown'}])
+  assert.throws(()=>entry({...sale,...patch},menu,policy));
+});
+test('stock, waste, costs, loyalty and expenses use settled items only',()=>{
+ const rows=[{kind:'purchase',name:'milk',unit:'ml',qty:1000,paise:6000},{kind:'recipe',dish:'t',name:'milk',unit:'ml',qty:100},{kind:'waste',name:'milk',unit:'ml',qty:50},{kind:'expense',name:'delivery',paise:200}].map((r,at)=>({...entry(r,menu,policy),at}));
+ rows.push({...entry(sale,menu,policy),at:6,state:'Paid'},{...entry(sale,menu,policy),at:7,state:'Cancelled'});
+ const d=analyse(rows,[{paymentStatus:'paid',currency:'INR',settledAt:{toMillis:()=>8},subtotal:20,orders:[{items:[{id:'t',name:'Tea',quantity:1}]}]}],day(0));
+ assert.equal(d.stock.get('milk / ml').qty,650);assert.equal(d.cost,2100);assert.equal(d.revenue,6000);
+ assert.equal(d.expense,200);assert.equal(d.unknown,0);assert.equal(d.members.get('C09'),1);
+});
+test('invalid entries, missing recipes, dates and shifts',()=>{
+ for(const x of [{kind:'expense',name:'x',paise:-1},{kind:'booking',time:1},{kind:'shift',direction:'x',name:'1'},{kind:'recipe',dish:'bad',name:'x',qty:1,unit:'ml'}])assert.throws(()=>entry(x,menu,policy,100));
+ assert.equal(analyse([{...entry(sale,menu,policy),at:5,state:'Paid'}],[],day(0)).unknown,1);
+ assert.equal(day(Date.UTC(2026,0,1,18,30)),'2026-01-02');
+});
+function setup(){
+ const docs=new Map([['menuItems/t',menu.get('t')],['privateSettings/checkout',{chargeRevision:1,chargeRules:policy.rules}]]);
+ const r={collection:c=>({doc:id=>c+'/'+id,where:(field,op,value)=>({field,value})})};
+ const snap=k=>({data:()=>docs.get(k),exists:docs.has(k),id:k.split('/')[1]});
+ const tx={get:k=>typeof k==='string'?snap(k):{docs:[...docs.keys()].filter(i=>docs.get(i)[k.field]===k.value).map(snap)},getAll:(...keys)=>keys.map(snap),set:(k,v)=>docs.set(k,v),create:(k,v)=>{assert.ok(!docs.has(k));docs.set(k,v)},update:(k,v)=>docs.set(k,{...docs.get(k),...v})};
+ return {docs,go:entry=>operations(tx,r,{uid:'owner'},{action:'ops-write',entry:{id:randomUUID(),...entry}})};
+}
+test('retries are idempotent, sequence and double payment are enforced',async()=>{
+ const {go,docs}=setup(),id=randomUUID();await go({...sale,id});await go({...sale,id});
+ await assert.rejects(go({...sale,id,channel:'Counter'}));
+ const move=state=>go({kind:'advance',target:id,state,method:'Cash'});
+ await assert.rejects(move('Paid'));await move('Preparing');await move('Ready');await move('Paid');
+ await assert.rejects(move('Paid'));await assert.rejects(move('Cancelled'));
+ assert.equal(docs.get('operationEvents/'+id).state,'Paid');
+});
+test('attendance rejects repeated clock-ins and exact duplicate booking slots',async()=>{
+ const {go}=setup(),shift={kind:'shift',name:'Staff1',direction:'In'};
+ await go(shift);await assert.rejects(go(shift));await go({...shift,direction:'Out'});
+ const b={kind:'booking',time:Date.now()+3600000,name:'A',qty:3,table:'1'};
+ await go(b);await assert.rejects(go({...b,name:'B'}));await go({...b,table:'2'});
+});
+test('published fallback contains the annual price and monthly cards',()=>{
+ const fs=require('fs'),html=fs.readFileSync(require.resolve('../index.html'),'utf8');
+ for(const p of ['₹399','₹699','₹999','₹6,000'])assert.ok(html.includes(p));
+});
+
+test('failed pricing API preserves cards and retry loads live changes',async()=>{
+ const fs=require('fs'),vm=require('vm');
+ const nodes={},node=()=>({children:[],append(...args){this.children.push(...args)},replaceChildren(...args){this.children=args}});
+ const document={querySelectorAll:()=>[],getElementById:id=>nodes[id]??=node(),createElement:node};
+ document.getElementById('publicPlans').append('fallback');
+ let ok=false;
+ vm.runInNewContext(fs.readFileSync(require.resolve('../sample.js'),'utf8'),{document,window:{addEventListener(){}},AbortController,setTimeout,clearTimeout,fetch:async()=>({ok,json:async()=>({plans:[{name:'Annual',baseAmount:6100,billingPeriod:'yearly',qrLimit:null}]})})});
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(nodes.publicPlans.children[0],'fallback');
+ ok=true;await nodes.priceStatus.children[1].onclick();
+ assert.equal(nodes.publicPlans.children[0].children[1].textContent,'₹6,100');
+ assert.equal(nodes.publicPlans.children[0].children[2],' / year');
+});
+test('owner history includes earlier dine-in receipts and strips guest details',async()=>{
+ let start;
+ const query={where(field,op,value){if(field==='settledAt')start=value;return this},orderBy(){return this},limit(){return this}};
+ const r={id:'a',collection:()=>query,firestore:{collection:()=>query}};
+ const rows=[[{at:1,kind:'purchase'}],[{restaurantId:'a',customerPhone:'private',currency:'INR',paymentStatus:'paid',settledAt:{toMillis:()=>5},total:20,orders:[{items:[{name:'Tea',quantity:1,id:'t'}]}]}]];
+ const result=await operations({get:async()=>({docs:rows.shift().map(x=>({data:()=>x}))})},r,{uid:'u'},{action:'ops-read',history:true});
+ assert.equal(+start,1);assert.equal(result.bills[0].items[0].quantity,1);
+ assert.ok(!JSON.stringify(result.bills).includes('private'));
+});
