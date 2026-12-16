@@ -52,6 +52,7 @@ test('failed pricing API preserves cards and retry loads live changes',async()=>
  const nodes={},node=()=>({children:[],append(...args){this.children.push(...args)},replaceChildren(...args){this.children=args}});
  const document={querySelectorAll:()=>[],getElementById:id=>nodes[id]??=node(),createElement:node};
  document.getElementById('publicPlans').append('fallback');
+ document.getElementById('planStart').parentElement={hidden:false};
  let ok=false;
  vm.runInNewContext(fs.readFileSync(require.resolve('../sample.js'),'utf8'),{document,window:{addEventListener(){}},AbortController,setTimeout,clearTimeout,fetch:async()=>({ok,json:async()=>({plans:[{name:'Annual',baseAmount:6100,billingPeriod:'yearly',qrLimit:null}]})})});
  await new Promise(resolve=>setImmediate(resolve));
@@ -59,6 +60,7 @@ test('failed pricing API preserves cards and retry loads live changes',async()=>
  ok=true;await nodes.priceStatus.children[1].onclick();
  assert.equal(nodes.publicPlans.children[0].children[1].textContent,'₹6,100');
  assert.equal(nodes.publicPlans.children[0].children[2],' / year');
+ assert.equal(nodes.planStart.parentElement.hidden,true);
 });
 test('owner history includes earlier dine-in receipts and strips guest details',async()=>{
  let start;

@@ -77,7 +77,15 @@
  let stopMenu=null,menuReady=false,checking=null,active=true,tableStatusTimer=null,greetingReadAt=null;
  function clearGreeting(){greetingReadAt=null;window.TableReachGuestGreeting?.set(null);}
  function stopMenuListener(){if(stopMenu){stopMenu();stopMenu=null;}}
+ function hideBill(){
+  billVersion++;
+  $('receiptPanel').hidden=true;
+  $('receiptStatus').textContent='';
+  $('checkoutBox').replaceChildren();
+  $('visitBox').replaceChildren();
+ }
  function unavailable(kind){
+  hideBill();
   const linkClosed=kind==='table',limited=kind==='limited';
   $('hotelName').textContent=linkClosed?'Table QR unavailable':'Menu temporarily unavailable';
   $('hotelMeta').textContent='Restaurant menu';
@@ -124,7 +132,10 @@
 
   const v=r.visit;if(!v)return false;
   if(visitId&&v.id!==visitId){
-   ended=true;cart.clear();rotateKey();unavailable('ended');$('checkoutBox').replaceChildren();
+   ended=true;cart.clear();rotateKey();receipt=null;joinCode='';sessionId=null;
+   try{for(const k of [sessionKeyName,sessionKeyName+':access',receiptKeyName])sessionStorage.removeItem(k)}catch{}
+   if(cartOpen)closeCart();
+   unavailable('ended');
    $('menu').textContent='This visit has ended. Scan the table QR again for a new visit.';return false;
   }
   if(!visitId){ 
@@ -207,7 +218,7 @@
  }
 
  function validateTable(){
-  if(!active||checking)return;
+  if(!active||checking||ended)return;
   const check=new AbortController();checking=check;
   const includeGreeting=greetingReadAt===null||Date.now()-greetingReadAt>=5*60000;
   const timeout=setTimeout(()=>check.abort(),10000);
@@ -220,8 +231,14 @@
     const restaurant=await response.json();
     if(!active||checking!==check)return;
     if(typeof restaurant?.name!=='string'||typeof restaurant?.propertyType!=='string'){unavailable('connection');return;}
+    const restoring=!menuReady,knownVisit=!!visitId;
     if(!bindVisit(restaurant))return;
     menuReady=true;
+    if(restoring){
+     if(knownVisit&&restaurant.visit.state!=='available'){if(joinCode)showVisit();else askCode()}
+     if(receipt?.orderId&&receipt.receiptToken&&sessionId===visitId){showReceipt(receipt);$('refreshOrder').click()}
+     if(billRequested&&joinCode&&!$('checkoutBox').textContent)checkout();
+    }
     $('hotelName').textContent=restaurant.name;
     $('tableLabel').textContent='DINE-IN · TABLE '+tableId.toUpperCase()+(restaurant.tableLabel?' · '+restaurant.tableLabel:'');
     $('hotelMeta').textContent=restaurant.propertyType.toUpperCase();
@@ -250,7 +267,7 @@
  }
  startMenuChecks();
  window.addEventListener('pagehide',()=>{
-  active=false;clearInterval(tableStatusTimer);tableStatusTimer=null;
+  active=false;hideBill();clearInterval(tableStatusTimer);tableStatusTimer=null;
   if(checking){checking.abort();checking=null;}stopMenuListener();
   menuReady=false;clearGreeting();setServiceVisible(false);drawCart();
  });
@@ -327,7 +344,7 @@
  });
  const statusLabels={new:'Pending',accepted:'Accepted',preparing:'Preparing',ready:'Ready',completed:'Served',cancelled:'Cancelled'};
  function showReceipt(data){
-  if(!receipt)return;
+  if(!receipt||!active||ended||!menuReady)return;
   $('receiptPanel').hidden=false;
   $('receiptStatus').textContent='Order '+receipt.orderId.slice(0,8)+' · '+(statusLabels[data.status]||'Received')+' · '+(data.paymentStatus==='paid'?'Paid':'Not yet paid');
  }
@@ -342,7 +359,7 @@
   }catch(e){$('receiptStatus').textContent=e.message;}
   finally{button.disabled=false;}
  };
- if(receipt&&typeof receipt.orderId==='string'&&receipt.receiptToken){showReceipt(receipt);$('refreshOrder').click();}
+ 
  async function refreshCartPrices(){
   const col=ref.collection('menuItems');
   const snapshots=await Promise.all([...cart.keys()].map(id=>col.doc(id).get({source:'server'})));
@@ -360,7 +377,7 @@
   try{
    const r=await fetch('/api/orders',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
     restaurantId,tableId,visitId,joinCode,chargeRevision:policy.revision,items:[...cart.values()].map(x=>({id:x.id,quantity:x.qty,expectedUnitPrice:x.price})),idempotencyKey})});
-   const data=await r.json();
+   const data=await r.json();if(ended)return;
    if(!r.ok){
     if(data.code==='CHARGES_CHANGED')validateTable();
     if(r.status===403){askCode();$('visitBox').scrollIntoView()}
@@ -386,6 +403,6 @@
  function clearServiceKey(type){try{sessionStorage.removeItem('qr-service-key:'+restaurantId+':'+visitId+':'+type);}catch(e){}}
  const serviceLabels={waiter:'Call waiter',water:'Request water',assistance:'Request assistance',bill:'Request final bill'};
  const serviceNouns={waiter:'Waiter',water:'Water',assistance:'Assistance'};
- async function request(type,button){if(!menuReady||(type==='bill'&&billRequested))return;button.disabled=true;button.textContent='Sending…';try{const r=await fetch('/api/service-requests',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({restaurantId,tableId,visitId,joinCode,type,idempotencyKey:serviceKey(type)})});const data=await r.json();if(r.status===403)askCode();if(!r.ok)throw Error(data.error||'Request failed');clearServiceKey(type);if(type==='bill'){billRequested=true;render();$('serviceMsg').textContent='Bill requested. Download your copy before the visit closes.';checkout();button.textContent='View bill';button.disabled=false;}else{$('serviceMsg').textContent=data.alreadyRequested?serviceNouns[type]+' is already requested for your table.':serviceNouns[type]+' requested for your table.';button.textContent='Request sent';setTimeout(()=>{button.disabled=false;button.textContent=serviceLabels[type];},3000);}}catch(e){$('serviceMsg').textContent=e.message;button.disabled=false;button.textContent=serviceLabels[type];}}
+ async function request(type,button){if(!menuReady||(type==='bill'&&billRequested))return;button.disabled=true;button.textContent='Sending…';try{const r=await fetch('/api/service-requests',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({restaurantId,tableId,visitId,joinCode,type,idempotencyKey:serviceKey(type)})});const data=await r.json();if(ended||!active||!menuReady)return;if(r.status===403)askCode();if(!r.ok)throw Error(data.error||'Request failed');clearServiceKey(type);if(type==='bill'){billRequested=true;render();$('serviceMsg').textContent='Bill requested. Download your copy before the visit closes.';checkout();button.textContent='View bill';button.disabled=false;}else{$('serviceMsg').textContent=data.alreadyRequested?serviceNouns[type]+' is already requested for your table.':serviceNouns[type]+' requested for your table.';button.textContent='Request sent';setTimeout(()=>{button.disabled=false;button.textContent=serviceLabels[type];},3000);}}catch(e){$('serviceMsg').textContent=e.message;button.disabled=false;button.textContent=serviceLabels[type];}}
  $('waiterBtn').onclick=()=>request('waiter',$('waiterBtn'));$('waterBtn').onclick=()=>request('water',$('waterBtn'));$('helpBtn').onclick=()=>request('assistance',$('helpBtn'));$('billBtn').onclick=()=>billRequested?checkout():request('bill',$('billBtn'));drawCart();
 })();

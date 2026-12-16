@@ -80,9 +80,12 @@
   }
   async function run(fn){
    if(!active||busy)return;
-   busy=true;content.inert=true;notice.textContent='Working…';
+   busy=true;
+   const navigation=self?null:root.querySelector?.('.operationTabs');
+   if(navigation)navigation.inert=true;
+   content.inert=true;notice.textContent='Working…';
    try{notice.textContent=(await fn())||''}catch(e){notice.textContent=e.message}
-   finally{content.inert=false;busy=false}
+   finally{if(navigation)navigation.inert=false;content.inert=false;busy=false}
   }
   async function save(entry){
    await api(self?'my-write':'work-write',{entry});
@@ -253,7 +256,8 @@
    if(current==='Alerts'&&!busy){cache=data;draw()}
   }
   function open(section,host,inventory){
-   current=section;stock=inventory;content.replaceChildren();host.replaceChildren(box);return run(reload);
+   if(busy)return;
+   current=section;stock=inventory;content.replaceChildren(btn('Retry loading',()=>run(reload)));host.replaceChildren(box);return run(reload);
   }
   let timer;
   if(self){

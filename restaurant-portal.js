@@ -320,9 +320,11 @@ async function restoreWorkspace(account,force=false){
   hydrateMenuDesign();listenItems();listenOrders();listenTables();mountOperations();
   if(role==='owner'&&window.openOperations){
    const tools=document.createElement('section');tools.className='card';tools.id='ops-owner';
-   tools.innerHTML='<div class="eyebrow">Restaurant operations</div><h2>Counter and operations</h2><p>Open Employees for staff, schedules and tasks. Find paid tickets and the cash drawer check in Reports.</p><div id="ownerOps"></div>';
+   tools.innerHTML='<div class="eyebrow">Restaurant operations</div><h2>Counter and operations</h2><p>Choose Team for shifts and tasks. Open Reports to check the cash drawer.</p><div id="ownerOps"></div>';
    $('workspace-overview').after(tools);
-   const link=document.createElement('a');link.href='#ops-owner';link.textContent='Counter & employees';document.querySelector('.workspace-nav').prepend(link);
+   const link=document.createElement('a');link.href='#ops-owner';link.id='ownerShortcut';
+   link.innerHTML='<span aria-hidden="true">↗</span>Counter &amp; team';
+   document.querySelector('.property-nav a[href="#workspace-overview"]').after(link);
    stopOwnerOperations=window.openOperations({db,user:account,restaurantId,root:$('ownerOps')});
   }
   loadSubscription();window.startVisitDesk?.(db,account,restaurantId,$('billingList'),role==='owner',(date,rows)=>{legacySales={date,rows};renderReports()},count=>{counterOpen=count;renderOpenCount()});
@@ -891,7 +893,7 @@ async function startSubscription(planId){
 
 let stopRequests=null,stopBills=null,stopMembers=null,operationMounted=false;
 let stopOwnerOperations;
-function stopWorkspaceListeners(){stopOwnerOperations?.();stopOwnerOperations=null;document.getElementById('ops-owner')?.remove();window.stopVisitDesk?.();stopReports();[stopItems,stopOrders,stopTables,stopSubscription,stopInvoices,stopRequests,stopBills,stopMembers,stopOrderHistory,stopBillHistory].forEach(stop=>{if(typeof stop==='function')stop();});stopItems=stopOrders=stopTables=stopSubscription=stopInvoices=stopRequests=stopBills=stopMembers=stopOrderHistory=stopBillHistory=null;document.querySelectorAll('.workspace-nav,#tableReachOpsStyle,#ops-service,#ops-billing,#ops-team,#ops-reports').forEach(node=>node.remove());operationMounted=false;}
+function stopWorkspaceListeners(){stopOwnerOperations?.();stopOwnerOperations=null;document.getElementById('ownerShortcut')?.remove();document.getElementById('ops-owner')?.remove();window.stopVisitDesk?.();stopReports();[stopItems,stopOrders,stopTables,stopSubscription,stopInvoices,stopRequests,stopBills,stopMembers,stopOrderHistory,stopBillHistory].forEach(stop=>{if(typeof stop==='function')stop();});stopItems=stopOrders=stopTables=stopSubscription=stopInvoices=stopRequests=stopBills=stopMembers=stopOrderHistory=stopBillHistory=null;document.querySelectorAll('.workspace-nav,#tableReachOpsStyle,#ops-service,#ops-billing,#ops-team,#ops-reports').forEach(node=>node.remove());operationMounted=false;}
 function mountOperations(){
  if(operationMounted)return;operationMounted=true;
  const nav=document.createElement('nav');nav.className='workspace-nav';
@@ -1148,4 +1150,3 @@ function stopReports(){
 }
 
 })();
-

@@ -127,13 +127,13 @@
    return {events,bills,limited:false};
   }
   async function refresh(){
-   if(extraTabs.includes(tab)&&tab!=='Reorder'){loadedTab=tab;draw();return}
+   if(extraTabs.includes(tab)&&tab!=='Reorder'){loadedTab=tab;return draw()}
    const needsMenu=!policy||tab==='Counter'||tab==='Stock';
    const [result,settings,items]=await Promise.all([history(tab),needsMenu?api('settings'):policy,needsMenu?db.collection('restaurants').doc(restaurantId).collection('menuItems').get():null]);
    if(!active)return;
    loadedTab=tab;events=result.events;bills=result.bills||null;limited=result.limited;policy=settings;
    if(items)menu=items.docs.map(d=>({...d.data(),id:d.id})).filter(p=>p.available!==false);
-   draw();
+   return draw();
   }
   async function save(entry){
    if(!navigator.onLine)throw Error('Offline. Reconnect before submitting.');
@@ -285,17 +285,33 @@
    tabs.replaceChildren();view.replaceChildren();
    const sections=[['Service',['Counter','Kitchen','Bookings','Loyalty']],['Team',['Employees','Access','Shifts','Leave','Payroll']],['Supplies',['Stock','Suppliers','Reorder','Expiry']],['Office',['Expenses','Petty','Checklist','Insights','Alerts','Branches']]];
    const allowed=new Set(['Counter','Kitchen','Stock','Expenses','Employees','Shifts','Bookings','Loyalty','Insights',...extraTabs]);
+   tabs.className='operationTabs';
+   const categories=row(),menus=[];
+   categories.className='operationCategories';
+   tabs.append(categories);
+   function reveal(index){
+    menus.forEach(({line,trigger},i)=>{
+     line.hidden=i!==index;
+     trigger.setAttribute('aria-expanded',String(i===index));
+    });
+   }
    for(const [category,choices] of sections){
-    const line=row(el('strong',category));line.setAttribute('style','width:100%;margin:1px 0');
+    const line=row(),index=menus.length;
+    line.className='operationChoices';line.id='ownerGroup'+index;
+    const trigger=button(category,()=>reveal(index));
+    trigger.setAttribute('aria-controls',line.id);
+    categories.append(trigger);menus.push({line,trigger});
     for(const name of choices.filter(key=>allowed.has(key))){
     const b=button(name,()=>{if(name==='Counter'&&!navigator.onLine&&policy){tab=name;events=[];draw();return}tab=name;msg.textContent='';return run(async()=>{try{await refresh()}catch(error){tab=loadedTab||'Counter';throw error}})});b.setAttribute('aria-pressed',String(name===tab));line.append(b);
     }
     tabs.append(line);
    }
-   tabs.append(button('Refresh',()=>run(refresh)));
+   reveal(Math.max(0,sections.findIndex(([,choices])=>choices.includes(tab))));
+   const refreshButton=button('Refresh',()=>run(refresh));
+   refreshButton.className='operationRefresh';tabs.append(refreshButton);
    status.textContent=(limited?'Latest 400 records only. ':'')+'Updated '+new Date().toLocaleTimeString()+' · Refresh for changes from other devices.';
    const data=analyse(events,(bills||[]).map(b=>({paymentStatus:'paid',currency:'INR',settledAt:{toMillis:()=>b.time},subtotal:b.subtotal,orders:[{items:b.items}]})),day(Date.now()));
-   if(extraTabs.includes(tab)){work.open(tab,view,data.stock);return}
+   if(extraTabs.includes(tab)){return work.open(tab,view,data.stock)}
    if(tab==='Counter')counter();
    if(tab==='Kitchen'||tab==='Counter'){
     const open=events.filter(x=>x.kind==='sale'&&!['Paid','Cancelled'].includes(x.state)).sort((a,b)=>a.at-b.at);

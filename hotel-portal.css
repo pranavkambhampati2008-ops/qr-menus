@@ -329,3 +329,23 @@ p { margin-block: .45rem; }
  #appView .workspace-hero .stats{grid-template-columns:1fr 1fr}
 }
 @media print{.workspace-rail,.shiftBoard{display:none!important}}
+
+#ownerOps .operationTabs:first-child{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px}
+#ownerOps .operationCategories{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;background:#eaf0ed;border-radius:13px;padding:4px}
+#ownerOps .operationChoices:not([hidden]){display:flex;gap:6px;flex-wrap:wrap;grid-column:1/-1}
+#ownerOps .operationChoices[hidden]{display:none}
+#ownerOps .operationTabs button{min-height:44px;min-width:0;padding:9px 12px;border-radius:10px}
+#ownerOps .operationCategories button{width:100%;background:transparent;color:#26463f;border:0;box-shadow:none}
+#ownerOps .operationCategories button[aria-expanded=true],#ownerOps .operationChoices button[aria-pressed=true]{color:white;background:#165444}
+#ownerOps .operationTabs .operationRefresh{grid-row:1;grid-column:2;color:#165444;background:white;border:1px solid #789587}
+#ops-owner{min-width:0;scroll-margin-top:20px}
+@media(max-width:680px){
+ #ownerOps .operationTabs:first-child{grid-template-columns:minmax(0,1fr)}
+ #ownerOps .operationTabs .operationRefresh{grid-area:auto;justify-self:start}
+ #ownerOps .operationCategories button{font-size:13px;padding:6px 2px}
+ #ownerOps .operationChoices button{flex:1 1 40%;font-size:14px}
+}
+@media(max-width:375px){#ownerOps .operationCategories{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:480px){
+ #ownerOps .tr-row :is(input[placeholder],select){flex-basis:100%}
+}

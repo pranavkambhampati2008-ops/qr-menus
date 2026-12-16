@@ -43,6 +43,12 @@
    const {plans}=await res.json();
    if(version!==sequence)return;
    if(!Array.isArray(plans)||plans.some(p=>!p.name||!Number.isFinite(p.baseAmount)))throw Error();
+   const starting=document.getElementById('planStart');
+   if(starting?.parentElement){
+    const monthly=plans.filter(p=>p.billingPeriod==='monthly'&&p.billingInterval===1).sort((a,b)=>a.baseAmount-b.baseAmount)[0];
+    starting.parentElement.hidden=!monthly;
+    if(monthly)starting.textContent='₹'+monthly.baseAmount.toLocaleString('en-IN')+' / month';
+   }
    if(status)status.textContent='';
    if(!plans.length){root.textContent='Contact TableReach for current pricing.';return;}
    root.replaceChildren(...plans.map(plan=>{

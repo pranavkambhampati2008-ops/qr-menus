@@ -11,3 +11,23 @@
 #plans #priceStatus:empty{display:none}
 #priceStatus button{margin-left:10px;padding:8px 14px;border:1px solid currentColor;border-radius:20px;background:transparent;color:inherit;cursor:pointer}
 .buttons{flex-wrap:wrap}
+
+.planPreview:not([hidden]){display:inline-block;padding:11px 0;color:var(--red);text-decoration:underline;text-underline-offset:4px;font-size:16px}
+@media(max-width:950px){
+ header{flex-wrap:wrap;gap:5px}
+ header nav{display:flex;order:3;width:100%;gap:8px;justify-content:space-between;border-top:1px solid var(--line);margin-top:8px}
+ header nav a{font-size:14px;display:flex;align-items:center;min-height:44px}
+ header nav a[href="#plans"]{color:var(--red);font-weight:bold;text-decoration:underline}
+ .plans article{padding-block:16px}
+ .plans article p{margin:4px 0}
+}
+@media(max-width:360px){header .login span,header .brand img{display:none}header nav a{font-size:13px}}
+@media(max-width:820px){
+ #plans{padding:28px 0}
+ #plans h2{font-size:clamp(28px,8vw,38px);margin:12px 0}
+ #publicPlans{margin-top:18px;gap:10px}
+ #publicPlans article{padding:13px 18px;overflow-wrap:anywhere}
+ #publicPlans h3{font-size:21px;margin:0 0 4px}
+ #publicPlans b{font-size:32px}
+ #publicPlans p{font-size:15px;margin:2px 0 0}
+}
